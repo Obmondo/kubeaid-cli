@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-project-role-kubeaid-agent
+  namespace: obmondo
+  labels:
+    kubeaid.io/managed-by: kubeaid
+type: Opaque
+stringData:
+  token: {{ .ArgoCDProjectRoleToken }}
