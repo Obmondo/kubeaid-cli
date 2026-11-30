@@ -36,6 +36,11 @@ import (
 type SetupKubeAidConfigArgs struct {
 	*CreateDevEnvArgs
 	GitAuthMethod transport.AuthMethod
+
+	// ArgoCDProjectRoleToken is the kubeaid-agent project JWT to seal into
+	// kubeaid-config. Set after InstallAndSetupArgoCD when Obmondo monitoring
+	// is enabled; empty on the first config render.
+	ArgoCDProjectRoleToken string
 }
 
 /*
@@ -140,6 +145,7 @@ func SetupKubeAidConfig(ctx context.Context, args SetupKubeAidConfigArgs) {
 
 	default:
 		templateValues := getTemplateValues(ctx)
+		templateValues.ArgoCDProjectRoleToken = args.ArgoCDProjectRoleToken
 
 		// Create / update non Secret files.
 		createOrUpdateNonSecretFiles(ctx, templateValues, clusterDir, args.SkipMonitoringSetup)
@@ -273,6 +279,13 @@ func createOrUpdateGeneralConfigFile(ctx context.Context, templateValues *Templa
 // sealed-secret diffs.
 func createOrUpdateSealedSecretFiles(ctx context.Context, templateValues *TemplateValues, clusterDir string) {
 	embeddedTemplateNames := getEmbeddedSecretTemplateNames()
+	// Project-role JWT is only known after InstallAndSetupArgoCD. Seal it on
+	// the second render (token non-empty); never write an empty token Secret.
+	if templateValues != nil && templateValues.ArgoCDProjectRoleToken != "" {
+		embeddedTemplateNames = append(embeddedTemplateNames,
+			constants.ArgoCDProjectRoleSecretTemplateName,
+		)
+	}
 
 	for _, embeddedTemplateName := range embeddedTemplateNames {
 		destinationFilePath := path.Join(

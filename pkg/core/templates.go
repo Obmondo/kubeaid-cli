@@ -131,6 +131,18 @@ type TemplateValues struct {
 	ObmondoCertFileContents string
 	ObmondoKeyFileContents  string
 
+	// ObmondoMonitoring mirrors config.ObmondoIntegrationEnabled. Gates the
+	// declarative kubeaid AppProject role in values-argocd and related agent
+	// wiring. Prefer this over poking ObmondoConfig.Monitoring directly so
+	// templates stay nil-safe when Obmondo is unset.
+	ObmondoMonitoring bool
+
+	// ArgoCDProjectRoleToken is the kubeaid-agent project JWT, sealed into
+	// sealed-secrets/obmondo/argocd-project-role-kubeaid-agent.yaml after
+	// InstallAndSetupArgoCD mints (or reads) it. Empty on the first config
+	// render before Argo exists — that sealed-secret template is skipped.
+	ArgoCDProjectRoleToken string
+
 	// KeycloakAdminPassword is the plaintext password templated into
 	// the keycloak-admin SealedSecret. Populated only when
 	// config.ManagedKeycloakEnabled.
@@ -339,6 +351,8 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 	// validateConfigs — re-read here to fail with context if they became
 	// unreadable between parse and render.
 	if config.ObmondoIntegrationEnabled() {
+		templateValues.ObmondoMonitoring = true
+
 		obmondo := config.ParsedGeneralConfig.Obmondo
 
 		cn, certErr := cert.ReadCN(obmondo.CertPath)

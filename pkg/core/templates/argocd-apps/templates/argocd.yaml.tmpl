@@ -52,3 +52,9 @@ spec:
       namespace: argocd
       jqPathExpressions:
         - '.metadata.labels."argocd.argoproj.io/instance"'
+    # create-token writes jwtTokens onto the AppProject; ignore so GitOps does not strip them.
+    - group: argoproj.io
+      kind: AppProject
+      name: kubeaid
+      jqPathExpressions:
+        - .spec.roles[]?.jwtTokens
