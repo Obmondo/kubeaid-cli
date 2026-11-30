@@ -1,10 +1,10 @@
 # Platform9 BYOH as a CAPI provider in KubeAid CLI — Design
 
-**Date:** 2026-11-23  
-**Status:** Proposed  
+**Date:** 2026-11-23 (Phase 0 results appended 2026-11-26 / 2026-11-29)  
+**Status:** Proposed — Phase 0 spike complete; Decision 4 locked for v1  
 **Repos affected:** `Obmondo/kubeaid-cli`, `Obmondo/KubeAid` (`argocd-helm-charts/capi-cluster` + BYOH workload templates)  
 **Upstream:** [platform9/cluster-api-provider-bringyourownhost](https://github.com/platform9/cluster-api-provider-bringyourownhost)  
-**Proposed provider pin:** `v2026.12.0` (same commit as `pcd-v2026.12.0`) — latest Platform9 release tag as of this design; far ahead of classic `v0.5.0` (2023). Final pin is confirmed in Phase 0 against the management-cluster CAPI version we actually deploy.
+**Proposed provider pin:** Platform9 BYOH at spike commit `2f1085d` (main) against CAPI **v1.12.11**. Calendar tag `v2026.12.0` remains the intended release pin once it includes what we need (or re-pin to the first release after #320 / #329 land).
 
 ---
 
@@ -17,10 +17,10 @@ Target operator flow after Phase 1:
 ```text
 kubeaid-cli config generate          # provider = byoh (experimental)
 # install byoh-hostagent on Ubuntu hosts using CLI-generated script
-kubeaid-cli cluster bootstrap        # K3D → BYOH CAPI → Cilium → ArgoCD → pivot*
+kubeaid-cli cluster bootstrap        # K3D → BYOH CAPI → Cilium → ArgoCD (mgmt kept; no pivot in v1)
 ```
 
-\*Pivot behavior is spike-gated (Decision 4).
+\*Pivot skipped for BYOH v1 (Decision 4 — Phase 0).
 
 ---
 
@@ -76,7 +76,7 @@ We want CAPI uniformity for bring-your-own hosts without regressing the producti
 | 1 | Provider shape | New top-level `cloud.byoh` (`CloudProviderBYOH = "byoh"`). **Not** a mode under `bare-metal`. | Matches `getInfrastructureProviderName() == CloudProviderName`; `UsingClusterAPI()` stays true by default; KubeOne untouched. |
 | 2 | Coexistence with KubeOne | **Side-by-side.** No removal, no auto-migration in this design. | KubeOne is production (bootstrap + upgrade + sync). BYOH is Alpha. |
 | 3 | Provider install | KubeAid `capi-cluster` gains `provider.byoh` + `templates/provider-byoh.yaml`, installed like CAPA/CAPZ/CAPH via ArgoCD `InfrastructureProvider`. Pin Platform9 release/images — **never** stock clusterctl VMware URL. | One ops model with existing clouds. |
-| 4 | Pivot (`clusterctl move`) | **Spike-gated.** Prefer pivot + agent re-home. Fallback for v1: **skip pivot** for BYOH (management cluster remains; `--skip-clusterctl-move` or auto-skip). | Agents persist kubeconfig at `~/.byoh/config` aimed at the management API. Upstream does not document move. Controllers honor CAPI pause, but agent connectivity after move is unproven. |
+| 4 | Pivot (`clusterctl move`) | **No pivot in v1.** Keep the management cluster (`--skip-clusterctl-move` or auto-skip for BYOH). Revisit only after upstream [#324](https://github.com/platform9/cluster-api-provider-bringyourownhost/issues/324) / [#329](https://github.com/platform9/cluster-api-provider-bringyourownhost/pull/329) lands **and** kubeaid-cli automates `byohctl rehome` (or equivalent). | Phase 0 (2026-11-26): `clusterctl move` exited 0 but left ByoHosts on the source; agents stayed on k3d; naive re-point minted a new identity and started reinstalling the live node. Reported upstream as #324. |
 | 5 | Host registration UX | CLI creates per-host `BootstrapKubeconfig` + generates an install script. **No** Platform9 `byohctl onboard` (SaaS-coupled). Full SSH remote install is Phase 2. | Vendor-neutral; enough for bootstrap without owning SSH packaging on day one. |
 | 6 | Lifecycle scope (v1) | **bootstrap + delete.** Upgrade = GitOps bump (refuse `cluster upgrade` with a clear message). Sync = ArgoCD only (existing refuse path). Recover = out of scope. | Same scope pattern as EKS design for CAPI managed paths. |
 | 7 | OS / arch / k8s gates | Parse/prompt: Ubuntu 22.04 or 24.04, amd64; k8s in BYOH range for the pinned release (initially v1.31–v1.35, re-verify). | Upstream matrix is hard; KubeOne covers everything else. |
@@ -243,9 +243,8 @@ Apply Cluster / Byo* / KCP / MD via ArgoCD capi-cluster (provider.byoh: true)
 
 Wait Cluster/Machines Ready → install Cilium → SetupCluster(main) / GitOps
 
-Pivot (Decision 4)
-  ├─ if spike OK: clusterctl move + agent re-home + verify heartbeats
-  └─ else: skip pivot for BYOH; document long-lived management cluster
+Pivot (Decision 4) — Phase 0: **skip**
+  └─ keep management cluster; document long-lived mgmt until #324/#329 + CLI rehome
 ```
 
 ### Non-goals (this design)
@@ -317,7 +316,7 @@ Pivot (Decision 4)
 
 | Risk | Severity | Mitigation |
 |------|----------|------------|
-| Post-pivot agent orphaning | Critical | Phase 0 spike; fallback = skip pivot |
+| Post-pivot agent orphaning | Critical | **Confirmed in Phase 0.** v1 skips pivot; track #324 / #329 + CLI rehome before enabling |
 | Upstream Alpha | High | Pin exact release; experimental UX; keep KubeOne |
 | CAPI version skew | High | Spike against chart CAPI; pin set together |
 | Stock clusterctl → VMware | High | Only Platform9 URL/images in our chart |
@@ -332,23 +331,29 @@ Pivot (Decision 4)
 
 ## Phased plan
 
-### Phase 0 — Spike (before provider code)
+### Phase 0 — Spike (before provider code) — **DONE**
 
-1. Management cluster (Kind/K3D) + cert-manager.  
-2. Install **Platform9** BYOH (`v2026.12.0` or spike-chosen pin).  
-3. Register 1 CP + 1 worker; form cluster; install Cilium.  
-4. Attempt `clusterctl move`; test agent heartbeats / new claims; document re-home steps (`~/.byoh/config`).  
-5. Record CAPI version, images, pivot result.  
-6. Append spike results to this doc; keep or flip Decision 4 fallback.
+Lab: Multipass Ubuntu 24.04 VMs + k3d management (k3s v1.31.5), BYOH `main@2f1085d`, CAPI/clusterctl **v1.12.11**, kube-vip **v1.3.2**, Cilium **1.20.4**. Full command log: repo-root `BYOH-PHASE0-TEST-PLAN.md` result sheet.
 
-**Exit:** proceed with pivot, proceed without pivot, or stop.
+| Item | Result | Notes |
+|------|--------|-------|
+| Mgmt + providers | Pass | 4 providers Running; 9 BYOH CRDs; VMs reach API |
+| Onboard 4 hosts | Pass | `byohctl`; workarounds: `hostName`, kubeconfig Secret, `--region`, role labels via systemd drop-in |
+| HA bootstrap + VIP | Pass | 3 CP + 1 worker; kube-vip needs env `address` (not `vip_address`); VIP held on one CP |
+| VIP hard-stop failover | Pass | ~**19 s** API downtime; VIP moved; etcd healthy; no flap-back |
+| Upgrade v1.35.6 → v1.36.5 (`maxSurge: 0`) | Pass | ~**19 min**; ~16 s API gap when VIP holder replaced; BYOH **reinstalls** nodes (not in-place) |
+| Day-2 grow (1 CP → 3 CP, workers 0 → 2) | Pass | 2026-11-29: onboard then bump KCP/MD replicas; VIP set day 1; CP ~10.5 min, workers ~5m21s |
+| `clusterctl move` | **Fail** | ByoHosts not moved; agents stuck on source; re-point → new identity + reinstall risk. Upstream [#324](https://github.com/platform9/cluster-api-provider-bringyourownhost/issues/324), fix PR [#329](https://github.com/platform9/cluster-api-provider-bringyourownhost/pull/329) |
+| Decision 4 | **No pivot in v1** | Keep management cluster |
+| Decision 9 | Confirmed | Require VIP IP from user; **kubeaid-cli installs kube-vip** in CP templates |
 
-### Phase 1 — Thin integration (if Phase 0 green)
+**Exit taken:** proceed to Phase 1 **without** pivot.
+
+### Phase 1 — Thin integration (Phase 0 green enough)
 
 - `cloud.byoh` config/prompt/validate.  
-- KubeAid `provider.byoh` + templates.  
-- Bootstrap + Cilium + ArgoCD + delete.  
-- Pivot behavior per spike.  
+- KubeAid `provider.byoh` + templates (VIP from day 1; kube-vip rendered by us).  
+- Bootstrap + Cilium + ArgoCD + delete; **skip `clusterctl move`**.  
 - Docs + experimental warning.  
 - KubeOne unchanged.
 
@@ -376,7 +381,7 @@ Pivot (Decision 4)
 
 ## Success criteria
 
-1. Phase 0 answers pivot + version pins with evidence.  
+1. Phase 0 answers pivot + version pins with evidence. **Done** (no pivot; CAPI v1.12.11 / BYOH `2f1085d`).  
 2. Phase 1 bootstraps 1 CP + ≥1 worker via kubeaid-cli on Ubuntu 24.04 amd64.  
 3. KubeOne `bare-metal` has zero intentional regressions.  
 4. Docs distinguish Hetzner BM (CAPH) / generic BM (KubeOne) / BYOH.  
@@ -392,4 +397,4 @@ Pivot (Decision 4)
 
 ## Appendix B — One-paragraph summary
 
-Add an experimental top-level `cloud.byoh` CAPI provider that installs Platform9 BYOH through the KubeAid `capi-cluster` chart, assists host registration via BootstrapKubeconfig + install script, and keeps KubeOne `bare-metal` unchanged. Spike pivot/agent re-home before coding; if pivot fails, ship v1 without discarding the management cluster. Gate Ubuntu 22.04/24.04 amd64 and pin Platform9 `v2026.12.0` (or the spike-proven tag) against a known management-cluster CAPI version.
+Add an experimental top-level `cloud.byoh` CAPI provider that installs Platform9 BYOH through the KubeAid `capi-cluster` chart, assists host registration via BootstrapKubeconfig + install script, and keeps KubeOne `bare-metal` unchanged. Phase 0 proved VIP/HA/grow/upgrade and failed `clusterctl move`; **v1 keeps the management cluster** and requires a day-1 VIP (CLI renders kube-vip). Gate Ubuntu 22.04/24.04 amd64 (26.04 tracked upstream [#320](https://github.com/platform9/cluster-api-provider-bringyourownhost/issues/320)); pin BYOH against management-cluster CAPI **v1.12.11** (spike) / chart-aligned release.
