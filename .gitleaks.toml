@@ -1,0 +1,29 @@
+# Secret scanning rules for gitleaks: the default rule set plus Hetzner.
+#
+# Test files are scanned like any other file: a real credential in a
+# _test.go file is still a leaked credential. Allowlist only fixtures that are
+# known to be fake, and prefer an inline `gitleaks:allow` comment on the line
+# over allowlisting a whole file.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "hetzner-robot-webservice-user"
+description = "Hetzner Robot webservice username (#ws+...); its password is normally right next to it"
+regex = '''#ws\+[A-Za-z0-9]{8}\b'''
+keywords = ["#ws+"]
+
+[[rules]]
+id = "hetzner-cloud-api-token"
+description = "Hetzner Cloud API token (64 alphanumerics) assigned to an hcloud / hetzner / apiToken key"
+regex = '''(?i)(?:hcloud|hetzner|api_?token)[A-Za-z0-9_.-]{0,30}["']?\s*(?::=|=|:)\s*["']?([A-Za-z0-9]{64})\b'''
+secretGroup = 1
+keywords = ["hcloud", "hetzner", "apitoken", "api_token"]
+
+[[allowlists]]
+description = "Fixtures for the local e2e stack: a throwaway dev CA, its Gitea certificate and the test Gitea's app.ini"
+paths = [
+  '''^e2e/compose/configs/''',
+  '''^e2e/prompt/testdata/dummy_key\.pem$''',
+]

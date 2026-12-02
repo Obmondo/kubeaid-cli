@@ -19,6 +19,12 @@ repos:
         language: system
         pass_filenames: false
 
+      - id: gitleaks
+        name: Scan staged changes for secrets
+        entry: gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml
+        language: system
+        pass_filenames: false
+
       - id: cog-verify
         name: Lint commit message
         entry: cog verify --file

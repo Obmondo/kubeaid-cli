@@ -68,6 +68,7 @@
 
                     addlicense
                     pre-commit
+                    gitleaks
                     cocogitto
                     goreleaser
                   ]

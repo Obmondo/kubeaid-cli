@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	testToken = "tok_9f3c1a7e5b2d4088"
+	testToken = "tok_9f3c1a7e5b2d4088" // gitleaks:allow (fake token, only sent to the httptest server)
 
 	// testCertname is the <cluster>.<customer-id> the token was issued for.
 	// Sent on every redemption: the API refuses one whose certname disagrees
