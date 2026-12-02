@@ -57,10 +57,10 @@ Supports `x86_64` and `arm64` on Linux and macOS. Installs to `/usr/local/bin` (
 nix profile install github:Obmondo/kubeaid-cli
 ```
 
-### Homebrew (macOS)
+### Homebrew (macOS / Linux)
 
 ```sh
-brew install Obmondo/kubeaid-cli/kubeaid-cli
+brew install Obmondo/tap/kubeaid-cli
 ```
 
 ### From source

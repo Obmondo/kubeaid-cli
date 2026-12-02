@@ -1,7 +1,7 @@
 # `backup status`
 
 Reports CNPG (PostgreSQL) and Velero (volume/PVC) backup health, as evaluated by the in-cluster
-[backup-exporter](https://github.com/Obmondo/backup-exporter). Read-only: it changes nothing on
+backup-exporter. Read-only: it changes nothing on
 the cluster or in Git.
 
 ## Usage

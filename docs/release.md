@@ -48,4 +48,4 @@ Three jobs run in parallel from `.github/workflows/release.yaml`:
 |---|---|
 | **Security scan** (`scan_sourcecode`) | Trivy scans the source tree. Findings are appended to the workflow run summary. |
 | **Release notes** (`create-release`) | Generates release notes from the tag range with `cog changelog --at <tag>`, then creates the GitHub release via `softprops/action-gh-release`. |
-| **Binaries + packages** (`build_and_publish_kubeaid_cli_binaries`) | `goreleaser -f .goreleaser-github.yaml` produces `kubeaid-cli` and `kubeaid-storagectl` for darwin/linux × amd64/arm64, packages them as `.deb` / `.rpm` / `.apk` / `archlinux` via `nfpms`, and attaches everything to the release. |
+| **Binaries + packages** (`build_and_publish_kubeaid_cli_binaries`) | `goreleaser -f .goreleaser-github.yaml` produces `kubeaid-cli` and `kubeaid-storagectl` for darwin/linux × amd64/arm64, packages them as `.deb` / `.rpm` / `.apk` / `archlinux` via `nfpms`, and attaches everything to the release. If `HOMEBREW_TAP_GITHUB_TOKEN` is configured in GitHub Actions secrets, GoReleaser also updates `Casks/kubeaid-cli.rb` in [Obmondo/homebrew-tap](https://github.com/Obmondo/homebrew-tap). |
