@@ -21,7 +21,7 @@ If you only want to *use* the CLI, start at the [README](../../README.md). This 
 
 1. [Introduction](#1-introduction)
 2. [Architecture at a glance](#2-architecture-at-a-glance)
-3. [Two-binary model](#3-two-binary-model)
+3. [Binary model](#3-binary-model)
 4. [Bootstrap flow](#4-bootstrap-flow)
 5. [Cloud providers](#5-cloud-providers)
 6. [Configuration system](#6-configuration-system)

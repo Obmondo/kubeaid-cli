@@ -140,10 +140,13 @@ kubeaid-cli [command] [flags]
 | `config generate` | Interactively generate `general.yaml` and `secrets.yaml` via the config prompt |
 | `devenv create` | Create a local development environment |
 | `cluster bootstrap` | Bootstrap a new Kubernetes cluster |
-| `cluster upgrade <provider>` | Upgrade an existing cluster |
-| `cluster recover <provider>` | Recover a cluster |
+| `cluster upgrade` | Upgrade a cluster to the Kubernetes version and machine images in `general.yaml` |
+| `cluster recover` | Recover a cluster from a disaster recovery backup |
 | `cluster test` | Run tests against a cluster |
-| `cluster delete` | Delete a provisioned cluster |
+| `cluster sync` | Converge a cluster onto `general.yaml`, without a Kubernetes version change |
+| `cluster delete main` | Delete a provisioned cluster |
+| `cluster delete management` | Delete the local K3D management cluster |
+| `backup status` | Show CNPG and Velero backup health |
 | `version` | Print version, commit, and build date |
 
 ### Global flags
