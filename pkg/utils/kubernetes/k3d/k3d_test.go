@@ -13,9 +13,11 @@ import (
 	"path/filepath"
 	"testing"
 
+	k3dConfigTypes "github.com/k3d-io/k3d/v5/pkg/config/v1alpha5"
 	k3dTypes "github.com/k3d-io/k3d/v5/pkg/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"sigs.k8s.io/yaml"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
@@ -357,6 +359,32 @@ func TestDeleteK3DCluster(t *testing.T) {
 
 	require.True(t, rt.deleteCalled)
 	assert.Equal(t, configPath, rt.deleteConfigPath)
+}
+
+func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
+	// Mutates globals and config — sequential only.
+	origProvider := globals.CloudProviderName
+	origK8sVersion := config.ParsedGeneralConfig.Cluster.K8sVersion
+	t.Cleanup(func() {
+		globals.CloudProviderName = origProvider
+		config.ParsedGeneralConfig.Cluster.K8sVersion = origK8sVersion
+	})
+	globals.CloudProviderName = constants.CloudProviderLocal
+	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.36.6"
+
+	configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
+	require.NoError(t, generateK3DClusterConfigFile(context.Background(), "test", configPath))
+
+	contents, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+
+	var k3dConfig k3dConfigTypes.SimpleConfig
+	require.NoError(t, yaml.Unmarshal(contents, &k3dConfig))
+
+	registry := k3dConfig.Registries.Create
+	require.NotNil(t, registry)
+	assert.Equal(t, "127.0.0.1", registry.Host, "the registry shouldn't be open to the network")
+	assert.NotContains(t, registry.Image, ":v0.8", "v0.8 can serve incomplete image layers")
 }
 
 func TestGetK3sVersion(t *testing.T) {
