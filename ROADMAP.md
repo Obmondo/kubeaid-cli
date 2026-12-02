@@ -2,7 +2,7 @@
 
 High-level direction for KubeAid CLI. For the detailed, engineering-level
 write-up behind each item — problem statement, options considered, and the
-chosen plan — see [`docs/TODO.md`](docs/TODO.md).
+chosen plan — see [`docs/development/TODO.md`](docs/development/TODO.md).
 
 This roadmap reflects current priorities and will shift as the project and
 its users grow; it isn't a committed release schedule.

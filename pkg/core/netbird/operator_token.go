@@ -401,7 +401,7 @@ func printNetBirdOperatorInstructions(netbirdDNS string) {
 	//
 	// TODO : create the mesh DNS zone via the Mgmt API once the PAT is in hand
 	// (the operator only references the zone, it never creates it) — see
-	// docs/TODO.md "Create the mesh DNS zone via the Mgmt API".
+	// docs/development/TODO.md "Create the mesh DNS zone via the Mgmt API".
 	if meshDNSZone != "" {
 		lines = append(lines,
 			"    4. Sidebar  →  Networks  →  DNS zones  →  + create a DNS zone:",

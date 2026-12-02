@@ -30,12 +30,12 @@ How it provisions depends on the target:
 - **Generic bare metal** — **KubeOne** installs Kubernetes straight onto your hosts, with no K3D or Cluster API.
 - **Local** — the K3D cluster is simply the cluster itself.
 
-From there it is **GitOps**. The engine renders your `general.yaml` into manifests and commits them to your own **KubeAid Config** repo that overrides only the genuine differences on top of the upstream [KubeAid](https://github.com/Obmondo/KubeAid) platform defaults; [ArgoCD](https://argo-cd.readthedocs.io/) on the target then reconciles the addon stack — Cilium, cert-manager, kube-prometheus, Rook-Ceph, Velero, Sealed Secrets, and more. For the full breakdown, see [`docs/architecture.md`](docs/architecture.md).
+From there it is **GitOps**. The engine renders your `general.yaml` into manifests and commits them to your own **KubeAid Config** repo that overrides only the genuine differences on top of the upstream [KubeAid](https://github.com/Obmondo/KubeAid) platform defaults; [ArgoCD](https://argo-cd.readthedocs.io/) on the target then reconciles the addon stack — Cilium, cert-manager, kube-prometheus, Rook-Ceph, Velero, Sealed Secrets, and more. For the full breakdown, see [`docs/architecture/architecture.md`](docs/architecture/architecture.md).
 
 ## Features
 
 - **Cluster lifecycle management** — bootstrap, upgrade, recover, test, and delete Kubernetes clusters
-- **Backup status reporting** — `backup status` shows CNPG and Velero backup health at a glance, see [`docs/backup-status.md`](docs/backup-status.md)
+- **Backup status reporting** — `backup status` shows CNPG and Velero backup health at a glance, see [`docs/operations/backup-status.md`](docs/operations/backup-status.md)
 - **Development environments** — spin up local K3D-based dev clusters
 - **Multi-cloud support** — AWS, Azure, Hetzner (cloud, bare-metal, hybrid), and generic bare-metal, including managed EKS and AKS control planes
 - **GitOps native** — integrates with ArgoCD, KubeAid Config repos, and sealed secrets
@@ -115,7 +115,7 @@ Put the private-key path into
 `cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath` when prompted.
 
 For a local K3D demo without a YubiKey, see
-[Local K3D Demo Without a YubiKey](docs/local-k3d-demo-without-yubikey.md).
+[Local K3D Demo Without a YubiKey](docs/setup/local-k3d.md).
 
 ### Local K3D demo with a YubiKey
 
@@ -305,7 +305,7 @@ manually.
 ## Kubernetes version support
 
 Requested Kubernetes versions are validated at bootstrap: released, not past end-of-life, and within your
-provider's supported range. See [`docs/kubernetes-version-support.md`](docs/kubernetes-version-support.md).
+provider's supported range. See [`docs/reference/kubernetes-version-support.md`](docs/reference/kubernetes-version-support.md).
 
 ## Configuration
 
@@ -314,33 +314,33 @@ KubeAid CLI uses two YAML config files:
 - **`general.yaml`** — cluster settings, cloud provider config, ArgoCD deploy keys, Git repo URLs, node groups, etc.
 - **`secrets.yaml`** — cloud credentials, tokens, and other sensitive values.
 
-See [`docs/config-reference.md`](docs/config-reference.md) for the full configuration reference.
+See [`docs/reference/config-reference.md`](docs/reference/config-reference.md) for the full configuration reference.
 
 ## Documentation
 
 **Day-to-day operator guides**
 
-- [Post-bootstrap checklist](docs/post-bootstrap.md) — what to do right after a cluster comes up
-- [Backup status](docs/backup-status.md) — check CNPG and Velero backup health via backup-exporter
-- [Add a bare-metal worker](docs/add-bare-metal-worker.md) — grow a Hetzner bare-metal worker pool (see also the [manual git-only flow](docs/add-bare-metal-worker-manual.md))
-- [Upgrade a bare-metal cluster](docs/upgrade-bare-metal.md) — bump the Kubernetes version of a bare-metal (KubeOne) cluster
-- [Troubleshooting](docs/troubleshooting.md) — recovery paths for recurring bootstrap failures (Hetzner, Sealed Secrets, ArgoCD)
+- [Post-bootstrap checklist](docs/setup/post-bootstrap.md) — what to do right after a cluster comes up
+- [Backup status](docs/operations/backup-status.md) — check CNPG and Velero backup health via backup-exporter
+- [Add a bare-metal worker](docs/operations/add-bare-metal-worker.md) — grow a Hetzner bare-metal worker pool (see also the [manual git-only flow](docs/operations/add-bare-metal-worker-manual.md))
+- [Upgrade a bare-metal cluster](docs/operations/upgrade-bare-metal.md) — bump the Kubernetes version of a bare-metal (KubeOne) cluster
+- [Troubleshooting](docs/setup/troubleshooting.md) — recovery paths for recurring bootstrap failures (Hetzner, Sealed Secrets, ArgoCD)
 
 **Identity and SSO**
 
-- [Keycloak bootstrap](docs/keycloak-bootstrap.md) — the managed Keycloak a VPN cluster bootstraps
+- [Keycloak bootstrap](docs/architecture/keycloak-bootstrap.md) — the managed Keycloak a VPN cluster bootstraps
 
 **Architecture and background**
 
-- [Architecture](docs/architecture.md) — how the CLI is put together
-- [NetBird VPN architecture](docs/netbird-vpn-architecture.md) — the NetBird mesh around the clusters
-- [Hetzner HCloud VPN cluster](docs/hetzner-hcloud-vpn-cluster.md) — the HCloud VPN-cluster topology
-- [Bare-metal provisioning](docs/bare-metal-provisioning.md) — how a Hetzner bare-metal node gets provisioned end to end
-- [Hetzner bare-metal network surface](docs/hetzner-bare-metal-network-surface.md) — the Cilium host-firewall policy locking down each node's public NIC
+- [Architecture](docs/architecture/architecture.md) — how the CLI is put together
+- [NetBird VPN architecture](docs/architecture/netbird-vpn-architecture.md) — the NetBird mesh around the clusters
+- [Hetzner HCloud VPN cluster](docs/architecture/hetzner-hcloud-vpn-cluster.md) — the HCloud VPN-cluster topology
+- [Bare-metal provisioning](docs/architecture/bare-metal-provisioning.md) — how a Hetzner bare-metal node gets provisioned end to end
+- [Hetzner bare-metal network surface](docs/architecture/hetzner-bare-metal-network-surface.md) — the Cilium host-firewall policy locking down each node's public NIC
 
 ## Development
 
-See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) for setup instructions.
+See [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) for setup instructions.
 
 ### Requirements
 

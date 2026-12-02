@@ -115,7 +115,7 @@ func TestRenderHetznerBareMetalWorkload(t *testing.T) {
 
 	// Cilium host-firewall block rendered with its defaults (enabled, empty
 	// allowSshFrom + allowPublic) so prompt-generated configs document the
-	// public-NIC lockdown knobs; see docs/hetzner-bare-metal-network-surface.md.
+	// public-NIC lockdown knobs; see docs/architecture/hetzner-bare-metal-network-surface.md.
 	// Note: allowPublic is not rendered into the CCNP (publicPorts is fixed
 	// in the chart) — the field is preserved for operators to migrate to the
 	// chart overlay; kubeaid-cli warns at parse time if it is non-empty.

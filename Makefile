@@ -83,12 +83,12 @@ check-k8s-eol: ## Check that pkg/config/parser/k8s-eol.json is up to date with e
 check-generated: ## Check that generated config artifacts are up to date with the config structs
 	@go run ./tools/generators/cmd \
 		./pkg/config/general.go ./pkg/config/secrets.go
-	@if ! git diff --quiet -- docs/config-reference.md cmd/kubeaid-core/root/config/templates; then \
+	@if ! git diff --quiet -- docs/reference/config-reference.md cmd/kubeaid-core/root/config/templates; then \
 		echo ""; \
 		echo "Generated config artifacts are out of date relative to pkg/config."; \
 		echo "Run 'make run-generators' locally and commit the regenerated files."; \
 		echo ""; \
-		git --no-pager diff --stat -- docs/config-reference.md cmd/kubeaid-core/root/config/templates; \
+		git --no-pager diff --stat -- docs/reference/config-reference.md cmd/kubeaid-core/root/config/templates; \
 		exit 1; \
 	fi
 	@echo "Generated config artifacts are up to date with pkg/config"
@@ -101,7 +101,7 @@ build: ## Build kubeaid-cli binary
 build-storagectl: ## Build kubeaid-storagectl binary
 	@go build -ldflags="$(LDFLAGS)" -o ./build/kubeaid-storagectl ./cmd/kubeaid-storagectl
 
-# CONFIGS_DIR matches the contributor flow in docs/DEVELOPMENT.md; outputs
+# CONFIGS_DIR matches the contributor flow in docs/development/DEVELOPMENT.md; outputs
 # land in the configs directory the run was pointed at.
 CONFIGS_DIR ?= ./outputs/configs/local
 
