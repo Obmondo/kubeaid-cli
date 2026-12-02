@@ -344,7 +344,7 @@ cloud:
       # Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)
       # that locks down each bare-metal node's public NIC. Enabled controls whether
       # kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress
-      # rule. See docs/hetzner-bare-metal-network-surface.md.
+      # rule. See docs/architecture/hetzner-bare-metal-network-surface.md.
       firewall:
         # Enabled gates whether kubeaid-cli renders the Cilium host-firewall
         # CiliumClusterwideNetworkPolicy at all. Defaults to true; set false to

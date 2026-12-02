@@ -5,8 +5,8 @@
 > the Keycloak admin password. This doc is the longer-form companion:
 > what you actually do next as an operator to start onboarding users.
 >
-> Architecture-level companion: [keycloak-bootstrap.md](./keycloak-bootstrap.md),
-> [netbird-vpn-architecture.md](./netbird-vpn-architecture.md).
+> Architecture-level companion: [keycloak-bootstrap.md](../architecture/keycloak-bootstrap.md),
+> [netbird-vpn-architecture.md](../architecture/netbird-vpn-architecture.md).
 
 ## What kubeaid-cli left behind
 

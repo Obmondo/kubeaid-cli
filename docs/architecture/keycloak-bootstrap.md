@@ -5,7 +5,7 @@
 > *how* `kubeaid-cli bootstrap` provisions (or wires up) Keycloak's realm
 > + clients on a VPN cluster, and how workload clusters join that Keycloak.
 
-> **Update (v0.29.6):** the kube-apiserver OIDC integration described in parts of this doc — the `--authentication-config` / `AuthenticationConfiguration` delivery, `apiServer.oidc`, `kubelogin` for cluster access, and the Obmondo multi-issuer / session-timeout designs — was **removed**. No cluster's kube-apiserver trusts an OIDC issuer anymore; cluster access is now via the NetBird **clusterProxy** (see [`post-bootstrap.md`](./post-bootstrap.md) and [`netbird-vpn-architecture.md`](./netbird-vpn-architecture.md)). Keycloak remains **only** as NetBird's SSO IdP. The Keycloak realm/client provisioning below (realm, `netbird-client`, `netbird-backend`, the `groups`/`api` scopes) is still current; the kube-apiserver-auth sections are retained as historical design context.
+> **Update (v0.29.6):** the kube-apiserver OIDC integration described in parts of this doc — the `--authentication-config` / `AuthenticationConfiguration` delivery, `apiServer.oidc`, `kubelogin` for cluster access, and the Obmondo multi-issuer / session-timeout designs — was **removed**. No cluster's kube-apiserver trusts an OIDC issuer anymore; cluster access is now via the NetBird **clusterProxy** (see [`post-bootstrap.md`](../setup/post-bootstrap.md) and [`netbird-vpn-architecture.md`](./netbird-vpn-architecture.md)). Keycloak remains **only** as NetBird's SSO IdP. The Keycloak realm/client provisioning below (realm, `netbird-client`, `netbird-backend`, the `groups`/`api` scopes) is still current; the kube-apiserver-auth sections are retained as historical design context.
 
 VPN clusters can run in either of two Keycloak modes, set via
 `cluster.keycloak.mode` in `general.yaml`:
@@ -354,7 +354,7 @@ The work ships as a stack of small PRs:
 ## Reference
 
 - [netbird-vpn-architecture.md](./netbird-vpn-architecture.md) — what NetBird + Keycloak give end users; this doc fills in *how* Keycloak is provisioned.
-- [config-reference.md](./config-reference.md) — schema reference (auto-generated; will include `cluster.keycloak` after Branch 1 lands).
+- [config-reference.md](../reference/config-reference.md) — schema reference (auto-generated; will include `cluster.keycloak` after Branch 1 lands).
 - `pkg/utils/kubernetes/argo.go:210` — port-forward pattern (`NewArgoCDClient`) we mirror for Keycloak admin access.
 - `pkg/config/parser/audit_logging.go` — pattern for `apiServer.files` / `extraArgs` / `extraVolumes` delivery via CAPI; AuthenticationConfiguration follows the same path.
 - [`Nerzal/gocloak`](https://github.com/Nerzal/gocloak) — Go client for Keycloak admin API.

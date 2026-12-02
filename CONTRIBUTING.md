@@ -27,7 +27,7 @@ make test               # unit tests, writes coverage.out
 make check-coverage     # enforce testcoverage.yaml thresholds
 ```
 
-Run `make help` to list every target. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+Run `make help` to list every target. See [docs/development/DEVELOPMENT.md](docs/development/DEVELOPMENT.md)
 for a deeper walkthrough.
 
 ## Code standards
@@ -44,7 +44,7 @@ for a deeper walkthrough.
 Write [Conventional Commits](https://www.conventionalcommits.org/) —
 releases are cut with [cocogitto](https://docs.cocogitto.io/) directly from
 commit history, so a malformed type/scope either fails release tooling or
-misfiles your change in the changelog. See [docs/release.md](docs/release.md)
+misfiles your change in the changelog. See [docs/development/release.md](docs/development/release.md)
 for how versioning works end to end.
 
 ## Pull requests
