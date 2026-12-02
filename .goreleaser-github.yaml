@@ -76,15 +76,29 @@ archives:
       {{- if eq .Arch "amd64" }}x86_64
       {{- else }}{{ .Arch }}{{ end }}
 
-# TODO : github.com/Obmondo/homebrew-tab needs to be renamed to github.com/Obmondo/homebrew-tap.
-# homebrew_casks:
-#   - homepage: https://github.com/Obmondo/kubeaid-cli
-#     description: |-
-#       KubeAid CLI helps you operate KubeAid managed Kubernetes cluster lifecycle in a
-#       GitOps native way
-#     repository:
-#       owner: Obmondo
-#       name: homebrew-tap
+homebrew_casks:
+  - name: kubeaid-cli
+    ids:
+      - kubeaid-cli
+    binaries:
+      - kubeaid-cli
+    homepage: https://github.com/Obmondo/kubeaid-cli
+    description: KubeAid CLI helps you operate KubeAid managed Kubernetes cluster lifecycle in a GitOps native way
+    skip_upload: '{{ if isEnvSet "HOMEBREW_TAP_GITHUB_TOKEN" }}auto{{ else }}true{{ end }}'
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/kubeaid-cli"]
+          end
+    zap:
+      trash:
+        - "~/.config/kubeaid-cli/logs"
+        - "~/Library/Application Support/kubeaid-cli/logs"
+    repository:
+      owner: Obmondo
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
 
 nfpms:
   - file_name_template: >-
