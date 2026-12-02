@@ -238,10 +238,22 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 
 	// Install and setup ArgoCD.
 	releaseArgoCD := bar.InProgress("Installing and configuring ArgoCD")
-	err := kubernetes.InstallAndSetupArgoCD(ctx, utils.GetClusterDir(), args.ClusterClient)
+	projectRoleToken, err := kubernetes.InstallAndSetupArgoCD(ctx, utils.GetClusterDir(), args.ClusterClient)
 	releaseArgoCD()
 	assert.AssertErrNil(ctx, err, "Failed installing and setting up ArgoCD")
 	bar.Substep("Installed and configured ArgoCD")
+
+	// Seal the project-role JWT into kubeaid-config before the secrets app
+	// syncs, so GitOps owns the Secret the agent reads (not only the live
+	// Create from InstallAndSetupArgoCD).
+	if projectRoleToken != "" {
+		SetupKubeAidConfig(ctx, SetupKubeAidConfigArgs{
+			CreateDevEnvArgs:       args.CreateDevEnvArgs,
+			GitAuthMethod:          args.GitAuthMethod,
+			ArgoCDProjectRoleToken: projectRoleToken,
+		})
+		bar.Substep("Sealed kubeaid-agent ArgoCD project-role token into kubeaid-config")
+	}
 
 	// Create the capi-cluster / capi-cluster-<customer-id> namespace, where the 'cloud-credentials'
 	// Kubernetes Secret will get created.

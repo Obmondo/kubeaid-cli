@@ -1,4 +1,9 @@
 - - -
+## Unreleased
+#### Bug Fixes
+- (**argo**) put kubeaid-agent AppProject role and sealed project-role token in kubeaid-config
+
+- - -
 ## v0.32.0 - 2026-11-24
 #### Features
 - (**snapshot-controller**) replace external-snapshotter with KubeAid's chart - (20457d3) - Ashish Jaiswal
