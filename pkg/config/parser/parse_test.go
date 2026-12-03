@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/creasty/defaults"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
@@ -190,4 +192,129 @@ func TestHydrateCABundle(t *testing.T) {
 			assert.Equal(t, tc.wantBundle, config.ParsedGeneralConfig.Git.CABundle)
 		})
 	}
+}
+
+// TestHydrateHetznerZFSSizes runs the parse-path order (unmarshal →
+// hydrateHetznerZFSSizes → defaults.Set) over general.yaml snippets and
+// checks the zfs.size each position ends up with.
+func TestHydrateHetznerZFSSizes(t *testing.T) {
+	tests := []struct {
+		name             string
+		hetznerYAML      string
+		wantTop          int
+		wantControlPlane int
+		wantNodeGroups   []int
+	}{
+		{
+			name: "nothing set: built-in default everywhere",
+			hetznerYAML: `
+    bareMetal: {}
+    controlPlane:
+      bareMetal: {}
+    nodeGroups:
+      bareMetal:
+        - name: workers
+`,
+			wantTop:          constants.ZFSPoolDefaultSize,
+			wantControlPlane: constants.ZFSPoolDefaultSize,
+			wantNodeGroups:   []int{constants.ZFSPoolDefaultSize},
+		},
+		{
+			name: "top-level only: every group inherits it",
+			hetznerYAML: `
+    bareMetal:
+      zfs:
+        size: 500
+    controlPlane:
+      bareMetal: {}
+    nodeGroups:
+      bareMetal:
+        - name: workers-a
+        - name: workers-b
+`,
+			wantTop:          500,
+			wantControlPlane: 500,
+			wantNodeGroups:   []int{500, 500},
+		},
+		{
+			name: "per-group sizes are kept, below 200 GB included",
+			hetznerYAML: `
+    bareMetal:
+      zfs:
+        size: 500
+    controlPlane:
+      bareMetal:
+        zfs:
+          size: 300
+    nodeGroups:
+      bareMetal:
+        - name: workers-a
+          zfs:
+            size: 150
+        - name: workers-b
+`,
+			wantTop:          500,
+			wantControlPlane: 300,
+			wantNodeGroups:   []int{150, 500},
+		},
+		{
+			name: "per-group size without a top-level one",
+			hetznerYAML: `
+    bareMetal: {}
+    controlPlane:
+      bareMetal:
+        zfs:
+          size: 300
+    nodeGroups:
+      bareMetal:
+        - name: workers
+`,
+			wantTop:          constants.ZFSPoolDefaultSize,
+			wantControlPlane: 300,
+			wantNodeGroups:   []int{constants.ZFSPoolDefaultSize},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			originalCfg := config.ParsedGeneralConfig
+			t.Cleanup(func() { config.ParsedGeneralConfig = originalCfg })
+
+			config.ParsedGeneralConfig = &config.GeneralConfig{}
+			//nolint:musttag
+			require.NoError(t, yaml.Unmarshal([]byte("cloud:\n  hetzner:"+tc.hetznerYAML),
+				config.ParsedGeneralConfig))
+
+			hydrateHetznerZFSSizes()
+			require.NoError(t, defaults.Set(config.ParsedGeneralConfig))
+
+			hetznerConfig := config.ParsedGeneralConfig.Cloud.Hetzner
+			assert.Equal(t, tc.wantTop, hetznerConfig.BareMetal.ZFS.Size, "top-level")
+			assert.Equal(t, tc.wantControlPlane, hetznerConfig.ControlPlane.BareMetal.ZFS.Size,
+				"control-plane")
+
+			nodeGroupSizes := make([]int, 0, len(hetznerConfig.NodeGroups.BareMetal))
+			for _, nodeGroup := range hetznerConfig.NodeGroups.BareMetal {
+				nodeGroupSizes = append(nodeGroupSizes, nodeGroup.ZFS.Size)
+			}
+			assert.Equal(t, tc.wantNodeGroups, nodeGroupSizes, "node-groups")
+		})
+	}
+
+	t.Run("tolerates missing bare-metal config and nil node-groups", func(t *testing.T) {
+		originalCfg := config.ParsedGeneralConfig
+		t.Cleanup(func() { config.ParsedGeneralConfig = originalCfg })
+
+		for _, cloud := range []config.CloudConfig{
+			{},
+			{Hetzner: &config.HetznerConfig{}},
+			{Hetzner: &config.HetznerConfig{
+				BareMetal:  &config.HetznerBareMetalConfig{ZFS: config.ZFSConfig{Size: 500}},
+				NodeGroups: config.HetznerNodeGroups{BareMetal: []*config.HetznerBareMetalNodeGroup{nil}},
+			}},
+		} {
+			config.ParsedGeneralConfig = &config.GeneralConfig{Cloud: cloud}
+			assert.NotPanics(t, hydrateHetznerZFSSizes)
+		}
+	})
 }

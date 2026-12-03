@@ -172,7 +172,7 @@ func TestRenderHetznerBareMetalWorkload(t *testing.T) {
 	// Apply creasty/defaults same as pkg/config/parser/parse.go:63 does in
 	// production. Without this step, struct fields tagged with `default:"…"`
 	// stay zero-valued after yaml.Unmarshal, so validators that rely on
-	// the default (e.g. ZFSConfig.Size's `required,gt=200` default:"220")
+	// the default (e.g. ZFSConfig.Size's `required,gt=0` default:"220")
 	// would fail here even though the production parse path satisfies them.
 	require.NoError(t, defaults.Set(parsed),
 		"rendered general.yaml should accept defaults.Set (matches parse.go path)")

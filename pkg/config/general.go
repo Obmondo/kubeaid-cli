@@ -639,7 +639,8 @@ type (
 		// ZFS specific configuration.
 		// Every node runs a ZFS pool, named primary. We carve out storage for container images, pod
 		// logs and pod ephemeral volumes from that ZFS pool, as required.
-		// The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.
+		// The ZFS pool is a 2-disk mirror, which means it can survive single disk failure.
+		// Its size is the default for control-plane / node-group entries that don't set their own.
 		ZFS ZFSConfig `yaml:"zfs" validate:"required"`
 
 		// Details about the VSwitch which'll be used to connect the Hetzner Bare Metal servers with
@@ -741,6 +742,7 @@ type (
 		BareMetalHosts []*HetznerBareMetalHost              `yaml:"bareMetalHosts" validate:"required,gt=0"`
 
 		// ZFS pool size on each control-plane node. See ZFSConfig.Size for sizing rules.
+		// Unset, it inherits cloud.hetzner.bareMetal.zfs.size.
 		ZFS ZFSConfig `yaml:"zfs" validate:"required"`
 
 		StoragePlan storagetypes.StoragePlan `yaml:"-"`
@@ -792,10 +794,8 @@ type (
 
 		BareMetalHosts []*HetznerBareMetalHost `yaml:"bareMetalHosts" validate:"required,gt=0"`
 
-		// ZFS specific configuration.
-		// Every node runs a ZFS pool, named primary. We carve out storage for container images, pod
-		// logs and pod ephemeral volumes from that ZFS pool, as required.
-		// The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.
+		// ZFS pool size on each node in this node-group. See ZFSConfig.Size for sizing rules.
+		// Unset, it inherits cloud.hetzner.bareMetal.zfs.size.
 		ZFS ZFSConfig `yaml:"zfs" validate:"required"`
 
 		StoragePlan storagetypes.StoragePlan `yaml:"-"`
@@ -809,11 +809,10 @@ type (
 
 	ZFSConfig struct {
 		// ZFS pool size (in GB), on each node in the corresponding node-group.
-		// Must be >= 200 GB : reserving 100 GB for container images, 50 GB for pod logs and 50 GB for
-		// pod ephemeral volumes.
-		// On top of that, if you want x GB of node-local storage for your workloads (like Redis),
-		// the ZFS pool size will be (200 + 2x) GB, keeping in mind that RAIDZ-1 is enabled.
-		Size int `yaml:"size" validate:"required,gt=200" default:"220"`
+		// Any positive size is accepted; the storage planner checks that it fits on the disks.
+		// Recommended >= 200 GB : 100 GB for container images, 50 GB for pod logs and 50 GB for
+		// pod ephemeral volumes, plus the node-local storage your workloads (like Redis) need.
+		Size int `yaml:"size" validate:"required,gt=0" default:"220"`
 	}
 )
 

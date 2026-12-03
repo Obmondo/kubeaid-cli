@@ -46,11 +46,13 @@ func (h *Hetzner) GenerateStoragePlans(ctx context.Context, hetznerConfig *confi
 			// reserves the full VG, and unused VG space is LVM headroom —
 			// not capacity Ceph/ZFS can claim — so reserving less here
 			// over-reports Ceph capacity in the operator prompt.
+			// The ZFS size is the control-plane's own: the chart passes
+			// `--zfs-pool-size {{ controlPlane.bareMetal.zfs.size }}`.
 			sp, err := h.generateStoragePlan(nodeCtx,
 				host,
 				privateKey,
 				hetznerConfig.BareMetal.InstallImage.VG0.Size,
-				hetznerConfig.BareMetal.ZFS.Size,
+				hetznerConfig.ControlPlane.BareMetal.ZFS.Size,
 			)
 			if err != nil {
 				return fmt.Errorf("control-plane server %s: %w", host.ServerID, err)
@@ -83,11 +85,12 @@ func (h *Hetzner) GenerateStoragePlans(ctx context.Context, hetznerConfig *confi
 			// Same VG0.Size vs RootVolumeSize rationale as the
 			// control-plane branch above — see that comment for the
 			// "prompt over-reports Ceph" failure mode this avoids.
+			// The ZFS size is the node-group's own, as the chart passes it.
 			sp, err := h.generateStoragePlan(nodeCtx,
 				host,
 				privateKey,
 				hetznerConfig.BareMetal.InstallImage.VG0.Size,
-				hetznerConfig.BareMetal.ZFS.Size,
+				nodeGroup.ZFS.Size,
 			)
 			if err != nil {
 				return fmt.Errorf("node-group %s server %s: %w", nodeGroup.Name, host.ServerID, err)
@@ -107,13 +110,13 @@ func (h *Hetzner) GenerateStoragePlans(ctx context.Context, hetznerConfig *confi
 
 	allStoragePlans.GetApproval(ctx)
 
-	// Persist the operator-approved ZFS pool size into general.yaml so
-	// the file ends up self-describing — a subsequent re-run sees the
-	// explicit `cloud.hetzner.bareMetal.zfs.size: <N>` rather than
-	// relying on the struct's default:"220" tag to refill it. Idempotent:
-	// if the key is already there, it's overwritten with the same value.
-	if err := persistApprovedZFSSize(ctx, hetznerConfig.BareMetal.ZFS.Size); err != nil {
-		return fmt.Errorf("persisting approved ZFS pool size to general.yaml: %w", err)
+	// Persist the operator-approved ZFS pool sizes into general.yaml so
+	// the file ends up self-describing — a subsequent re-run sees explicit
+	// `zfs.size: <N>` values rather than relying on inheritance and the
+	// struct's default:"220" tag to refill them. Idempotent: each key is
+	// overwritten with the value it was parsed / inherited as.
+	if err := persistApprovedZFSSizes(ctx, hetznerConfig); err != nil {
+		return fmt.Errorf("persisting approved ZFS pool sizes to general.yaml: %w", err)
 	}
 	return nil
 }
@@ -141,27 +144,19 @@ func collectAndSortWWNs(disks []*storageplan.Disk) []string {
 	return out
 }
 
-// persistApprovedZFSSize writes size into general.yaml at all three
-// positions kubeaid-cli + the chart consult: top-level
-// cloud.hetzner.bareMetal.zfs.size (read by storage-plan generation),
-// cloud.hetzner.controlPlane.bareMetal.zfs.size (read by the chart's
-// KubeadmControlPlane), and every
-// cloud.hetzner.nodeGroups.bareMetal[i].zfs.size (read by the chart's
-// per-host KubeadmConfig). Keeping the three in lock-step at write
-// time is what makes "the operator approved one number" actually true
-// across the whole bootstrap; previously a hand-edit at any one
-// position would silently diverge from the others.
+// persistApprovedZFSSizes writes each position's own zfs.size into
+// general.yaml: top-level cloud.hetzner.bareMetal (the inherited
+// default), cloud.hetzner.controlPlane.bareMetal (read by the chart's
+// KubeadmControlPlane) and every cloud.hetzner.nodeGroups.bareMetal[i]
+// (read by the chart's per-host KubeadmConfig). These are the sizes the
+// storage plans were generated and approved with, so a per-group size
+// set in general.yaml is kept, never overwritten by another position's.
 //
 // yaml.Node tree manipulation (rather than re-marshalling the parsed
 // struct) preserves the file's existing comments — most notably the
 // `# Robot main IP: …` annotations alongside each bareMetalHost — and
 // the operator's key ordering.
-//
-// Called once after `allStoragePlans.GetApproval(ctx)` returns "yes",
-// so the value is whatever the operator confirmed in the storage-plan
-// box (the same value the struct carried via default:"220", or any
-// explicit override the operator pre-set in general.yaml).
-func persistApprovedZFSSize(ctx context.Context, size int) error {
+func persistApprovedZFSSizes(ctx context.Context, hetznerConfig *config.HetznerConfig) error {
 	path := globals.GeneralConfigFilePath()
 	body, err := os.ReadFile(path)
 	if err != nil {
@@ -181,29 +176,31 @@ func persistApprovedZFSSize(ctx context.Context, size int) error {
 		return fmt.Errorf("cloud.hetzner not found in %s", path)
 	}
 
-	// Top-level bareMetal — required (this is what the storage planner reads).
+	// Top-level bareMetal — required (it holds the inherited default).
 	topBareMetal := findYAMLChild(hetzner, "bareMetal")
 	if topBareMetal == nil {
 		return fmt.Errorf("cloud.hetzner.bareMetal not found in %s", path)
 	}
-	upsertYAMLIntField(topBareMetal, "zfs", "size", size)
+	upsertYAMLIntField(topBareMetal, "zfs", "size", hetznerConfig.BareMetal.ZFS.Size)
 
 	// controlPlane.bareMetal — only present when the CP runs on bare metal.
 	// Absent for hcloud-CP modes; skip silently rather than erroring.
-	if cpBareMetal := findYAMLChild(hetzner, "controlPlane", "bareMetal"); cpBareMetal != nil {
-		upsertYAMLIntField(cpBareMetal, "zfs", "size", size)
+	cpBareMetal := findYAMLChild(hetzner, "controlPlane", "bareMetal")
+	if cpBareMetal != nil && hetznerConfig.ControlPlane.BareMetal != nil {
+		upsertYAMLIntField(cpBareMetal, "zfs", "size", hetznerConfig.ControlPlane.BareMetal.ZFS.Size)
 	}
 
-	// nodeGroups.bareMetal[] — every entry that exists, regardless of
-	// mode. hcloud-only configs have no bareMetal sequence here, so the
-	// findYAMLChild result is nil and the range below is a no-op.
-	if ngBareMetal := findYAMLChild(hetzner, "nodeGroups", "bareMetal"); ngBareMetal != nil &&
-		ngBareMetal.Kind == yaml.SequenceNode {
-		for _, entry := range ngBareMetal.Content {
-			if entry.Kind != yaml.MappingNode {
+	// nodeGroups.bareMetal[] — entries line up by index with the parsed
+	// slice, which yaml.Unmarshal filled in file order. hcloud-only configs
+	// have no bareMetal sequence here, so the range below is a no-op.
+	ngBareMetal := findYAMLChild(hetzner, "nodeGroups", "bareMetal")
+	if ngBareMetal != nil && ngBareMetal.Kind == yaml.SequenceNode {
+		nodeGroups := hetznerConfig.NodeGroups.BareMetal
+		for i, entry := range ngBareMetal.Content {
+			if i >= len(nodeGroups) || nodeGroups[i] == nil || entry.Kind != yaml.MappingNode {
 				continue
 			}
-			upsertYAMLIntField(entry, "zfs", "size", size)
+			upsertYAMLIntField(entry, "zfs", "size", nodeGroups[i].ZFS.Size)
 		}
 	}
 
@@ -215,8 +212,8 @@ func persistApprovedZFSSize(ctx context.Context, size int) error {
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 
-	slog.InfoContext(ctx, "Persisted operator-approved ZFS pool size to general.yaml",
-		slog.Int("size-gb", size), slog.String("path", path))
+	slog.InfoContext(ctx, "Persisted operator-approved ZFS pool sizes to general.yaml",
+		slog.String("path", path))
 	return nil
 }
 
@@ -246,7 +243,7 @@ func findYAMLChild(node *yaml.Node, keys ...string) *yaml.Node {
 
 // upsertYAMLIntField sets parent.outerKey.innerKey = value, creating
 // the outer mapping and the inner scalar if either is absent. Used so
-// persistApprovedZFSSize can write `zfs: size: <N>` whether or not the
+// persistApprovedZFSSizes can write `zfs: size: <N>` whether or not the
 // `zfs:` block already exists under bareMetal.
 func upsertYAMLIntField(parent *yaml.Node, outerKey, innerKey string, value int) {
 	outer := (*yaml.Node)(nil)
