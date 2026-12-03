@@ -91,6 +91,41 @@ func TestVSwitchVLANIDRangeEnforcedAtParseTime(t *testing.T) {
 	}
 }
 
+// TestZFSPoolSizeValidatedAtParseTime pins that any positive zfs.size in
+// general.yaml passes validateConfigStructTags: there is no 200 GB floor,
+// whether it fits on the disks is the storage planner's check.
+func TestZFSPoolSizeValidatedAtParseTime(t *testing.T) {
+	tests := []struct {
+		name    string
+		size    int
+		wantErr bool
+	}{
+		{name: "below the old 200 GB floor", size: 150, wantErr: false},
+		{name: "exactly 200 GB", size: 200, wantErr: false},
+		{name: "default", size: constants.ZFSPoolDefaultSize, wantErr: false},
+		{name: "zero value (unset)", size: 0, wantErr: true},
+		{name: "negative", size: -1, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			hetznerConfig := hetznerBareMetalConfigWithVLANID(4000)
+			hetznerConfig.BareMetal.ZFS.Size = tc.size
+
+			general := minimalLocalConfig("bm-test")
+			general.Cloud = config.CloudConfig{Hetzner: hetznerConfig}
+
+			err := validateConfigStructTags(general, &config.SecretsConfig{})
+			if tc.wantErr {
+				assert.Error(t, err, "zfs.size %d should be rejected", tc.size)
+				assert.Contains(t, err.Error(), "BareMetal.ZFS")
+				return
+			}
+			assert.NoError(t, err, "zfs.size %d should be accepted", tc.size)
+		})
+	}
+}
+
 func stubK8sVersionDeps(t *testing.T) {
 	t.Helper()
 	resetNowFn(t)

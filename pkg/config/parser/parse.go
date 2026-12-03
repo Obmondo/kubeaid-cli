@@ -58,6 +58,9 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 		// Set globals.CloudProviderName by detecting the underlying cloud-provider being used.
 		detectCloudProviderName()
 
+		// Before defaults.Set, so an unset per-group zfs.size inherits the top-level one, not 220.
+		hydrateHetznerZFSSizes()
+
 		// Set defaults.
 		err = defaults.Set(config.ParsedGeneralConfig)
 		assert.AssertErrNil(ctx, err, "Failed setting defaults for parsed general config")
@@ -322,6 +325,34 @@ func hydrateCABundle(ctx context.Context) {
 	assert.AssertErrNil(ctx, err, "Failed reading file", slog.String("path", caBundlePath))
 
 	config.ParsedGeneralConfig.Git.CABundle = caBundle
+}
+
+// hydrateHetznerZFSSizes fills every unset bare-metal zfs.size: the top-level one with the
+// built-in default, each control-plane / node-group entry with the top-level one.
+// Done here, not via the default tag: defaults.Set silently skips node-group entries whose
+// labels are unset.
+func hydrateHetznerZFSSizes() {
+	hetznerConfig := config.ParsedGeneralConfig.Cloud.Hetzner
+	if hetznerConfig == nil || hetznerConfig.BareMetal == nil {
+		return
+	}
+
+	if hetznerConfig.BareMetal.ZFS.Size == 0 {
+		hetznerConfig.BareMetal.ZFS.Size = constants.ZFSPoolDefaultSize
+	}
+	size := hetznerConfig.BareMetal.ZFS.Size
+
+	controlPlane := hetznerConfig.ControlPlane.BareMetal
+	if controlPlane != nil && controlPlane.ZFS.Size == 0 {
+		controlPlane.ZFS.Size = size
+	}
+
+	for _, nodeGroup := range hetznerConfig.NodeGroups.BareMetal {
+		if nodeGroup == nil || nodeGroup.ZFS.Size != 0 {
+			continue
+		}
+		nodeGroup.ZFS.Size = size
+	}
 }
 
 // For each node-group, fills up the cpu and memory (fetched using the corresponding cloud SDK) of

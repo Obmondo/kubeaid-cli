@@ -515,7 +515,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | wipeDisks | `bool` | false |  |
 | installImage | [`InstallImageConfig`](#installimageconfig) |  |  |
 | firewall | [`FirewallConfig`](#firewallconfig) |  | Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)<br>that locks down each bare-metal node's public NIC. Enabled controls whether<br>kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress<br>rule. See docs/hetzner-bare-metal-network-surface.md.<br> |
-| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.<br> |
+| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool is a 2-disk mirror, which means it can survive single disk failure.<br>Its size is the default for control-plane / node-group entries that don't set their own.<br> |
 | vSwitch | [`VSwitchConfig`](#vswitchconfig) |  | Details about the VSwitch which'll be used to connect the Hetzner Bare Metal servers with<br>the Hetzner Network.<br> |
 
 ## HetznerBareMetalControlPlane
@@ -526,7 +526,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 |-------|------|---------|-------------|
 | endpoint | [`HetznerBareMetalControlPlaneEndpoint`](#hetznerbaremetalcontrolplaneendpoint) |  |  |
 | bareMetalHosts | [][`HetznerBareMetalHost`](#hetznerbaremetalhost) |  |  |
-| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS pool size on each control-plane node. See ZFSConfig.Size for sizing rules.<br> |
+| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS pool size on each control-plane node. See ZFSConfig.Size for sizing rules.<br>Unset, it inherits cloud.hetzner.bareMetal.zfs.size.<br> |
 
 ## HetznerBareMetalControlPlaneEndpoint
 
@@ -553,7 +553,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | bareMetalHosts | [][`HetznerBareMetalHost`](#hetznerbaremetalhost) |  |  |
-| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.<br> |
+| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS pool size on each node in this node-group. See ZFSConfig.Size for sizing rules.<br>Unset, it inherits cloud.hetzner.bareMetal.zfs.size.<br> |
 | name | `string` |  | Nodegroup name.<br> |
 | labels | `map[string]string` | [] | Labels that you want to be propagated to each node in the nodegroup.<br><br>Each label should meet one of the following criterias to propagate to each of the nodes :<br><br>  1. Has node-role.kubernetes.io as prefix.<br>  2. Belongs to node-restriction.kubernetes.io domain.<br>  3. Belongs to node.cluster.x-k8s.io domain.<br><br>REFER : https://cluster-api.sigs.k8s.io/developer/architecture/controllers/metadata-propagation#machine.<br> |
 | taints | []`Taint` | [] | Taints that you want to be propagated to each node in the nodegroup.<br> |
@@ -874,4 +874,4 @@ until its config opts in.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| size | `int` | 220 | ZFS pool size (in GB), on each node in the corresponding node-group.<br>Must be >= 200 GB : reserving 100 GB for container images, 50 GB for pod logs and 50 GB for<br>pod ephemeral volumes.<br>On top of that, if you want x GB of node-local storage for your workloads (like Redis),<br>the ZFS pool size will be (200 + 2x) GB, keeping in mind that RAIDZ-1 is enabled.<br> |
+| size | `int` | 220 | ZFS pool size (in GB), on each node in the corresponding node-group.<br>Any positive size is accepted; the storage planner checks that it fits on the disks.<br>Recommended >= 200 GB : 100 GB for container images, 50 GB for pod logs and 50 GB for<br>pod ephemeral volumes, plus the node-local storage your workloads (like Redis) need.<br> |

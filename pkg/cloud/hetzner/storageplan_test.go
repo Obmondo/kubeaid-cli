@@ -18,12 +18,36 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner/storageplan"
 )
 
-// TestPersistApprovedZFSSize covers the post-approval write-back into
+// writeGeneralYAML writes body as general.yaml in a temp configs
+// directory and points globals.ConfigsDirectory at it for the test.
+func writeGeneralYAML(t *testing.T, body string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "general.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+
+	orig := globals.ConfigsDirectory
+	t.Cleanup(func() { globals.ConfigsDirectory = orig })
+	globals.ConfigsDirectory = dir
+
+	return path
+}
+
+// bareMetalConfig returns a HetznerConfig carrying only the top-level
+// bareMetal zfs.size.
+func bareMetalConfig(zfsSize int) *config.HetznerConfig {
+	return &config.HetznerConfig{
+		BareMetal: &config.HetznerBareMetalConfig{ZFS: config.ZFSConfig{Size: zfsSize}},
+	}
+}
+
+// TestPersistApprovedZFSSizes covers the post-approval write-back into
 // general.yaml. The yaml.Node tree manipulation is the load-bearing
 // piece here — a bug in upsertYAMLIntField could corrupt the
 // operator's config file, so each branch (insert / overwrite /
-// preserve-comments / mirror-all-three-positions) gets its own subtest.
-func TestPersistApprovedZFSSize(t *testing.T) {
+// preserve-comments) gets its own subtest.
+func TestPersistApprovedZFSSizes(t *testing.T) {
 	tests := []struct {
 		name          string
 		generalYAML   string
@@ -87,19 +111,9 @@ func TestPersistApprovedZFSSize(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "general.yaml")
-			require.NoError(t, os.WriteFile(path, []byte(tc.generalYAML), 0o600))
+			path := writeGeneralYAML(t, tc.generalYAML)
 
-			// persistApprovedZFSSize keys off
-			// config.GetGeneralConfigFilePath, which reads
-			// globals.ConfigsDirectory. Point that at our temp dir
-			// for the duration of the test.
-			orig := globals.ConfigsDirectory
-			t.Cleanup(func() { globals.ConfigsDirectory = orig })
-			globals.ConfigsDirectory = dir
-
-			require.NoError(t, persistApprovedZFSSize(t.Context(), tc.size))
+			require.NoError(t, persistApprovedZFSSizes(t.Context(), bareMetalConfig(tc.size)))
 
 			out, err := os.ReadFile(path)
 			require.NoError(t, err)
@@ -127,16 +141,12 @@ func TestPersistApprovedZFSSize(t *testing.T) {
 	}
 }
 
-// TestPersistApprovedZFSSizeMirrorsAllPositions covers the contract
-// that triggered the bug report: a single approval value must land in
-// all three positions kubeaid-cli + the chart read — top-level
-// bareMetal (storage-plan generation), controlPlane.bareMetal (chart's
-// KubeadmControlPlane), and every nodeGroups.bareMetal[i] (chart's
-// per-host KubeadmConfig). The previous shape only wrote the
-// top-level field, leaving controlPlane.bareMetal without zfs and
-// silently divergent from nodeGroups.bareMetal.
-func TestPersistApprovedZFSSizeMirrorsAllPositions(t *testing.T) {
-	generalYAML := `cloud:
+// TestPersistApprovedZFSSizesKeepsEachPosition pins that every position
+// gets its own size: a control-plane / node-group zfs.size set in
+// general.yaml survives approval instead of being overwritten by the
+// top-level one, and an unset entry gets the size it inherited.
+func TestPersistApprovedZFSSizesKeepsEachPosition(t *testing.T) {
+	path := writeGeneralYAML(t, `cloud:
   hetzner:
     bareMetal:
       wipeDisks: false
@@ -145,6 +155,8 @@ func TestPersistApprovedZFSSizeMirrorsAllPositions(t *testing.T) {
         bareMetalHosts:
           - serverID: "1455726"
             privateIP: 10.0.1.1
+        zfs:
+          size: 300
     nodeGroups:
       hcloud: []
       bareMetal:
@@ -152,20 +164,25 @@ func TestPersistApprovedZFSSizeMirrorsAllPositions(t *testing.T) {
           bareMetalHosts:
             - serverID: "1414813"
               privateIP: 10.0.1.4
+          zfs:
+            size: 150
         - name: workers-b
           bareMetalHosts:
             - serverID: "1454837"
               privateIP: 10.0.1.5
-`
-	dir := t.TempDir()
-	path := filepath.Join(dir, "general.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(generalYAML), 0o600))
+`)
 
-	orig := globals.ConfigsDirectory
-	t.Cleanup(func() { globals.ConfigsDirectory = orig })
-	globals.ConfigsDirectory = dir
+	// As parsed: workers-b inherited the top-level size.
+	hetznerConfig := bareMetalConfig(220)
+	hetznerConfig.ControlPlane.BareMetal = &config.HetznerBareMetalControlPlane{
+		ZFS: config.ZFSConfig{Size: 300},
+	}
+	hetznerConfig.NodeGroups.BareMetal = []*config.HetznerBareMetalNodeGroup{
+		{ZFS: config.ZFSConfig{Size: 150}},
+		{ZFS: config.ZFSConfig{Size: 220}},
+	}
 
-	require.NoError(t, persistApprovedZFSSize(t.Context(), 220))
+	require.NoError(t, persistApprovedZFSSizes(t.Context(), hetznerConfig))
 
 	out, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -174,35 +191,28 @@ func TestPersistApprovedZFSSizeMirrorsAllPositions(t *testing.T) {
 	//nolint:musttag
 	require.NoError(t, yaml.Unmarshal(out, parsed))
 	require.NotNil(t, parsed.Cloud.Hetzner)
-
-	// Top-level bareMetal.
 	require.NotNil(t, parsed.Cloud.Hetzner.BareMetal)
-	assert.Equal(t, 220, parsed.Cloud.Hetzner.BareMetal.ZFS.Size,
-		"top-level cloud.hetzner.bareMetal.zfs.size must be set")
-
-	// controlPlane.bareMetal.
 	require.NotNil(t, parsed.Cloud.Hetzner.ControlPlane.BareMetal,
 		"controlPlane.bareMetal must survive the rewrite")
-	assert.Equal(t, 220, parsed.Cloud.Hetzner.ControlPlane.BareMetal.ZFS.Size,
-		"cloud.hetzner.controlPlane.bareMetal.zfs.size must also be set — this is the bug we're fixing")
-
-	// nodeGroups.bareMetal[*]: every entry gets the value, not just one.
 	require.Len(t, parsed.Cloud.Hetzner.NodeGroups.BareMetal, 2,
 		"both node groups must survive the rewrite")
-	for i, ng := range parsed.Cloud.Hetzner.NodeGroups.BareMetal {
-		assert.Equal(t, 220, ng.ZFS.Size,
-			"nodeGroups.bareMetal[%d].zfs.size must be set", i)
-	}
+
+	assert.Equal(t, 220, parsed.Cloud.Hetzner.BareMetal.ZFS.Size,
+		"top-level zfs.size must be set")
+	assert.Equal(t, 300, parsed.Cloud.Hetzner.ControlPlane.BareMetal.ZFS.Size,
+		"control-plane must keep its own zfs.size")
+	assert.Equal(t, 150, parsed.Cloud.Hetzner.NodeGroups.BareMetal[0].ZFS.Size,
+		"workers-a must keep its own zfs.size")
+	assert.Equal(t, 220, parsed.Cloud.Hetzner.NodeGroups.BareMetal[1].ZFS.Size,
+		"workers-b must get the size it inherited")
 }
 
-// TestPersistApprovedZFSSizeHCloudOnlyConfig pins the graceful-degrade
+// TestPersistApprovedZFSSizesHCloudOnlyConfig pins the graceful-degrade
 // path: in an hcloud-only config (no controlPlane.bareMetal, no
 // nodeGroups.bareMetal sequence), the helper must still write the
 // top-level field without erroring on the absent positions.
-func TestPersistApprovedZFSSizeHCloudOnlyConfig(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "general.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(`cloud:
+func TestPersistApprovedZFSSizesHCloudOnlyConfig(t *testing.T) {
+	path := writeGeneralYAML(t, `cloud:
   hetzner:
     bareMetal:
       wipeDisks: false
@@ -212,13 +222,9 @@ func TestPersistApprovedZFSSizeHCloudOnlyConfig(t *testing.T) {
     nodeGroups:
       hcloud:
         - name: workers
-`), 0o600))
+`)
 
-	orig := globals.ConfigsDirectory
-	t.Cleanup(func() { globals.ConfigsDirectory = orig })
-	globals.ConfigsDirectory = dir
-
-	require.NoError(t, persistApprovedZFSSize(t.Context(), 220))
+	require.NoError(t, persistApprovedZFSSizes(t.Context(), bareMetalConfig(220)))
 
 	out, err := os.ReadFile(path)
 	require.NoError(t, err)
@@ -227,25 +233,19 @@ func TestPersistApprovedZFSSizeHCloudOnlyConfig(t *testing.T) {
 	assert.Contains(t, string(out), "machineType: cax21", "hcloud CP fields must survive")
 }
 
-// TestPersistApprovedZFSSizeMissingBareMetal pins the error path: if
+// TestPersistApprovedZFSSizesMissingBareMetal pins the error path: if
 // general.yaml has no cloud.hetzner.bareMetal block at all (e.g. an
-// HCloud-only config), persistApprovedZFSSize returns an error
+// HCloud-only config), persistApprovedZFSSizes returns an error
 // instead of silently injecting one. The caller wraps this into the
 // outer GenerateStoragePlans error so the operator sees what's wrong.
-func TestPersistApprovedZFSSizeMissingBareMetal(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "general.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(`cloud:
+func TestPersistApprovedZFSSizesMissingBareMetal(t *testing.T) {
+	writeGeneralYAML(t, `cloud:
   hetzner:
     controlPlane:
       regions: [hel1]
-`), 0o600))
+`)
 
-	orig := globals.ConfigsDirectory
-	t.Cleanup(func() { globals.ConfigsDirectory = orig })
-	globals.ConfigsDirectory = dir
-
-	err := persistApprovedZFSSize(t.Context(), 220)
+	err := persistApprovedZFSSizes(t.Context(), bareMetalConfig(220))
 	require.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "bareMetal not found"),
 		"error should name the missing path; got %q", err.Error())
