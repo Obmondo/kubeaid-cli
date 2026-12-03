@@ -24,6 +24,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 )
 
@@ -248,7 +249,7 @@ func detectCloudProviderName() {
 
 	default:
 		slog.Error("No cloud-provider specific details provided")
-		os.Exit(1)
+		failure.Exit()
 	}
 }
 
