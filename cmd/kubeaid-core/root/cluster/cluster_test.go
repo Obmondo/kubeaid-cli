@@ -39,6 +39,9 @@ func TestCommandsOutsideTheGuardDoNotPrepareThemselves(t *testing.T) {
 				assert.Nil(t, cmd.PersistentPreRun,
 					"%s prepares itself but is not covered by preparedByCommand, so it is prepared twice",
 					cmd.CommandPath())
+				assert.Nil(t, cmd.PersistentPreRunE,
+					"%s prepares itself but is not covered by preparedByCommand, so it is prepared twice",
+					cmd.CommandPath())
 			}
 
 			walk(cmd)

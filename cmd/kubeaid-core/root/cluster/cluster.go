@@ -5,8 +5,7 @@ package cluster
 
 import (
 	"context"
-	"log/slog"
-	"os"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -22,11 +21,11 @@ var ClusterCmd = &cobra.Command{
 	Use:   "cluster",
 	Short: "Manage the lifecycle of a KubeAid managed K8s cluster",
 
-	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		if preparedByCommand(cmd) {
-			return
+			return nil
 		}
-		prepareClusterCommand(cmd.Context())
+		return prepareClusterCommand(cmd.Context())
 	},
 }
 
@@ -51,22 +50,16 @@ func preparedByCommand(cmd *cobra.Command) bool {
 }
 
 // prepareClusterCommand parses and validates the cluster config, then sets up
-// the temp directory. BootstrapCmd calls it from its own PersistentPreRun,
+// the temp directory. BootstrapCmd calls it from its own PersistentPreRunE,
 // once the Obmondo config is on disk.
-func prepareClusterCommand(ctx context.Context) {
+func prepareClusterCommand(ctx context.Context) error {
 	if err := configSetup.Prepare(ctx); err != nil {
-		slog.ErrorContext(
-			ctx, "Failed preparing config files",
-			slog.String("error", err.Error()),
-		)
-		os.Exit(1)
+		return fmt.Errorf("preparing config files: %w", err)
 	}
-
-	// Initialize temp directory.
 	if err := utils.InitTempDir(ctx); err != nil {
-		slog.ErrorContext(ctx, "Failed initializing temp dir", slog.String("error", err.Error()))
-		os.Exit(1)
+		return fmt.Errorf("initializing temp dir: %w", err)
 	}
+	return nil
 }
 
 var managementClusterName string
