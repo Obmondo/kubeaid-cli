@@ -50,6 +50,9 @@ first, review the output, then bootstrap.`,
 	Run: func(cmd *cobra.Command, args []string) {
 		ctx := cmd.Context()
 
+		// Before any question, including the cluster picker below.
+		dockerErr := prompt.CheckRequirements(ctx)
+
 		clusterName, err := resolveTargetCluster()
 		assert.AssertErrNil(ctx, err, "Failed resolving which cluster to configure")
 
@@ -70,7 +73,7 @@ first, review the output, then bootstrap.`,
 		// starting fresh replaces the cluster name, and a replaced name moves
 		// the files. Printing the directory we picked would send the operator
 		// to the config they chose to leave alone.
-		written, err := prompt.ConfigFromPrompt(globals.ConfigsDirectory, clusterName)
+		written, err := prompt.ConfigFromPrompt(globals.ConfigsDirectory, clusterName, dockerErr)
 		if err != nil {
 			// Full chain to the log file; the terminal gets one plain line.
 			slog.WarnContext(ctx, "Interactive config generation failed", logger.Error(err))
