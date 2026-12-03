@@ -27,6 +27,32 @@
 
           config.allowUnfree = true;
         };
+
+        # Secret scanner used by the pre-commit hook. It is newer than the pinned
+        # nixpkgs, so it is built here with the recipe and hashes from nixpkgs'
+        # pkgs/by-name/be/betterleaks. Use pkgs.betterleaks once the nixpkgs input
+        # is updated past 2026-03-18.
+        betterleaks = pkgs.buildGo126Module rec {
+          pname = "betterleaks";
+          version = "1.10.1";
+
+          src = pkgs.fetchFromGitHub {
+            owner = "betterleaks";
+            repo = "betterleaks";
+            tag = "v${version}";
+            hash = "sha256-27u8JVp6KRfY9ZFTdN7dSooW4nt6dCDhfjFSU3YKajE=";
+          };
+          vendorHash = "sha256-ro62XSWPEXLWxbs2iLZahlcZOaEYCLUZerat0PPtg34=";
+
+          subPackages = [ "." ];
+          ldflags = [
+            "-s"
+            "-X=github.com/betterleaks/betterleaks/version.Version=${version}"
+          ];
+          env.CGO_ENABLED = 0;
+
+          meta.mainProgram = "betterleaks";
+        };
       in
       with pkgs;
       {
@@ -68,7 +94,7 @@
 
                     addlicense
                     pre-commit
-                    gitleaks
+                    betterleaks
                     cocogitto
                     goreleaser
                   ]

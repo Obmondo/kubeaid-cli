@@ -1,9 +1,15 @@
-# Secret scanning rules for gitleaks: the default rule set plus Hetzner.
+# Secret scanning rules for betterleaks: the default rule set plus Hetzner.
 #
 # Test files are scanned like any other file: a real credential in a
 # _test.go file is still a leaked credential. Allowlist only fixtures that are
-# known to be fake, and prefer an inline `gitleaks:allow` comment on the line
+# known to be fake, and prefer an inline `betterleaks:allow` comment on the line
 # over allowlisting a whole file.
+#
+# Written for betterleaks v1. Path exclusions stay in [[allowlists]] rather than
+# a global `prefilter`: v1 adds the allowlist to the default config's prefilter,
+# while a `prefilter` set here would replace it. Betterleaks v2 drops
+# [[allowlists]] (and makes `prefilter` additive), so move them over when
+# upgrading to v2.
 
 [extend]
 useDefault = true
@@ -14,11 +20,12 @@ description = "Hetzner Robot webservice username (#ws+...); its password is norm
 regex = '''#ws\+[A-Za-z0-9]{8}\b'''
 keywords = ["#ws+"]
 
+# The token is the regex's only capture group, which betterleaks reports as
+# the secret.
 [[rules]]
 id = "hetzner-cloud-api-token"
 description = "Hetzner Cloud API token (64 alphanumerics) assigned to an hcloud / hetzner / apiToken key"
 regex = '''(?i)(?:hcloud|hetzner|api_?token)[A-Za-z0-9_.-]{0,30}["']?\s*(?::=|=|:)\s*["']?([A-Za-z0-9]{64})\b'''
-secretGroup = 1
 keywords = ["hcloud", "hetzner", "apitoken", "api_token"]
 
 [[allowlists]]
