@@ -1,4 +1,17 @@
 - - -
+## v0.33.0 - 2026-12-03
+#### Features
+- (**helm**) show what is blocking a failed Helm install - (0a029b7) - Shivam
+- (**render**) add default labels to generated node-groups - (332475c) - kaffie-1517
+#### Bug Fixes
+- (**hetzner**) take ZFS pool sizes from general.yaml, drop 200 GB floor - (a332037) - Ashish Jaiswal
+- (**k3d**) use registry proxy v0.10 and bind it to localhost - (fe079de) - Shivam
+- (**netbird**) enable PKCE login for the NetBird mobile apps - (b32ddc2) - Ashish Jaiswal
+#### Miscellaneous Chores
+- (**config**) refresh the embedded K8s EOL snapshot - (2775c39) - Ashish Jaiswal
+
+- - -
+
 ## v0.32.0 - 2026-11-24
 #### Features
 - (**snapshot-controller**) replace external-snapshotter with KubeAid's chart - (20457d3) - Ashish Jaiswal
