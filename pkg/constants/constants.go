@@ -581,7 +581,8 @@ const (
 
 // K3s related.
 const (
-	K3sReleasesAPIURL = "https://api.github.com/repos/k3s-io/k3s/releases/latest"
+	K3sReleasesAPIURL  = "https://api.github.com/repos/k3s-io/k3s/releases/latest"
+	K3sImageTagsAPIURL = "https://hub.docker.com/v2/repositories/rancher/k3s/tags"
 
 	// CGroup v1 support has been dropped from K8s version v1.35.
 	// REFER : https://www.sysdig.com/blog/kubernetes-1-35-whats-new#changes-in-kubernetes-135-that-may-break-things.

@@ -10,8 +10,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/k3d-io/k3d/v5/cmd/cluster"
 	k3dClient "github.com/k3d-io/k3d/v5/pkg/client"
@@ -237,7 +241,7 @@ func fixControlPlaneNodeLabels(ctx context.Context, kubeconfigPath string) error
 }
 
 func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath string) error {
-	k3sVersion, err := getK3sVersion()
+	k3sVersion, err := getK3sVersion(ctx)
 	if err != nil {
 		return fmt.Errorf("getting k3s version: %w", err)
 	}
@@ -349,16 +353,114 @@ func deleteK3DClusterWithRuntime(ctx context.Context, configPath string, rt K3DR
 }
 
 // Returns K3s version to be used for the cluster being spunup using K3D.
-func getK3sVersion() (string, error) {
-	// As you know : for the Local provider, we spinup a local K3s cluster, where the user can try
-	// out KubeAid.
-	// Just use the K8s version specified in the general.yaml file.
+func getK3sVersion(ctx context.Context) (string, error) {
+	// For the Local provider, the K3s cluster is the user's cluster, so it
+	// uses the K8s version from general.yaml.
 	if globals.CloudProviderName == constants.CloudProviderLocal {
-		return fmt.Sprintf("%s-k3s1", config.ParsedGeneralConfig.Cluster.K8sVersion), nil
+		return localK3sVersion(ctx, config.ParsedGeneralConfig.Cluster.K8sVersion)
 	}
 
 	// Otherwise, just use the latest K3s version.
 	return getLatestK3sVersion()
+}
+
+var (
+	k3sImageTagsURL = constants.K3sImageTagsAPIURL
+
+	// Used for GitHub and Docker Hub, so a slow API can't stall bootstrap.
+	k3sHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
+	// Matches K8s versions like v1.36.7.
+	k8sVersionPattern = regexp.MustCompile(`^(v\d+\.\d+)\.(\d+)$`)
+	// Matches K3s release tags like v1.36.7-k3s1, but not rc or per-architecture tags.
+	k3sImageTagPattern = regexp.MustCompile(`^(v\d+\.\d+)\.(\d+)-k3s(\d+)$`)
+)
+
+// localK3sVersion returns the newest rancher/k3s image for k8sVersion. K3s
+// publishes images a few days after a K8s patch release, so until then it
+// uses the newest earlier patch of the same minor version.
+func localK3sVersion(ctx context.Context, k8sVersion string) (string, error) {
+	// Used when the version is unusual or Docker Hub can't be reached.
+	defaultK3sVersion := k8sVersion + "-k3s1"
+
+	k8sVersionParts := k8sVersionPattern.FindStringSubmatch(k8sVersion)
+	if k8sVersionParts == nil {
+		return defaultK3sVersion, nil
+	}
+	minorVersion := k8sVersionParts[1]
+	wantedPatch, _ := strconv.Atoi(k8sVersionParts[2])
+
+	tags, err := listK3sImageTags(minorVersion + ".")
+	if err != nil {
+		slog.WarnContext(ctx, "Couldn't check which K3s images exist", logger.Error(err))
+		return defaultK3sVersion, nil
+	}
+
+	newestTag, newestPatch, newestBuild := "", -1, -1
+	for _, tag := range tags {
+		tagParts := k3sImageTagPattern.FindStringSubmatch(tag)
+		// Docker Hub matches the name anywhere in the tag, so check the minor version again.
+		if tagParts == nil || tagParts[1] != minorVersion {
+			continue
+		}
+		patch, _ := strconv.Atoi(tagParts[2])
+		build, _ := strconv.Atoi(tagParts[3])
+
+		if patch > wantedPatch {
+			continue
+		}
+		if patch > newestPatch || (patch == newestPatch && build > newestBuild) {
+			newestTag, newestPatch, newestBuild = tag, patch, build
+		}
+	}
+
+	if newestTag == "" {
+		return "", fmt.Errorf(
+			"K3s has no image for K8s %s yet, set cluster.k8sVersion in general.yaml to an older minor version",
+			k8sVersion,
+		)
+	}
+	if newestPatch != wantedPatch {
+		slog.WarnContext(ctx, "K3s has no image for this K8s version yet, so the local cluster uses an older patch",
+			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", newestTag))
+	}
+	return newestTag, nil
+}
+
+// listK3sImageTags returns the rancher/k3s tags on Docker Hub that contain nameFilter.
+func listK3sImageTags(nameFilter string) ([]string, error) {
+	pageURL := k3sImageTagsURL + "?page_size=100&name=" + url.QueryEscape(nameFilter)
+
+	tags := []string{}
+	// A minor version has about 60 tags, so 10 pages is plenty. Docker Hub
+	// lists the newest tags first.
+	for page := 0; pageURL != "" && page < 10; page++ {
+		response, err := k3sHTTPClient.Get(pageURL)
+		if err != nil {
+			return nil, fmt.Errorf("listing K3s image tags: %w", err)
+		}
+		var tagsPage struct {
+			Next    string `json:"next"`
+			Results []struct {
+				Name string `json:"name"`
+			} `json:"results"`
+		}
+		if response.StatusCode == http.StatusOK {
+			err = json.NewDecoder(response.Body).Decode(&tagsPage)
+		} else {
+			err = fmt.Errorf("unexpected status %d", response.StatusCode)
+		}
+		response.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("listing K3s image tags: %w", err)
+		}
+
+		for _, result := range tagsPage.Results {
+			tags = append(tags, result.Name)
+		}
+		pageURL = tagsPage.Next
+	}
+	return tags, nil
 }
 
 // GetMaxK3sSupportedK8sVersion returns the max K8s version supported by K3s.
@@ -385,7 +487,7 @@ var k3sReleasesURL = constants.K3sReleasesAPIURL
 
 // getLatestK3sVersion returns the latest K3s version.
 func getLatestK3sVersion() (string, error) {
-	response, err := http.Get(k3sReleasesURL)
+	response, err := k3sHTTPClient.Get(k3sReleasesURL)
 	if err != nil {
 		return "", fmt.Errorf("fetching latest k3s release: %w", err)
 	}
