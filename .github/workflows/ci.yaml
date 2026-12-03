@@ -36,6 +36,39 @@ jobs:
 
           cog check "${BASE_SHA}..${HEAD_SHA}"
 
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # Betterleaks is the successor to gitleaks, from the same maintainers;
+      # gitleaks now only gets security fixes. Pinned to v1: v2 drops --log-opts.
+      - name: Install betterleaks
+        env:
+          BETTERLEAKS_VERSION: "1.10.1"
+          # sha256 of betterleaks_1.10.1_linux_x64.tar.gz, from the release's checksums.txt.
+          BETTERLEAKS_SHA256: "c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e"
+        run: |
+          set -euo pipefail
+          archive="betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "/tmp/${archive}" \
+            "https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/${archive}"
+          echo "${BETTERLEAKS_SHA256}  /tmp/${archive}" | sha256sum -c -
+          tar -xzf "/tmp/${archive}" -C /tmp betterleaks
+
+      # Scans every commit in the PR, so a secret added and then removed again
+      # within the PR is still caught. Uses the rules in .betterleaks.toml.
+      - name: Scan the pull request's commits for secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          /tmp/betterleaks git --no-banner --redact --config .betterleaks.toml \
+            --log-opts="${BASE_SHA}..${HEAD_SHA}" .
+
   golangci-lint:
     runs-on: ubuntu-latest
     needs: [go-build]
