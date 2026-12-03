@@ -25,22 +25,31 @@ var VersionCommand = &cobra.Command{
 	Short: "Print the kubeaid-cli version",
 
 	Run: func(cmd *cobra.Command, args []string) {
-		resolveBuildInfo()
-		fmt.Printf("version: %s\ncommit:  %s\nbuilt:   %s\n", Version, Commit, Date)
+		fmt.Print(String())
 	},
 }
 
-// resolveBuildInfo fills Version / Commit / Date from the VCS build info Go embeds when
-// building inside a git checkout, for the variables -ldflags didn't inject.
-func resolveBuildInfo() {
+// String is what both `version` and --version print.
+func String() string {
+	version, commit, date := resolveBuildInfo()
+	return fmt.Sprintf("version: %s\ncommit:  %s\nbuilt:   %s\n", version, commit, date)
+}
+
+// resolveBuildInfo fills in what -ldflags didn't set from the VCS build info
+// Go embeds when building inside a git checkout. It doesn't change Version:
+// a dev build must stay "dev", so bare-metal nodes don't try to download a
+// kubeaid-storagectl release that doesn't exist (see storagectlVersion).
+func resolveBuildInfo() (version, commit, date string) {
+	version, commit, date = Version, Commit, Date
+
 	buildInfo, ok := debug.ReadBuildInfo()
 	if !ok {
-		return
+		return version, commit, date
 	}
 
-	if (Version == "dev") &&
+	if (version == "dev") &&
 		(len(buildInfo.Main.Version) > 0) && (buildInfo.Main.Version != "(devel)") {
-		Version = buildInfo.Main.Version
+		version = buildInfo.Main.Version
 	}
 
 	var revision, modified, vcsTime string
@@ -55,14 +64,16 @@ func resolveBuildInfo() {
 		}
 	}
 
-	if (Commit == "unknown") && (len(revision) > 0) {
-		Commit = revision[:min(7, len(revision))]
+	if (commit == "unknown") && (len(revision) > 0) {
+		commit = revision[:min(7, len(revision))]
 		if modified == "true" {
-			Commit += "-dirty"
+			commit += "-dirty"
 		}
 	}
 
-	if (Date == "unknown") && (len(vcsTime) > 0) {
-		Date = vcsTime
+	if (date == "unknown") && (len(vcsTime) > 0) {
+		date = vcsTime
 	}
+
+	return version, commit, date
 }
