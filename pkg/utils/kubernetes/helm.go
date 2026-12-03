@@ -80,7 +80,7 @@ func (f *realHelmFactory) NewInstall(releaseName, namespace string) HelmInstallR
 	act.CreateNamespace = true
 	act.Timeout = 10 * time.Minute
 	act.Wait = true
-	return act
+	return &reportingInstallRunner{HelmInstallRunner: act, actionConfig: f.cfg}
 }
 
 func (f *realHelmFactory) NewUpgrade(namespace string) HelmUpgradeRunner {
@@ -91,7 +91,7 @@ func (f *realHelmFactory) NewUpgrade(namespace string) HelmUpgradeRunner {
 	// MaxHistory caps how many release revisions Helm keeps. Without
 	// this, every upgrade adds a new revision to etcd indefinitely.
 	act.MaxHistory = 10
-	return act
+	return &reportingUpgradeRunner{HelmUpgradeRunner: act, actionConfig: f.cfg}
 }
 
 func (f *realHelmFactory) NewList(filter string) HelmListRunner {
@@ -117,7 +117,7 @@ func HelmInstall(ctx context.Context, args *HelmInstallArgs) error {
 		settings.RESTClientGetter(),
 		settings.Namespace(),
 		os.Getenv("HELM_DRIVER"),
-		func(_ string, _ ...any) {}, // Discard logs coming from the Helm Go SDK.
+		logHelmSDK,
 	)
 	if err != nil {
 		return fmt.Errorf("failed initializing helm action config: %w", err)
@@ -278,7 +278,7 @@ func HelmInstallOrUpgrade(ctx context.Context, args *HelmInstallArgs) error {
 		settings.RESTClientGetter(),
 		settings.Namespace(),
 		os.Getenv("HELM_DRIVER"),
-		func(_ string, _ ...any) {}, // Discard logs coming from the Helm Go SDK.
+		logHelmSDK,
 	)
 	if err != nil {
 		return fmt.Errorf("failed initializing helm action config: %w", err)
