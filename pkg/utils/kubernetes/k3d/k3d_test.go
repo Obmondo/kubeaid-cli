@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	k3dConfigTypes "github.com/k3d-io/k3d/v5/pkg/config/v1alpha5"
@@ -40,6 +41,35 @@ func overrideK3sReleasesURL(t *testing.T, url string) {
 	original := k3sReleasesURL
 	k3sReleasesURL = url
 	t.Cleanup(func() { k3sReleasesURL = original })
+}
+
+// newFakeK3sTagsServer serves tags like Docker Hub, two per page.
+func newFakeK3sTagsServer(t *testing.T, tags []string) string {
+	t.Helper()
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		start := min(page*2, len(tags))
+		end := min(start+2, len(tags))
+		next := ""
+		if end < len(tags) {
+			next = fmt.Sprintf("%s?page=%d", srv.URL, page+1)
+		}
+		results := []map[string]string{}
+		for _, tag := range tags[start:end] {
+			results = append(results, map[string]string{"name": tag})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"next": next, "results": results})
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func overrideK3sImageTagsURL(t *testing.T, url string) {
+	t.Helper()
+	original := k3sImageTagsURL
+	k3sImageTagsURL = url
+	t.Cleanup(func() { k3sImageTagsURL = original })
 }
 
 func readFileContent(t *testing.T, path string) string {
@@ -202,6 +232,7 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 			} else {
 				globals.CloudProviderName = constants.CloudProviderLocal
 				config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.30.0"
+				overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, []string{"v1.30.0-k3s1"}))
 			}
 
 			tmpDir := t.TempDir()
@@ -281,6 +312,7 @@ func TestCreateK3DCluster(t *testing.T) {
 	fixControlPlaneNodeLabelsFn = func(_ context.Context, _ string) error { return nil }
 	globals.CloudProviderName = constants.CloudProviderLocal
 	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.30.0"
+	overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, []string{"v1.30.0-k3s1"}))
 
 	err := CreateK3DCluster(context.Background(), "test-cluster")
 	require.NoError(t, err)
@@ -371,6 +403,7 @@ func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
 	})
 	globals.CloudProviderName = constants.CloudProviderLocal
 	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.36.6"
+	overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, []string{"v1.36.6-k3s1"}))
 
 	configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
 	require.NoError(t, generateK3DClusterConfigFile(context.Background(), "test", configPath))
@@ -395,21 +428,60 @@ func TestGetK3sVersion(t *testing.T) {
 		cloudProvider string
 		k8sVer        string
 		tagName       string
+		k3sTags       []string
 		setupServer   func(t *testing.T) string
 		want          string
 		wantErr       bool
 	}{
 		{
-			name:          "local provider appends -k3s1 to config K8sVersion",
+			name:          "local provider uses the image for the config K8sVersion",
 			cloudProvider: constants.CloudProviderLocal,
 			k8sVer:        "v1.29.4",
+			k3sTags:       []string{"v1.29.3-k3s1", "v1.29.4-k3s1", "v1.29.4-k3s1-amd64"},
 			want:          "v1.29.4-k3s1",
 		},
 		{
-			name:          "local provider with different K8s version",
+			name:          "local provider picks the newest K3s build of a patch",
+			cloudProvider: constants.CloudProviderLocal,
+			k8sVer:        "v1.34.3",
+			k3sTags: []string{
+				"v1.34.3-k3s1", "v1.34.3-k3s3", "v1.34.3-rc1-k3s4", "v1.34.4-k3s1", "v1.34.30-k3s1",
+			},
+			want: "v1.34.3-k3s3",
+		},
+		{
+			name:          "local provider falls back to an older patch before K3s publishes it",
+			cloudProvider: constants.CloudProviderLocal,
+			k8sVer:        "v1.36.8",
+			k3sTags:       []string{"v1.36.6-k3s1", "v1.36.7-k3s1", "v1.36.8-rc1-k3s1", "v1.37.0-k3s1"},
+			want:          "v1.36.7-k3s1",
+		},
+		{
+			name:          "local provider fails when the minor version has no image",
+			cloudProvider: constants.CloudProviderLocal,
+			k8sVer:        "v1.38.0",
+			k3sTags:       []string{"v1.38.0-rc1-k3s1"},
+			wantErr:       true,
+		},
+		{
+			name:          "local provider keeps an unusual K8s version as it is",
+			cloudProvider: constants.CloudProviderLocal,
+			k8sVer:        "v1.36",
+			want:          "v1.36-k3s1",
+		},
+		{
+			name:          "local provider guesses -k3s1 when Docker Hub is down",
 			cloudProvider: constants.CloudProviderLocal,
 			k8sVer:        "v1.30.0",
-			want:          "v1.30.0-k3s1",
+			setupServer: func(t *testing.T) string {
+				t.Helper()
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusTooManyRequests)
+				}))
+				t.Cleanup(srv.Close)
+				return srv.URL
+			},
+			want: "v1.30.0-k3s1",
 		},
 		{
 			name:          "AWS provider fetches latest K3s version",
@@ -497,14 +569,21 @@ func TestGetK3sVersion(t *testing.T) {
 			globals.CloudProviderName = tc.cloudProvider
 			config.ParsedGeneralConfig.Cluster.K8sVersion = tc.k8sVer
 
-			if tc.setupServer != nil {
+			switch {
+			case tc.cloudProvider == constants.CloudProviderLocal:
+				tagsURL := newFakeK3sTagsServer(t, tc.k3sTags)
+				if tc.setupServer != nil {
+					tagsURL = tc.setupServer(t)
+				}
+				overrideK3sImageTagsURL(t, tagsURL)
+			case tc.setupServer != nil:
 				overrideK3sReleasesURL(t, tc.setupServer(t))
-			} else if tc.cloudProvider != constants.CloudProviderLocal {
+			default:
 				srv := newFakeReleasesServer(t, tc.tagName)
 				overrideK3sReleasesURL(t, srv.URL)
 			}
 
-			got, err := getK3sVersion()
+			got, err := getK3sVersion(t.Context())
 			if tc.wantErr {
 				require.Error(t, err)
 				return
