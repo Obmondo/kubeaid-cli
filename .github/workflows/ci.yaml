@@ -187,6 +187,11 @@ jobs:
 
   govulncheck:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # The platforms .goreleaser-github.yaml releases, as listed in tools/govulncheck/check.sh.
+      matrix:
+        platform: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64]
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -196,5 +201,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Check for called vulnerabilities
-        run: make check-vulns
+      - name: Check the release binaries for known vulnerable functions
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: ./tools/govulncheck/check.sh "${PLATFORM}"
