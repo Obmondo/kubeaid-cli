@@ -712,7 +712,7 @@ func runBasicsForm(cfg *PromptedConfig) error {
 					huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
 					huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
 					huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
-					huh.NewOption(constants.CloudProviderBareMetal, constants.CloudProviderBareMetal),
+					huh.NewOption(constants.CloudProviderBareMetal+" (deprecated)", constants.CloudProviderBareMetal),
 					huh.NewOption(constants.CloudProviderLocal, constants.CloudProviderLocal),
 				).
 				Value(&cfg.CloudProvider),

@@ -134,7 +134,8 @@ type (
 		// ClusterAPI and Cilium : which use the cluster name to generate other configurations.
 		Name string `yaml:"name" validate:"notblank"`
 
-		// Kubernetes version (>= 1.30.0).
+		// Kubernetes version, for example v1.36.2. `cluster bootstrap` refuses end-of-life versions.
+		// The supported range is in docs/kubernetes-version-support.md.
 		K8sVersion string `yaml:"k8sVersion" validate:"notblank"`
 
 		// Whether you would like to enable Kubernetes Audit Logging out of the box.
@@ -399,9 +400,11 @@ type (
 	}
 
 	CloudConfig struct {
-		AWS       *AWSConfig       `yaml:"aws"`
-		Azure     *AzureConfig     `yaml:"azure"`
-		Hetzner   *HetznerConfig   `yaml:"hetzner"`
+		AWS     *AWSConfig     `yaml:"aws"`
+		Azure   *AzureConfig   `yaml:"azure"`
+		Hetzner *HetznerConfig `yaml:"hetzner"`
+
+		// The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.34 - v1.36.
 		BareMetal *BareMetalConfig `yaml:"bare-metal"`
 		Local     *LocalConfig     `yaml:"local"`
 
@@ -818,6 +821,8 @@ type (
 
 // Bare Metal specific.
 type (
+	// BareMetalConfig configures the deprecated Bare Metal (KubeOne) provider. It stays on
+	// K8s v1.34 - v1.36.
 	BareMetalConfig struct {
 		SSH BareMetalSSHConfig `yaml:"ssh"`
 

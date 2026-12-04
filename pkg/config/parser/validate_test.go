@@ -540,6 +540,50 @@ func TestValidateKnownHostsEntries(t *testing.T) {
 	}
 }
 
+// The deprecation notice is logged and printed even when validation fails, e.g. on a K8s
+// version past what KubeOne supports.
+func TestValidateConfigsWarnsBareMetalDeprecated(t *testing.T) {
+	tests := []struct {
+		provider string
+		wantWarn bool
+	}{
+		{provider: constants.CloudProviderBareMetal, wantWarn: true},
+		{provider: constants.CloudProviderHetzner, wantWarn: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.provider, func(t *testing.T) {
+			originalGeneral := config.ParsedGeneralConfig
+			originalSecrets := config.ParsedSecretsConfig
+			originalProvider := globals.CloudProviderName
+			t.Cleanup(func() {
+				config.ParsedGeneralConfig = originalGeneral
+				config.ParsedSecretsConfig = originalSecrets
+				globals.CloudProviderName = originalProvider
+			})
+
+			// Fails the very first field check (no dots in the cluster name).
+			config.ParsedGeneralConfig = &config.GeneralConfig{
+				Cluster: config.ClusterConfig{Name: "acme.com"},
+			}
+			config.ParsedSecretsConfig = &config.SecretsConfig{}
+			globals.CloudProviderName = tc.provider
+			out := captureSlog(t)
+			printed := captureOperatorOutput(t)
+
+			require.Error(t, validateConfigs(context.Background()))
+			if !tc.wantWarn {
+				assert.NotContains(t, out.String(), "deprecated")
+				assert.Empty(t, printed.String())
+				return
+			}
+			assert.Contains(t, out.String(), "The Bare Metal (KubeOne) provider is deprecated")
+			assert.Contains(t, out.String(), constants.MaxKubeOneSupportedK8sVersion)
+			assert.Contains(t, printed.String(), "The Bare Metal (KubeOne) provider is deprecated")
+		})
+	}
+}
+
 func TestValidateK8sVersion(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -570,6 +614,12 @@ func TestValidateK8sVersion(t *testing.T) {
 			k8sVersion: "vbroken",
 			wantErr:    true,
 			wantErrSub: "parsing K8s semantic version",
+		},
+		{
+			name:       "v1.37 is rejected for bare-metal: KubeOne is frozen at v1.36",
+			k8sVersion: "v1.37.0",
+			wantErr:    true,
+			wantErrSub: "K8s version must be in the range",
 		},
 		{
 			name:       "above max bare-metal is rejected",

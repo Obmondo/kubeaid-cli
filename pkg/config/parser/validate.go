@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/fatih/color"
 	gogit "github.com/go-git/go-git/v5"
 	gogitConfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -35,11 +37,29 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 )
 
+// operatorOutput is where warnOperator prints.
+var operatorOutput io.Writer = os.Stderr
+
+// warnOperator logs msg at WARN and prints it too : outside debug mode, stdout only carries ERROR
+// records.
+func warnOperator(ctx context.Context, msg string) {
+	slog.WarnContext(ctx, msg)
+	_, _ = fmt.Fprintln(operatorOutput, color.YellowString("WARN :"), msg)
+}
+
 // validateConfigs validates the parsed general and secrets config.
 func validateConfigs(ctx context.Context) error {
 	generalConfig := config.ParsedGeneralConfig
 	secretsConfig := config.ParsedSecretsConfig
 	cloudProviderName := globals.CloudProviderName
+
+	// Before any check that can fail, so the notice is always shown.
+	if cloudProviderName == constants.CloudProviderBareMetal {
+		warnOperator(ctx, fmt.Sprintf(
+			"The Bare Metal (KubeOne) provider is deprecated : it won't support K8s versions newer than %s",
+			constants.MaxKubeOneSupportedK8sVersion,
+		))
+	}
 
 	if err := validateConfigFields(
 		ctx,

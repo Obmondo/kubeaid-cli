@@ -595,8 +595,6 @@ const (
 
 // K8s version related
 const (
-	MinSupportedK8sVersion = "v1.30"
-	//
 	// Whatever is the latest K8s version, that becomes the max supported K8s version.
 	// We get the latest K8s version from the K8s release API.
 	K8sReleaseAPIURL = "https://dl.k8s.io/release/stable.txt"
@@ -614,7 +612,8 @@ const (
 	// We're using KubeOne v1.14. And you can see the K8s versions officially supported by KubeOne
 	// here : https://docs.kubermatic.com/kubeone/v1.14/architecture/compatibility/supported-versions.
 	// That range becomes the range of K8s version supported by KubeAid CLI.
-	// NOTE : We need update this range manually, when upgrading KubeOne.
+	// NOTE : The Bare Metal (KubeOne) provider is deprecated. KubeOne stays on v1.14, so this
+	//        range is frozen.
 	MinKubeOneSupportedK8sVersion = "v1.34"
 	MaxKubeOneSupportedK8sVersion = "v1.36"
 
@@ -632,6 +631,7 @@ var KubernetesKubePrometheusVersionCompatibilityMatrix = map[string][]string{
 	"v1.32": {"v0.16.0"},
 	"v1.33": {"v0.16.0", "v0.17.0", "v0.18.0"},
 	"v1.34": {"v0.16.0", "v0.17.0", "v0.18.0"},
-	"v1.35": {"v0.17.0", "v0.18.0"},
-	"v1.36": {"v0.18.0"},
+	"v1.35": {"v0.17.0", "v0.18.0", "v0.19.0"},
+	"v1.36": {"v0.18.0", "v0.19.0"},
+	"v1.37": {"v0.19.0"},
 }

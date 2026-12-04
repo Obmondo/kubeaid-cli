@@ -5,8 +5,9 @@
 > `general.yaml` is the source of truth, and kubeaid-cli drives the
 > embedded KubeOne.
 
-Supported Kubernetes range: **v1.34 – v1.36** (KubeOne v1.14). The range
-moves when kubeaid-cli bumps its embedded KubeOne.
+Supported Kubernetes range: **v1.34 – v1.36** (KubeOne v1.14). The
+`bare-metal` provider is deprecated: KubeOne stays on v1.14, so the range
+won't move.
 
 ## Steps
 

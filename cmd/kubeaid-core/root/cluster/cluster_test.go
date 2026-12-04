@@ -4,10 +4,15 @@
 package cluster
 
 import (
+	"context"
 	"testing"
 
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
+	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 )
 
 // The end-to-end regression lives in cmd/kubeaid-cli/main_test.go, which drives
@@ -49,4 +54,40 @@ func TestCommandsOutsideTheGuardDoNotPrepareThemselves(t *testing.T) {
 	}
 
 	walk(ClusterCmd)
+}
+
+// Only bootstrap refuses an end-of-life K8s version. The other commands act on
+// clusters that may have fallen behind, and must still upgrade, recover or
+// delete them.
+func TestOnlyBootstrapRejectsEOLK8sVersions(t *testing.T) {
+	tests := []struct {
+		name string
+		hook func(*cobra.Command, []string) error
+		want bool
+	}{
+		{name: "bootstrap", hook: BootstrapCmd.PersistentPreRunE, want: true},
+		{name: "other cluster commands", hook: ClusterCmd.PersistentPreRunE, want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			originalReject := parser.RejectEOLK8sVersion
+			originalConfigsDirectory := globals.ConfigsDirectory
+			t.Cleanup(func() {
+				parser.RejectEOLK8sVersion = originalReject
+				globals.ConfigsDirectory = originalConfigsDirectory
+			})
+			parser.RejectEOLK8sVersion = false
+
+			// Empty, so preparing stops at "config files not found" before parsing.
+			globals.ConfigsDirectory = t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+			cmd := &cobra.Command{}
+			cmd.SetContext(context.Background())
+
+			require.ErrorContains(t, tc.hook(cmd, nil), "config files not found")
+			assert.Equal(t, tc.want, parser.RejectEOLK8sVersion)
+		})
+	}
 }
