@@ -4,23 +4,23 @@ subchart; everything else is wrapper values. clusterName derives the router +
 proxy names and the chart-created groups k8s-<name> and k8s-<name>-access;
 `groups:` lists extra groups this cluster owns (cluster.netbird.groups).
 */ -}}
-{{- if .NetBirdOperatorEnabled }}
-{{- if .NetBirdManagementURL }}
+{{- if .NetBirdOperatorEnabled -}}
+{{ if .NetBirdManagementURL -}}
 netbird-operator:
   managementURL: {{ .NetBirdManagementURL | quote }}
-{{- end }}
-{{- if or .NetBirdRouterEnabled .NetBirdClusterProxyEnabled }}
+{{ end -}}
+{{ if or .NetBirdRouterEnabled .NetBirdClusterProxyEnabled -}}
 clusterName: {{ .ClusterConfig.Name | quote }}
-{{- end }}
-{{- with .NetBird }}
-{{- if .Groups }}
+{{ end -}}
+{{ with .NetBird -}}
+{{ if .Groups -}}
 groups:
 {{- range .Groups }}
   - {{ . | quote }}
 {{- end }}
-{{- end }}
-{{- end }}
-{{- if .NetBirdRouterEnabled }}
+{{ end -}}
+{{ end -}}
+{{ if .NetBirdRouterEnabled -}}
 networkRouter:
   enabled: true
   dnsZone: {{ .NetBird.DNSZone | quote }}
@@ -29,8 +29,8 @@ networkResources:
   - name: traefik-internal
     namespace: traefik
     service: traefik-internal
-{{- end }}
-{{- if .NetBirdClusterProxyEnabled }}
+{{ end -}}
+{{ if .NetBirdClusterProxyEnabled -}}
 clusterProxy:
   enabled: true
 {{- with .NetBird.ClusterProxy }}
@@ -42,5 +42,5 @@ clusterProxy:
 {{- end }}
 {{- end }}
 {{- end }}
-{{- end }}
-{{- end }}
+{{ end -}}
+{{ end -}}

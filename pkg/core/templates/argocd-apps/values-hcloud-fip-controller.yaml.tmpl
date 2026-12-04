@@ -6,7 +6,7 @@ node so NetBird Coturn (host-network STUN/TURN) stays reachable at a
 stable public IP across CP failures. existingSecretName points at the
 sealed HCLOUD_API_TOKEN Secret (sealed-secrets/hcloud-fip-controller).
 */ -}}
-{{- if .CoturnFloatingIPs }}
+{{- if .CoturnFloatingIPs -}}
 hcloud-fip-controller:
   floatingIPs:
     {{- range .CoturnFloatingIPs }}

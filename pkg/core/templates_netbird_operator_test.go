@@ -26,12 +26,24 @@ func renderNetBirdOperatorValues(t *testing.T, tv *TemplateValues) (string, map[
 	rendered := templates.ParseAndExecuteTemplate(
 		context.Background(), &KubeaidConfigFileTemplates, tmplPath, tv,
 	)
+	assertNoBlankEdgeLines(t, string(rendered))
 
 	var parsed map[string]any
 	require.NoError(t, yaml.Unmarshal(rendered, &parsed),
 		"rendered output must be valid YAML:\n%s", rendered)
 
 	return string(rendered), parsed
+}
+
+func assertNoBlankEdgeLines(t *testing.T, rendered string) {
+	t.Helper()
+
+	assert.False(t, strings.HasPrefix(rendered, "\n"),
+		"yamllint empty-lines: rendered output must not start with a blank line, got %q", rendered)
+	if rendered != "" {
+		assert.True(t, strings.HasSuffix(rendered, "\n") && !strings.HasSuffix(rendered, "\n\n"),
+			"yamllint empty-lines: rendered output must end with exactly one newline, got %q", rendered)
+	}
 }
 
 // subMap asserts m[key] is present and is itself a map, and returns it.
@@ -269,6 +281,6 @@ func TestNetBirdOperatorValuesTemplate(t *testing.T) {
 
 		raw, parsed := renderNetBirdOperatorValues(t, tv)
 		assert.Empty(t, parsed, "no top-level keys expected")
-		assert.Empty(t, strings.TrimSpace(raw), "rendered output should be effectively empty/whitespace")
+		assert.Empty(t, raw, "rendered output must be empty, not even a newline")
 	})
 }
