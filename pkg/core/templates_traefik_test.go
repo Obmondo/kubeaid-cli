@@ -81,6 +81,11 @@ func TestTraefikInternalApp(t *testing.T) {
 		ic := subMap(t, traefik, "ingressClass")
 		assert.Equal(t, "traefik-internal", ic["name"])
 		assert.Equal(t, false, ic["isDefaultClass"])
+
+		for _, p := range []string{appTmpl, valuesTmpl} {
+			assertNoBlankEdgeLines(t, string(templates.ParseAndExecuteTemplate(
+				context.Background(), &KubeaidConfigFileTemplates, p, tv)))
+		}
 	})
 
 	t.Run("apiKey empty: both render empty", func(t *testing.T) {

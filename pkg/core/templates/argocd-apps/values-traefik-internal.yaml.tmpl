@@ -23,7 +23,7 @@ Ingress's status: Argo CD marks an Ingress Healthy only once its status has an
 address, and this ClusterIP Service has no load-balancer address for
 publishedService (on by default in the wrapper chart) to copy.
 */ -}}
-{{- if .NetBirdAPIKey }}
+{{- if .NetBirdAPIKey -}}
 traefik:
   fullnameOverride: traefik-internal
   instanceLabelOverride: traefik-internal
