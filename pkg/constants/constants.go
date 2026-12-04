@@ -587,14 +587,14 @@ const (
 	// Cluster API runs in the K3d management cluster until 'clusterctl move', so this must be a
 	// management cluster version KubeAid's Cluster API supports.
 	ManagementClusterK3sVersion = "v1.37.3-k3s1"
-
-	// CGroup v1 support has been dropped from K8s version v1.35.
-	// REFER : https://www.sysdig.com/blog/kubernetes-1-35-whats-new#changes-in-kubernetes-135-that-may-break-things.
-	MaxCGroupV1CompatibleK3sVersion = "v1.34.5-k3s1"
 )
 
 // K8s version related
 const (
+	// The oldest K8s version KubeAid CLI supports, for every command. `cluster bootstrap` also
+	// refuses end-of-life versions, which can be newer.
+	MinSupportedK8sVersion = "v1.35"
+
 	// Whatever is the latest K8s version, that becomes the max supported K8s version.
 	// We get the latest K8s version from the K8s release API.
 	K8sReleaseAPIURL = "https://dl.k8s.io/release/stable.txt"
@@ -604,24 +604,15 @@ const (
 	// yields "https://dl.k8s.io/release/stable-1.34.txt".
 	K8sStableMinorURLFmt = "https://dl.k8s.io/release/stable-1.%d.txt"
 
-	// CGroup v1 support has been dropped from K8s version v1.35.
-	// REFER : https://www.sysdig.com/blog/kubernetes-1-35-whats-new#changes-in-kubernetes-135-that-may-break-things.
-	MaxCGroupV1CompatibleK8sVersion = "v1.34"
-
 	// For the Bare Metal provider though, the story is a bit different.
 	// We're using KubeOne v1.14. And you can see the K8s versions officially supported by KubeOne
 	// here : https://docs.kubermatic.com/kubeone/v1.14/architecture/compatibility/supported-versions.
-	// That range becomes the range of K8s version supported by KubeAid CLI.
+	// That range, from MinSupportedK8sVersion up, becomes the range of K8s version supported by
+	// KubeAid CLI.
 	// NOTE : The Bare Metal (KubeOne) provider is deprecated. KubeOne stays on v1.14, so this
 	//        range is frozen.
-	MinKubeOneSupportedK8sVersion = "v1.34"
+	MinKubeOneSupportedK8sVersion = "v1.35"
 	MaxKubeOneSupportedK8sVersion = "v1.36"
-
-	// EKS clusters bootstrap their (self-managed MachineDeployment) workers
-	// with CAPA's NodeadmConfig on AL2023 AMIs, which upstream supports for
-	// K8s >= v1.33 only. AL2 / EKSConfig (K8s <= v1.32) went EOL 2026-06-30.
-	// REFER : CAPA docs/book/src/topics/eks/creating-a-cluster.md.
-	MinEKSSupportedK8sVersion = "v1.33"
 )
 
 // Kubernetes -> KubePrometheus compatibility matrix.

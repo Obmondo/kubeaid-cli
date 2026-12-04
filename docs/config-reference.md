@@ -255,7 +255,7 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
 ## BareMetalConfig
 
 <p>BareMetalConfig configures the deprecated Bare Metal (KubeOne) provider. It stays on
-K8s v1.34 - v1.36.</p>
+K8s v1.35 - v1.36.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -343,7 +343,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 | aws | [`AWSConfig`](#awsconfig) |  |  |
 | azure | [`AzureConfig`](#azureconfig) |  |  |
 | hetzner | [`HetznerConfig`](#hetznerconfig) |  |  |
-| bare-metal | [`BareMetalConfig`](#baremetalconfig) |  | The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.34 - v1.36.<br> |
+| bare-metal | [`BareMetalConfig`](#baremetalconfig) |  | The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.35 - v1.36.<br> |
 | local | [`LocalConfig`](#localconfig) |  |  |
 | disasterRecovery | [`DisasterRecoveryConfig`](#disasterrecoveryconfig) |  |  |
 
@@ -355,7 +355,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 |-------|------|---------|-------------|
 | type | `string` | workload |  |
 | name | `string` |  | Name of the Kubernetes cluster.<br><br>We don't allow using dots in the cluster name, since it can cause issues with tools like<br>ClusterAPI and Cilium : which use the cluster name to generate other configurations.<br> |
-| k8sVersion | `string` |  | Kubernetes version, for example v1.36.2. `cluster bootstrap` refuses end-of-life versions.<br>The supported range is in docs/kubernetes-version-support.md.<br> |
+| k8sVersion | `string` |  | Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses<br>end-of-life versions. The supported range is in docs/kubernetes-version-support.md.<br> |
 | enableAuditLogging | `bool` | True | Whether you would like to enable Kubernetes Audit Logging out of the box.<br>Suitable Kubernetes API configurations will be done for you automatically. And they can be<br>changed using the apiSever struct field.<br> |
 | acmeEmail | `string` |  | ACMEEmail is the contact email used to register with the ACME<br>CA (Let's Encrypt) when cert-manager's ClusterIssuer is<br>rendered. Required when cluster.keycloak.mode=managed (the<br>keycloakx and netbird-mgmt Ingresses both need TLS certs);<br>optional otherwise. Used as Issuer.spec.acme.email.<br> |
 | acmeDNS01 | [`ACMEDNS01Config`](#acmedns01config) |  | ACMEDNS01 switches the rendered ClusterIssuer's solver from<br>the HTTP-01 default to DNS-01. Required for the split-horizon<br>mesh pattern: NetBird-exposed services use real public DNS<br>names (e.g. argocd.staging.acme.com) that only resolve inside<br>the mesh — Let's Encrypt can never reach them over HTTP, but<br>proves ownership via a TXT record on the public zone instead.<br>Requires cluster.acmeEmail plus the provider credential in<br>secrets.yaml (acme.cloudflareApiToken).<br> |

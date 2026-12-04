@@ -5,7 +5,7 @@
 > `general.yaml` is the source of truth, and kubeaid-cli drives the
 > embedded KubeOne.
 
-Supported Kubernetes range: **v1.34 – v1.36** (KubeOne v1.14). The
+Supported Kubernetes range: **v1.35 – v1.36** (KubeOne v1.14). The
 `bare-metal` provider is deprecated: KubeOne stays on v1.14, so the range
 won't move.
 
@@ -35,8 +35,7 @@ won't move.
       (lowest kubelet version across nodes; falls back to the rendered
       KubeOne manifest in kubeaid-config when the cluster isn't
       reachable). The run refuses downgrades, minor-skips, and NotReady
-      nodes. When the target is beyond v1.34, every host is additionally
-      SSHed into and checked for **cgroup v2** (see below).
+      nodes.
    2. **Render + push** — `kubeone/kubeone-cluster.yaml` is re-rendered
       from `general.yaml` and pushed to your kubeaid-config repo. By
       default this goes through the PR workflow (the run waits until you
@@ -48,9 +47,8 @@ won't move.
    4. **Verify** — the run waits until every node is Ready at the target
       kubelet version.
 
-3. Multi-minor jumps = repeat. Going v1.34 → v1.36 means editing
-   `general.yaml` to v1.35.x, running the upgrade, then editing to
-   v1.36.x and running it again.
+3. Multi-minor jumps = repeat. Edit `general.yaml` to the next minor,
+   run the upgrade, and repeat until you reach the target.
 
 ## Reconcile semantics
 
@@ -124,19 +122,6 @@ recreates its PDBs within seconds otherwise), and restored afterwards
 re-created by the run itself. On decline (or when there's no TTY to
 ask on), the upgrade aborts and prints the exact `kubectl delete pdb`
 commands to run by hand before retrying.
-
-## cgroup v2 (Kubernetes ≥ v1.35)
-
-Kubernetes v1.35 dropped cgroup v1 support — a kubelet beyond v1.34
-refuses to start on a cgroup v1 host. The upgrade pre-flight verifies
-every host before touching anything. To check a host yourself:
-
-```bash
-stat -fc %T /sys/fs/cgroup   # must print: cgroup2fs
-```
-
-Hosts on cgroup v1 need `systemd.unified_cgroup_hierarchy=1` on the
-kernel command line (and a reboot) before the upgrade.
 
 ## Caveats
 

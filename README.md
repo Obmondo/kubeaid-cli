@@ -27,7 +27,7 @@ KubeAid CLI is a **single self-contained binary**. The only local requirement is
 How it provisions depends on the target:
 
 - **Cluster API clouds** — **AWS** (CAPA, self-managed or a managed EKS control plane), **Azure** (CAPZ + Crossplane, self-managed or a managed AKS control plane), and **Hetzner** (CAPH): it stands up a throwaway **K3D management cluster**, installs Cluster API there, provisions your target cluster, then `clusterctl move` **pivots** every Cluster API resource onto the target so it self-manages and the K3D cluster is discarded.
-- **Generic bare metal** (deprecated) — **KubeOne** installs Kubernetes straight onto your hosts, with no K3D or Cluster API. It stays on Kubernetes `v1.34`–`v1.36`.
+- **Generic bare metal** (deprecated) — **KubeOne** installs Kubernetes straight onto your hosts, with no K3D or Cluster API. It stays on Kubernetes `v1.35`–`v1.36`.
 - **Local** — the K3D cluster is simply the cluster itself.
 
 From there it is **GitOps**. The engine renders your `general.yaml` into manifests and commits them to your own **KubeAid Config** repo that overrides only the genuine differences on top of the upstream [KubeAid](https://github.com/Obmondo/KubeAid) platform defaults; [ArgoCD](https://argo-cd.readthedocs.io/) on the target then reconciles the addon stack — Cilium, cert-manager, kube-prometheus, Rook-Ceph, Velero, Sealed Secrets, and more. For the full breakdown, see [`docs/architecture.md`](docs/architecture.md).
@@ -304,9 +304,10 @@ manually.
 
 ## Kubernetes version support
 
-Every `cluster` command validates the requested Kubernetes version: released, and within your provider's
-supported range. `cluster bootstrap` also refuses one past end-of-life; the other commands only warn, so an
-existing cluster can still be upgraded out of it. See
+Every `cluster` command validates the requested Kubernetes version: released, `v1.35` or newer, and within
+your provider's supported range. `cluster bootstrap` also refuses one past end-of-life; the other commands
+only warn, so an existing cluster can still be upgraded out of it. `config generate` defaults to the
+second-newest minor (latest − 1). See
 [`docs/kubernetes-version-support.md`](docs/kubernetes-version-support.md).
 
 ## Configuration
