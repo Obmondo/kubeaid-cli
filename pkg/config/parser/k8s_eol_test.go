@@ -31,19 +31,29 @@ func TestCheckK8sLifecycle(t *testing.T) {
 	require.NoError(t, err, "fixture must parse cleanly")
 
 	cases := []struct {
-		name      string
-		now       time.Time
-		version   string
-		wantError bool
-		contains  []string
-		absent    []string
+		name        string
+		now         time.Time
+		version     string
+		rejectEOL   bool
+		wantError   bool
+		wantPrinted bool
+		contains    []string
+		absent      []string
 	}{
 		{
-			name:      "past_eol",
+			name:      "past_eol_rejected_for_bootstrap",
 			now:       date(2025, 1, 1),
 			version:   "v9.0.0",
+			rejectEOL: true,
 			wantError: true,
 			contains:  []string{"K8s 9.0 reached EOL on 2000-01-01"},
+		},
+		{
+			name:        "past_eol_warned_for_other_commands",
+			now:         date(2025, 1, 1),
+			version:     "v9.0.0",
+			wantPrinted: true,
+			contains:    []string{"level=WARN", "K8s 9.0 reached EOL on 2000-01-01 — proceeding"},
 		},
 		{
 			name:     "near_support_end",
@@ -78,9 +88,12 @@ func TestCheckK8sLifecycle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			resetNowFn(t)
 			resetLifecyclesFn(t)
+			resetRejectEOLK8sVersion(t)
 			nowFn = func() time.Time { return tc.now }
 			lifecyclesFn = func() (map[string]k8sLifecycle, error) { return fixture, nil }
+			RejectEOLK8sVersion = tc.rejectEOL
 			buf := captureSlog(t)
+			printed := captureOperatorOutput(t)
 
 			err := checkK8sLifecycle(context.Background(), tc.version)
 
@@ -100,8 +113,31 @@ func TestCheckK8sLifecycle(t *testing.T) {
 			for _, dont := range tc.absent {
 				assert.NotContains(t, out, dont)
 			}
+
+			// Without --debug only ERROR records reach the terminal, so a warning the
+			// operator must see is printed as well.
+			if !tc.wantPrinted {
+				assert.Empty(t, printed.String())
+				return
+			}
+			assert.Contains(t, printed.String(), "K8s 9.0 reached EOL on 2000-01-01 — proceeding")
 		})
 	}
+}
+
+func captureOperatorOutput(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	prev := operatorOutput
+	operatorOutput = buf
+	t.Cleanup(func() { operatorOutput = prev })
+	return buf
+}
+
+func resetRejectEOLK8sVersion(t *testing.T) {
+	t.Helper()
+	prev := RejectEOLK8sVersion
+	t.Cleanup(func() { RejectEOLK8sVersion = prev })
 }
 
 func captureSlog(t *testing.T) *bytes.Buffer {

@@ -94,12 +94,6 @@ func UpgradeClusterUsingKubeOne(ctx context.Context, args UpgradeKubeOneClusterA
 		bar.Substep("All nodes Ready")
 	}
 
-	// CGroup v1 hosts cannot run Kubernetes versions beyond
-	// constants.MaxCGroupV1CompatibleK8sVersion.
-	if crossesCGroupV1Boundary(ctx, targetVersion) {
-		verifyCGroupV2OnBareMetalHosts(ctx)
-	}
-
 	// (2) Re-render the KubeOne manifest from general.yaml and push it to the KubeAid Config
 	//     repository.
 
@@ -308,52 +302,6 @@ func isNodeReady(node *coreV1.Node) bool {
 		}
 	}
 	return false
-}
-
-// crossesCGroupV1Boundary reports whether the target Kubernetes version is beyond the last
-// CGroup v1 compatible one (constants.MaxCGroupV1CompatibleK8sVersion).
-func crossesCGroupV1Boundary(ctx context.Context, targetVersion string) bool {
-	target, err := version.ParseSemantic(targetVersion)
-	assert.AssertErrNil(ctx, err, "Failed parsing target Kubernetes version")
-
-	maxCGroupV1Compatible, err := version.ParseMajorMinor(constants.MaxCGroupV1CompatibleK8sVersion)
-	assert.AssertErrNil(ctx, err, "Failed parsing max CGroup v1 compatible Kubernetes version")
-
-	return (target.Major() > maxCGroupV1Compatible.Major()) ||
-		((target.Major() == maxCGroupV1Compatible.Major()) &&
-			(target.Minor() > maxCGroupV1Compatible.Minor()))
-}
-
-// verifyCGroupV2OnBareMetalHosts SSHes into every Bare Metal host and verifies it runs CGroup
-// v2 - kubelet versions beyond constants.MaxCGroupV1CompatibleK8sVersion refuse to start on
-// CGroup v1 hosts, which would brick the node mid-upgrade.
-func verifyCGroupV2OnBareMetalHosts(ctx context.Context) {
-	slog.InfoContext(ctx, "Verifying that every Bare Metal host runs CGroup v2")
-
-	bareMetalConfig := config.ParsedGeneralConfig.Cloud.BareMetal
-	connector := kubeonessh.NewConnector(ctx)
-
-	hosts := []*config.BareMetalHost{}
-	hosts = append(hosts, bareMetalConfig.ControlPlane.Hosts...)
-	for _, nodeGroup := range bareMetalConfig.NodeGroups {
-		hosts = append(hosts, nodeGroup.Hosts...)
-	}
-
-	for _, host := range hosts {
-		connection := sshIntoBareMetalHost(ctx, host, connector)
-
-		output, _, _, err := connection.Exec("stat -fc %T /sys/fs/cgroup")
-		connection.Close()
-		assert.AssertErrNil(ctx, err, "Failed detecting CGroup version on Bare Metal host")
-
-		assert.Assert(
-			ctx, strings.TrimSpace(output) == "cgroup2fs" || strings.Contains(output, "0x63677270"),
-			fmt.Sprintf(
-				"Bare Metal host %s still runs CGroup v1, which Kubernetes versions beyond %s don't support. Switch the host to CGroup v2 first (boot with systemd.unified_cgroup_hierarchy=1)",
-				bareMetalHostAddress(host), constants.MaxCGroupV1CompatibleK8sVersion,
-			),
-		)
-	}
 }
 
 // sshIntoBareMetalHost opens an SSH connection to the given Bare Metal host, trying its public

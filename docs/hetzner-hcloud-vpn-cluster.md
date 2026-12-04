@@ -93,7 +93,7 @@ Here is an example `general.yaml` snippet to configure a single-node VPN cluster
 cluster:
   type: vpn
   name: my-vpn-cluster
-  k8sVersion: v1.34.0
+  k8sVersion: v1.36.0
   # ... other cluster settings ...
 
 cloud:

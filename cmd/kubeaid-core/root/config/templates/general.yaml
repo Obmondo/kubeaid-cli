@@ -52,7 +52,8 @@ cluster:
   # We don't allow using dots in the cluster name, since it can cause issues with tools like
   # ClusterAPI and Cilium : which use the cluster name to generate other configurations.
   name:
-  # Kubernetes version (>= 1.30.0).
+  # Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses
+  # end-of-life versions. The supported range is in docs/kubernetes-version-support.md.
   k8sVersion:
   # Whether you would like to enable Kubernetes Audit Logging out of the box.
   # Suitable Kubernetes API configurations will be done for you automatically. And they can be
@@ -440,6 +441,7 @@ cloud:
       hcloud:
       # Details about node-groups in Hetzner Bare Metal.
       bareMetal:
+  # The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.35 - v1.36.
   bare-metal:
     ssh:
       port: 22

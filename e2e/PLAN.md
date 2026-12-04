@@ -60,7 +60,7 @@ e2e/
 
 ### Chaos Engineering Parameters
 
-- Vary `Cluster.K8sVersion` (e.g., v1.33.x, v1.34.x)
+- Vary `Cluster.K8sVersion` (e.g., v1.35.x, v1.36.x)
 - Toggle `SkipMonitoringSetup`
 - Toggle `SkipPRWorkflow`
 - Kill ArgoCD pods mid-sync, verify recovery

@@ -1,21 +1,34 @@
 # Kubernetes version support
 
-Every Kubernetes version you request is validated at bootstrap. It must:
+Every `cluster` command validates the Kubernetes version in `general.yaml`. It must:
 
-- **start with `v`** — for example `v1.34.0`;
-- be a **released** version that is **not past end-of-life** — end-of-life is checked against
-  [endoflife.date](https://endoflife.date/kubernetes) data baked into the binary (refresh it with
-  `make fetch-k8s-eol`);
-- be **within the range supported for your provider**:
+- **start with `v`** — for example `v1.36.2`;
+- be a **released** version, found in the [endoflife.date](https://endoflife.date/kubernetes) data baked
+  into the binary (refresh it with `make fetch-k8s-eol`);
+- be **`v1.35` or newer**, and **within the range supported for your provider**:
 
-| KubeAid CLI | AWS · Azure · Hetzner (Cluster API) | Bare metal (KubeOne) |
+| KubeAid CLI | AWS · Azure · Hetzner (Cluster API) | Bare metal (KubeOne, deprecated) |
 |---|---|---|
-| `v0.31.x` | `v1.30` → latest released (non-EOL) | `v1.34` – `v1.36` |
+| `v0.34.x` | `v1.35` – `v1.37` | `v1.35` – `v1.36` |
+| `v0.31.11` – `v0.33.x` | `v1.32` – `v1.36` | `v1.34` – `v1.36` |
 
-- **Cluster API clouds** — `v1.30` up to the latest released minor.
-- **Bare metal** — fixed to `v1.34`–`v1.36` by **KubeOne v1.14**; the range moves when KubeOne is upgraded.
-- **KubePrometheus** — matched to the Kubernetes version automatically, over `v1.32`–`v1.36` (`cgroup v1`
-  support ends at `v1.35`).
+**New clusters.** `config generate` preselects the second-newest Kubernetes minor (latest − 1): `v1.36`
+while `v1.37` is the newest. `cluster bootstrap` accepts anything from `v1.35` up, except a version past its
+end-of-life date: `v1.35` reaches it on 2027-02-28.
+
+**End-of-life versions.** The other commands (`upgrade`, `sync`, `recover`, `delete`, `test` and
+`devenv create`) only warn, so a cluster that has fallen behind can still be recovered, deleted, or upgraded
+one minor at a time. Before `v0.34.0`, every command refused an end-of-life version.
+
+- **Cluster API clouds** — the Cluster API version your KubeAid release pins must support the Kubernetes
+  version too. Use KubeAid `39.0.1` or newer: it pins Cluster API `v1.13.8`, which covers `v1.35` – `v1.37`.
+  KubeAid `39.0.0` pins Cluster API `v1.11`, which stops at `v1.34` and can't bootstrap `v1.36` or newer.
+- **Bare metal** — deprecated. Frozen at `v1.35` – `v1.36`: **KubeOne v1.14**, which won't be upgraded,
+  stops at `v1.36`.
+- **KubePrometheus** — the newest release compatible with the Kubernetes version, unless
+  `kubePrometheus.version` pins one. For `v1.35` – `v1.37` that's `v0.19.0`, which needs KubeAid `33.0.1`
+  or newer: on an older KubeAid, pin `v0.18.0` (`v1.35` and `v1.36` only).
+- **cgroup v2** — required on every node: kubelet `v1.35` and newer won't start on cgroup v1.
 
 > **Maintainers:** update the table each release when the supported range, KubeOne version, or a pinned
 > component changes.

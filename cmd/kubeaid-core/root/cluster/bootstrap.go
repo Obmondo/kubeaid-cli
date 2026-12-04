@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
+	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/core"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
@@ -62,6 +63,9 @@ var BootstrapCmd = &cobra.Command{
 			}
 			obmondoPaths = paths
 		}
+
+		// A new cluster must not start on an end-of-life K8s version.
+		parser.RejectEOLK8sVersion = true
 
 		return prepareClusterCommand(ctx)
 	},

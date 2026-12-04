@@ -27,7 +27,7 @@ KubeAid CLI is a **single self-contained binary**. The only local requirement is
 How it provisions depends on the target:
 
 - **Cluster API clouds** — **AWS** (CAPA, self-managed or a managed EKS control plane), **Azure** (CAPZ + Crossplane, self-managed or a managed AKS control plane), and **Hetzner** (CAPH): it stands up a throwaway **K3D management cluster**, installs Cluster API there, provisions your target cluster, then `clusterctl move` **pivots** every Cluster API resource onto the target so it self-manages and the K3D cluster is discarded.
-- **Generic bare metal** — **KubeOne** installs Kubernetes straight onto your hosts, with no K3D or Cluster API.
+- **Generic bare metal** (deprecated) — **KubeOne** installs Kubernetes straight onto your hosts, with no K3D or Cluster API. It stays on Kubernetes `v1.35`–`v1.36`.
 - **Local** — the K3D cluster is simply the cluster itself.
 
 From there it is **GitOps**. The engine renders your `general.yaml` into manifests and commits them to your own **KubeAid Config** repo that overrides only the genuine differences on top of the upstream [KubeAid](https://github.com/Obmondo/KubeAid) platform defaults; [ArgoCD](https://argo-cd.readthedocs.io/) on the target then reconciles the addon stack — Cilium, cert-manager, kube-prometheus, Rook-Ceph, Velero, Sealed Secrets, and more. For the full breakdown, see [`docs/architecture.md`](docs/architecture.md).
@@ -37,7 +37,7 @@ From there it is **GitOps**. The engine renders your `general.yaml` into manifes
 - **Cluster lifecycle management** — bootstrap, upgrade, recover, test, and delete Kubernetes clusters
 - **Backup status reporting** — `backup status` shows CNPG and Velero backup health at a glance, see [`docs/backup-status.md`](docs/backup-status.md)
 - **Development environments** — spin up local K3D-based dev clusters
-- **Multi-cloud support** — AWS, Azure, Hetzner (cloud, bare-metal, hybrid), and generic bare-metal, including managed EKS and AKS control planes
+- **Multi-cloud support** — AWS, Azure, Hetzner (cloud, bare-metal, hybrid), and generic bare-metal (deprecated), including managed EKS and AKS control planes
 - **GitOps native** — integrates with ArgoCD, KubeAid Config repos, and sealed secrets
 - **Config generation** — generate sample configuration files per cloud provider
 
@@ -291,7 +291,7 @@ kubeaid-cli [command] [flags]
 | Hetzner Cloud | Yes | WIP | WIP | Yes |
 | Hetzner Bare Metal | Yes | WIP | WIP | Yes |
 | Hetzner Hybrid | Yes | WIP | WIP | Yes |
-| Bare Metal | Yes | Yes | — | Yes |
+| Bare Metal (deprecated) | Yes | Yes | — | Yes |
 | Local (K3D) | Yes | — | — | — |
 
 `WIP` — work in progress; landing soon, not yet generally available.
@@ -304,8 +304,11 @@ manually.
 
 ## Kubernetes version support
 
-Requested Kubernetes versions are validated at bootstrap: released, not past end-of-life, and within your
-provider's supported range. See [`docs/kubernetes-version-support.md`](docs/kubernetes-version-support.md).
+Every `cluster` command validates the requested Kubernetes version: released, `v1.35` or newer, and within
+your provider's supported range. `cluster bootstrap` also refuses one past end-of-life; the other commands
+only warn, so an existing cluster can still be upgraded out of it. `config generate` defaults to the
+second-newest minor (latest − 1). See
+[`docs/kubernetes-version-support.md`](docs/kubernetes-version-support.md).
 
 ## Configuration
 
