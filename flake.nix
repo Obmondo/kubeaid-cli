@@ -34,7 +34,7 @@
         # is updated past 2026-03-18.
         betterleaks = pkgs.buildGo126Module rec {
           pname = "betterleaks";
-          version = "1.10.1";
+          version = "0.33.1";
 
           src = pkgs.fetchFromGitHub {
             owner = "betterleaks";
@@ -119,7 +119,7 @@
 
         packages.default = buildGoModule {
           pname = "kubeaid-cli";
-          version = "0.33.0";
+          version = "0.33.1";
 
           meta = {
             mainProgram = "kubeaid-cli";
