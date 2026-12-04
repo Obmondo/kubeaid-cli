@@ -162,7 +162,10 @@ func resolveWriteTarget(configsDirectory, pickedClusterName, finalClusterName st
 //     Step 4 — Git/SSH (deploy key, config repo, optional Git SSH key)
 //   - Phase 3: Print summary; "Looks good?" confirm. Loop back to Phase 2 on No.
 //   - Phase 4: Collect optional Obmondo support details after the summary is accepted.
-func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult, returnErr error) {
+//
+// dockerErr is what CheckRequirements returned. When it isn't nil, providers
+// that need Docker stop right after the provider question.
+func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (result PromptResult, returnErr error) {
 	detected := autoDetect()
 	cfg := defaultPromptedConfig(detected)
 	cfg.ConfigsDirectory = configsDirectory
@@ -181,6 +184,7 @@ func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult
 		detected:         detected,
 		cfg:              cfg,
 		state:            state,
+		dockerErr:        dockerErr,
 	}
 
 	// Catch huh's user-abort sentinel at the single ConfigFromPrompt
@@ -253,6 +257,7 @@ type promptSession struct {
 	detected         *autoDetectedConfig
 	cfg              *PromptedConfig
 	state            *promptState
+	dockerErr        error
 }
 
 func (s *promptSession) loadExistingConfigIfRequested() error {
@@ -338,6 +343,9 @@ func (s *promptSession) runPromptLoop() error {
 
 func (s *promptSession) runPromptSteps() error {
 	if err := s.collectBasicsIfNeeded(); err != nil {
+		return err
+	}
+	if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
 		return err
 	}
 	if err := s.collectClusterAuthIfNeeded(); err != nil {

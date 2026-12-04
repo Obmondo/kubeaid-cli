@@ -38,6 +38,11 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 		err := utils.EnsureDockerDaemonReachable(ctx)
 		assert.AssertErrNil(ctx, err, "Docker is required for cluster bootstrap")
 	}
+	// Bare Metal doesn't create a K3D cluster, so it doesn't need K3s to run.
+	if globals.CloudProviderName != constants.CloudProviderBareMetal {
+		err := utils.EnsureDockerCanRunK3s(ctx)
+		assert.AssertErrNil(ctx, err, "Docker can't run the K3D cluster")
+	}
 
 	// Detect git authentication method.
 	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
