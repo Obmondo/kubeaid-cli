@@ -94,7 +94,7 @@ check-generated: ## Check that generated config artifacts are up to date with th
 	@echo "Generated config artifacts are up to date with pkg/config"
 
 .PHONY: check-vulns
-check-vulns: ## Fail on known vulnerabilities the code calls, outside tools/govulncheck/allowlist.txt
+check-vulns: ## Fail on known vulnerable functions in the release binaries, outside tools/govulncheck/allowlist.txt
 	@./tools/govulncheck/check.sh
 
 .PHONY: build
