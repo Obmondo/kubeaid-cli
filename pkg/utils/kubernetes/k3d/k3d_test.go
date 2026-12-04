@@ -144,6 +144,8 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 	tests := []struct {
 		name               string
 		cloudProvider      string
+		k8sVersion         string
+		k3sTags            []string
 		clusters           []*k3dTypes.Cluster
 		clusterListErr     error
 		clusterCreateErr   error
@@ -206,9 +208,16 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 			wantErr:            true,
 		},
 		{
-			name:          "returns error when getK3sVersion fails",
-			cloudProvider: constants.CloudProviderAWS,
-			wantErr:       true,
+			name:             "renders the pinned management cluster K3s image for cloud providers",
+			cloudProvider:    constants.CloudProviderAWS,
+			wantCreateCalled: true,
+			wantInConfig:     []string{"rancher/k3s:" + constants.ManagementClusterK3sVersion},
+		},
+		{
+			name:       "returns error when getK3sVersion fails",
+			k8sVersion: "v1.38.0",
+			k3sTags:    []string{"v1.38.0-rc1-k3s1"},
+			wantErr:    true,
 		},
 		{
 			name:               "returns error when config path is invalid",
@@ -226,13 +235,17 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 				*config.ParsedGeneralConfig = origConfig
 			})
 
+			k8sVersion, k3sTags := "v1.30.0", []string{"v1.30.0-k3s1"}
+			if tc.k8sVersion != "" {
+				k8sVersion, k3sTags = tc.k8sVersion, tc.k3sTags
+			}
+			globals.CloudProviderName = constants.CloudProviderLocal
+			config.ParsedGeneralConfig.Cluster.K8sVersion = k8sVersion
+			overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, k3sTags))
+			// Unreachable: cloud providers must not look up a K3s version.
+			overrideK3sReleasesURL(t, "http://127.0.0.1:0")
 			if tc.cloudProvider != "" {
 				globals.CloudProviderName = tc.cloudProvider
-				overrideK3sReleasesURL(t, "http://127.0.0.1:0")
-			} else {
-				globals.CloudProviderName = constants.CloudProviderLocal
-				config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.30.0"
-				overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, []string{"v1.30.0-k3s1"}))
 			}
 
 			tmpDir := t.TempDir()
@@ -421,13 +434,12 @@ func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
 }
 
 func TestGetK3sVersion(t *testing.T) {
-	// Mutates globals, config, and k3sReleasesURL — sequential only.
+	// Mutates globals, config, and the K3s lookup URLs — sequential only.
 
 	tests := []struct {
 		name          string
 		cloudProvider string
 		k8sVer        string
-		tagName       string
 		k3sTags       []string
 		setupServer   func(t *testing.T) string
 		want          string
@@ -484,76 +496,14 @@ func TestGetK3sVersion(t *testing.T) {
 			want: "v1.30.0-k3s1",
 		},
 		{
-			name:          "AWS provider fetches latest K3s version",
+			name:          "AWS provider uses the pinned management cluster K3s version",
 			cloudProvider: constants.CloudProviderAWS,
-			tagName:       "v1.29.4+k3s1",
-			want:          "v1.29.4-k3s1",
+			want:          constants.ManagementClusterK3sVersion,
 		},
 		{
-			name:          "Hetzner provider fetches latest K3s version",
+			name:          "Hetzner provider uses the pinned management cluster K3s version",
 			cloudProvider: constants.CloudProviderHetzner,
-			tagName:       "v1.30.0+k3s2",
-			want:          "v1.30.0-k3s2",
-		},
-		{
-			name:          "plus is replaced with hyphen in latest version",
-			cloudProvider: constants.CloudProviderAWS,
-			tagName:       "v1.29.4+k3s1",
-			want:          "v1.29.4-k3s1",
-		},
-		{
-			name:          "no plus leaves tag unchanged",
-			cloudProvider: constants.CloudProviderAWS,
-			tagName:       "v1.29.4-k3s1",
-			want:          "v1.29.4-k3s1",
-		},
-		{
-			name:          "multiple plus signs are all replaced",
-			cloudProvider: constants.CloudProviderAWS,
-			tagName:       "v1.29.4+k3s1+extra",
-			want:          "v1.29.4-k3s1-extra",
-		},
-		{
-			name:          "empty tagName returns empty string",
-			cloudProvider: constants.CloudProviderAWS,
-			tagName:       "",
-			want:          "",
-		},
-		{
-			name:          "returns error when server returns bad JSON",
-			cloudProvider: constants.CloudProviderAWS,
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte("not valid json"))
-				}))
-				t.Cleanup(srv.Close)
-				return srv.URL
-			},
-			wantErr: true,
-		},
-		{
-			name:          "returns error when server returns non-200 status",
-			cloudProvider: constants.CloudProviderAWS,
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.WriteHeader(http.StatusInternalServerError)
-				}))
-				t.Cleanup(srv.Close)
-				return srv.URL
-			},
-			wantErr: true,
-		},
-		{
-			name:          "returns error when server is unreachable",
-			cloudProvider: constants.CloudProviderAWS,
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return "http://127.0.0.1:0"
-			},
-			wantErr: true,
+			want:          constants.ManagementClusterK3sVersion,
 		},
 	}
 
@@ -569,19 +519,16 @@ func TestGetK3sVersion(t *testing.T) {
 			globals.CloudProviderName = tc.cloudProvider
 			config.ParsedGeneralConfig.Cluster.K8sVersion = tc.k8sVer
 
-			switch {
-			case tc.cloudProvider == constants.CloudProviderLocal:
-				tagsURL := newFakeK3sTagsServer(t, tc.k3sTags)
-				if tc.setupServer != nil {
-					tagsURL = tc.setupServer(t)
-				}
-				overrideK3sImageTagsURL(t, tagsURL)
-			case tc.setupServer != nil:
-				overrideK3sReleasesURL(t, tc.setupServer(t))
-			default:
-				srv := newFakeReleasesServer(t, tc.tagName)
-				overrideK3sReleasesURL(t, srv.URL)
+			// Unreachable unless a case serves them: cloud providers must not look up a K3s version.
+			overrideK3sReleasesURL(t, "http://127.0.0.1:0")
+			tagsURL := "http://127.0.0.1:0"
+			if tc.cloudProvider == constants.CloudProviderLocal {
+				tagsURL = newFakeK3sTagsServer(t, tc.k3sTags)
 			}
+			if tc.setupServer != nil {
+				tagsURL = tc.setupServer(t)
+			}
+			overrideK3sImageTagsURL(t, tagsURL)
 
 			got, err := getK3sVersion(t.Context())
 			if tc.wantErr {
@@ -624,6 +571,43 @@ func TestGetMaxK3sSupportedK8sVersion(t *testing.T) {
 				return newFakeReleasesServer(t, "v1.30.0-k3s2").URL
 			},
 			wantK8sVer: "v1.30.0",
+		},
+		{
+			name: "replaces every plus sign before extracting the version",
+			setupServer: func(t *testing.T) string {
+				t.Helper()
+				return newFakeReleasesServer(t, "v1.29.4+k3s1+extra").URL
+			},
+			wantK8sVer: "v1.29.4",
+		},
+		{
+			name: "returns error when the release has no tag",
+			setupServer: func(t *testing.T) string {
+				t.Helper()
+				return newFakeReleasesServer(t, "").URL
+			},
+			wantErr: true,
+		},
+		{
+			name: "returns error when server returns bad JSON",
+			setupServer: func(t *testing.T) string {
+				t.Helper()
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte("not valid json"))
+				}))
+				t.Cleanup(srv.Close)
+				return srv.URL
+			},
+			wantErr: true,
+		},
+		{
+			name: "returns error when server is unreachable",
+			setupServer: func(t *testing.T) string {
+				t.Helper()
+				return "http://127.0.0.1:0"
+			},
+			wantErr: true,
 		},
 		{
 			name: "returns error when version has no dash separator",

@@ -360,8 +360,8 @@ func getK3sVersion(ctx context.Context) (string, error) {
 		return localK3sVersion(ctx, config.ParsedGeneralConfig.Cluster.K8sVersion)
 	}
 
-	// Otherwise, just use the latest K3s version.
-	return getLatestK3sVersion()
+	// Otherwise it's the temporary management cluster, which runs Cluster API.
+	return constants.ManagementClusterK3sVersion, nil
 }
 
 var (

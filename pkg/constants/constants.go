@@ -584,6 +584,10 @@ const (
 	K3sReleasesAPIURL  = "https://api.github.com/repos/k3s-io/k3s/releases/latest"
 	K3sImageTagsAPIURL = "https://hub.docker.com/v2/repositories/rancher/k3s/tags"
 
+	// Cluster API runs in the K3d management cluster until 'clusterctl move', so this must be a
+	// management cluster version every Cluster API version KubeAid pins supports.
+	ManagementClusterK3sVersion = "v1.34.13-k3s1"
+
 	// CGroup v1 support has been dropped from K8s version v1.35.
 	// REFER : https://www.sysdig.com/blog/kubernetes-1-35-whats-new#changes-in-kubernetes-135-that-may-break-things.
 	MaxCGroupV1CompatibleK3sVersion = "v1.34.5-k3s1"
