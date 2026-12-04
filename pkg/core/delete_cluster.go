@@ -5,11 +5,13 @@ package core
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/syself/cluster-api-provider-hetzner/api/v1beta1"
-	"k8s.io/apimachinery/pkg/api/errors"
+	k8sAPIErrors "k8s.io/apimachinery/pkg/api/errors"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -24,6 +26,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 )
 
 func DeleteCluster(ctx context.Context) {
@@ -56,35 +59,7 @@ func DeleteCluster(ctx context.Context) {
 	if kubernetes.IsClusterctlMoveExecuted(ctx) {
 		slog.InfoContext(ctx, "Detected that the 'clusterctl move' command has been executed")
 
-		/*
-		   Pause the ClusterAPI Infrastructure Provider in the main cluster,
-		   and move back the ClusterAPI manifests to the management cluster. They will be processed by
-		   the management cluster's Infrastructure Provider.
-
-		   NOTE : We need to retry, since we can get 'failed to call webhook' error sometimes.
-		*/
-		err := utils.WithRetry(10*time.Second, 12, func() error {
-			clusterctlClient, err := clusterctlClientLib.New(ctx, "")
-			assert.AssertErrNil(ctx, err, "Failed constructing clusterctl client")
-
-			mgmtKubeconfig, mgmtErr := kubernetes.GetManagementClusterKubeconfigPath(ctx)
-			if mgmtErr != nil {
-				return mgmtErr
-			}
-
-			err = clusterctlClient.Move(ctx, clusterctlClientLib.MoveOptions{
-				FromKubeconfig: clusterctlClientLib.Kubeconfig{
-					Path: constants.OutputPathMainClusterKubeconfig,
-				},
-
-				ToKubeconfig: clusterctlClientLib.Kubeconfig{
-					Path: mgmtKubeconfig,
-				},
-
-				Namespace: kubernetes.GetCapiClusterNamespace(),
-			})
-			return err
-		})
+		err := revertPivot(ctx)
 		assert.AssertErrNil(ctx, err, "Failed reverting pivoting by executing 'clusterctl move'")
 	}
 
@@ -99,11 +74,9 @@ func DeleteCluster(ctx context.Context) {
 		"Cluster resource was suppossed to be present in the management cluster",
 	)
 
-	// If the cluster gets marked as paused, then unmark it first.
-	if cluster.Spec.Paused {
-		err := managementClusterClient.Update(ctx, cluster)
-		assert.AssertErrNil(ctx, err, "Failed unmarking paused cluster")
-	}
+	// An interrupted 'clusterctl move' leaves the Cluster paused, and Cluster API won't delete it then.
+	err = kubernetes.UnpauseCluster(ctx, managementClusterClient)
+	assert.AssertErrNil(ctx, err, "Failed unpausing cluster")
 
 	// When using HCloud, disable deletion protection on critical resources before CAPH
 	// attempts to delete them. Without this, CAPH receives 403 errors and teardown hangs.
@@ -136,7 +109,7 @@ func DeleteCluster(ctx context.Context) {
 				},
 				cluster,
 			)
-			isInfrastructureDeleted := errors.IsNotFound(err)
+			isInfrastructureDeleted := k8sAPIErrors.IsNotFound(err)
 			return isInfrastructureDeleted, nil
 		},
 	)
@@ -157,4 +130,105 @@ func DeleteCluster(ctx context.Context) {
 	}
 
 	slog.InfoContext(ctx, "Deleted cluster successuly")
+}
+
+// Retried, since 'clusterctl move' can fail with a 'failed to call webhook' error.
+const revertPivotAttempts = 12
+
+var (
+	revertPivotRetryDelay = 10 * time.Second
+
+	// Moves the ClusterAPI manifests from the main cluster back to the management cluster, where
+	// the management cluster's Infrastructure Provider processes them.
+	moveToManagementClusterFn = func(ctx context.Context) error {
+		clusterctlClient, err := clusterctlClientLib.New(ctx, "")
+		assert.AssertErrNil(ctx, err, "Failed constructing clusterctl client")
+
+		mgmtKubeconfig, err := kubernetes.GetManagementClusterKubeconfigPath(ctx)
+		if err != nil {
+			return err
+		}
+
+		return clusterctlClient.Move(ctx, clusterctlClientLib.MoveOptions{
+			FromKubeconfig: clusterctlClientLib.Kubeconfig{
+				Path: constants.OutputPathMainClusterKubeconfig,
+			},
+
+			ToKubeconfig: clusterctlClientLib.Kubeconfig{
+				Path: mgmtKubeconfig,
+			},
+
+			Namespace: kubernetes.GetCapiClusterNamespace(),
+		})
+	}
+
+	unpauseMainClusterFn = func(ctx context.Context) error {
+		mainClusterClient, err := kubernetes.CreateKubernetesClient(ctx,
+			constants.OutputPathMainClusterKubeconfig,
+		)
+		if err != nil {
+			return err
+		}
+		return kubernetes.UnpauseCluster(ctx, mainClusterClient)
+	}
+)
+
+// 'clusterctl move' pauses the Cluster in the source cluster, then creates everything in the target
+// cluster before deleting anything from the source. These are its errors from before the deleting.
+// REFER : sigs.k8s.io/cluster-api/cmd/clusterctl/client/cluster/mover.go (objectMover.move).
+var moveErrorsBeforeDeletingFromSource = []string{
+	"error setting Cluster.Spec.Paused=true",
+	"error pausing ClusterClasses",
+	"error waiting for resources to be ready to move",
+	`error creating "`,
+	`error reading resource for "`,
+	`error updating "`,
+	"error patching the managed fields",
+}
+
+// Moves the ClusterAPI manifests back to the management cluster, retrying on failure.
+//
+// clusterctl won't start on a paused Cluster. An attempt failing before it deletes anything leaves
+// the main cluster whole but paused, so the pause is undone. After a later failure the main cluster
+// may hold only some objects, and unpausing would let its controllers replace the rest.
+func revertPivot(ctx context.Context) error {
+	// Whether undoing a failed attempt's pause failed too.
+	mainClusterPaused := false
+
+	err := utils.WithRetry(revertPivotRetryDelay, revertPivotAttempts, func() error {
+		if mainClusterPaused {
+			if err := unpauseMainClusterFn(ctx); err != nil {
+				return err
+			}
+			mainClusterPaused = false
+		}
+
+		err := moveToManagementClusterFn(ctx)
+		if err == nil {
+			return nil
+		}
+		slog.WarnContext(ctx, "'clusterctl move' failed", logger.Error(err))
+
+		if !failedBeforeDeletingFromSource(err) {
+			return err
+		}
+
+		unpauseErr := unpauseMainClusterFn(ctx)
+		mainClusterPaused = unpauseErr != nil
+		return errors.Join(err, unpauseErr)
+	})
+	if !mainClusterPaused {
+		return err
+	}
+
+	return errors.Join(err, unpauseMainClusterFn(ctx))
+}
+
+func failedBeforeDeletingFromSource(moveErr error) bool {
+	for _, marker := range moveErrorsBeforeDeletingFromSource {
+		if strings.Contains(moveErr.Error(), marker) {
+			return true
+		}
+	}
+	return false
 }
