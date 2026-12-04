@@ -235,3 +235,22 @@ func TestBootstrapWithATokenWritesTheFetchedConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, written, "the fetched general.yaml never reached disk: %s", output)
 }
+
+// -v and --version print exactly what the version command prints, exit 0,
+// and leave no log file behind.
+func TestVersionFlagsMatchTheVersionCommand(t *testing.T) {
+	want, exitCode := runCLI(t, "version")
+	require.Equal(t, 0, exitCode, want)
+	require.Contains(t, want, "version: ")
+
+	for _, flag := range []string{"-v", "--version"} {
+		home, output, exitCode := runCLIInHome(t, flag)
+
+		assert.Equal(t, 0, exitCode, flag)
+		assert.Equal(t, want, output, flag)
+
+		logs, err := filepath.Glob(filepath.Join(home, ".config", "kubeaid-cli", "logs", "*.log"))
+		require.NoError(t, err)
+		assert.Empty(t, logs, "%s must not create a log file", flag)
+	}
+}

@@ -146,6 +146,12 @@ func init() {
 	RootCmd.AddCommand(cluster.ClusterCmd)
 	RootCmd.AddCommand(version.VersionCommand)
 
+	// -v and --version print the same as the version command. Cobra handles
+	// the flag before any hook runs, so it doesn't create a log file.
+	RootCmd.Version = version.Version
+	RootCmd.SetVersionTemplate(version.String())
+	RootCmd.Flags().BoolP("version", "v", false, "Print the kubeaid-cli version")
+
 	// Flags.
 
 	RootCmd.PersistentFlags().
