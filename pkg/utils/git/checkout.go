@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 
 	goGit "github.com/go-git/go-git/v5"
 	gitConfig "github.com/go-git/go-git/v5/config"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 )
 
@@ -112,7 +112,7 @@ func CreateAndCheckoutToBranch(ctx context.Context,
 	branchRef, err := repo.Reference(plumbing.ReferenceName("refs/heads/"+branch), true)
 	if err == nil && branchRef != nil {
 		slog.ErrorContext(ctx, "Branch already exists")
-		os.Exit(1)
+		failure.Exit()
 	}
 
 	err = workTree.Checkout(&goGit.CheckoutOptions{

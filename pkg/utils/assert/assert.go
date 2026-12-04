@@ -6,9 +6,9 @@ package assert
 import (
 	"context"
 	"log/slog"
-	"os"
 	"reflect"
 
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 )
 
@@ -20,7 +20,7 @@ func AssertErrNil(ctx context.Context, err error, customErrorMessage string, att
 
 	attributes = append(attributes, logger.Error(err))
 	slog.ErrorContext(ctx, customErrorMessage, attributes...)
-	os.Exit(1)
+	failure.Exit()
 }
 
 // Panics if the given value isn't nil.
@@ -30,7 +30,7 @@ func AssertNil(ctx context.Context, value any, errorMessage string, attributes .
 	}
 
 	slog.ErrorContext(ctx, errorMessage, attributes...)
-	os.Exit(1)
+	failure.Exit()
 }
 
 // Panics if the given value is nil.
@@ -40,7 +40,7 @@ func AssertNotNil(ctx context.Context, value any, errorMessage string, attribute
 	}
 
 	slog.ErrorContext(ctx, errorMessage, attributes...)
-	os.Exit(1)
+	failure.Exit()
 }
 
 // Panics if the given value is false.
@@ -50,5 +50,5 @@ func Assert(ctx context.Context, value bool, errorMessage string, attributes ...
 	}
 
 	slog.ErrorContext(ctx, errorMessage, attributes...)
-	os.Exit(1)
+	failure.Exit()
 }

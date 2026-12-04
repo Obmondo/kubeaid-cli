@@ -16,7 +16,6 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/core"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/obmondo"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 )
 
 var BootstrapCmd = &cobra.Command{
@@ -29,12 +28,12 @@ var BootstrapCmd = &cobra.Command{
 	// this calls the parent's logic itself once the fetch is done. ClusterCmd's
 	// hook skips this command for that reason — see preparedByCommand.
 	//
-	// Ordering is the whole point: prepare exits with "config files not
+	// Ordering is the whole point: prepare fails with "config files not
 	// found" when the directory is empty, which on a fresh machine is every
 	// --token run, and the fetch used to live in Run, after it. Resolving
 	// first also means the config that gets parsed and validated is the one
 	// just written, not whatever happened to be on disk.
-	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
 
 		// The Obmondo flags stand in for `config generate`: the portal has
@@ -43,23 +42,28 @@ var BootstrapCmd = &cobra.Command{
 		// bootstrap below reads them.
 		switch {
 		case bootstrapToken != "" && obmondoCertname != "":
-			obmondoPaths = fetchObmondoConfig(ctx, cmd)
+			paths, err := fetchObmondoConfig(ctx, cmd)
+			if err != nil {
+				return err
+			}
+			obmondoPaths = paths
 
 		// A token names no cluster on its own, and the API refuses a
 		// redemption without one, so this is caught here rather than spent
 		// on a request that cannot succeed.
 		case bootstrapToken != "":
-			assert.AssertErrNil(
-				ctx,
-				fmt.Errorf("--%s is required with --%s", constants.FlagNameCertname, constants.FlagNameToken),
-				"Refusing to bootstrap: --"+constants.FlagNameToken+" does not say which cluster it is for",
-			)
+			return fmt.Errorf("refusing to bootstrap: --%s does not say which cluster it is for, add --%s",
+				constants.FlagNameToken, constants.FlagNameCertname)
 
 		case obmondoCertname != "":
-			obmondoPaths = obmondoConfigFromDisk(ctx, cmd)
+			paths, err := obmondoConfigFromDisk(ctx, cmd)
+			if err != nil {
+				return err
+			}
+			obmondoPaths = paths
 		}
 
-		prepareClusterCommand(ctx)
+		return prepareClusterCommand(ctx)
 	},
 
 	Run: func(cmd *cobra.Command, args []string) {
@@ -82,7 +86,7 @@ var BootstrapCmd = &cobra.Command{
 	},
 }
 
-// obmondoPaths is set by PersistentPreRun and read by Run, which is why it
+// obmondoPaths is set by PersistentPreRunE and read by Run, which is why it
 // is a package var rather than a local: cobra gives the two hooks no way to
 // pass a value between them.
 var obmondoPaths *obmondo.WrittenPaths
@@ -103,28 +107,34 @@ var bootstrapToken,
 // certname. Either way the certificate has to match, so a stale or unrelated
 // config is refused here rather than surfacing as an authentication failure
 // deep into bootstrap.
-func obmondoConfigFromDisk(ctx context.Context, cmd *cobra.Command) *obmondo.WrittenPaths {
+func obmondoConfigFromDisk(ctx context.Context, cmd *cobra.Command) (*obmondo.WrittenPaths, error) {
 	if cmd.Flags().Changed(constants.FlagNameConfigsDirectory) {
 		paths, err := obmondo.VerifyOnDisk(globals.ConfigsDirectory, obmondoCertname)
-		assert.AssertErrNil(ctx, err, "Refusing to bootstrap: no usable configuration for --"+constants.FlagNameCertname)
+		if err != nil {
+			return nil, fmt.Errorf("refusing to bootstrap: no usable configuration for --%s: %w",
+				constants.FlagNameCertname, err)
+		}
 
 		obmondo.LogReusedPaths(ctx, paths)
-		return paths
+		return paths, nil
 	}
 
 	directory, paths, err := obmondo.FindOnDisk(obmondoCertname)
-	assert.AssertErrNil(ctx, err, "Refusing to bootstrap: no usable configuration for --"+constants.FlagNameCertname)
+	if err != nil {
+		return nil, fmt.Errorf("refusing to bootstrap: no usable configuration for --%s: %w",
+			constants.FlagNameCertname, err)
+	}
 
 	globals.ConfigsDirectory = directory
 	obmondo.LogReusedPaths(ctx, paths)
-	return paths
+	return paths, nil
 }
 
 // fetchObmondoConfig downloads this cluster's configuration and writes it,
 // pointing globals.ConfigsDirectory at the result so the bootstrap that
 // follows reads exactly what was just written. Returns where the files
 // landed, for the end-of-run backup notice.
-func fetchObmondoConfig(ctx context.Context, cmd *cobra.Command) *obmondo.WrittenPaths {
+func fetchObmondoConfig(ctx context.Context, cmd *cobra.Command) (*obmondo.WrittenPaths, error) {
 	// Looked up by certname before the request, because that is the only
 	// handle available this early: the configs directory is otherwise
 	// derived from the cluster name, which is inside the general.yaml that
@@ -140,21 +150,22 @@ func fetchObmondoConfig(ctx context.Context, cmd *cobra.Command) *obmondo.Writte
 	}
 
 	config, err := obmondo.Fetch(ctx, obmondoAPIURL, bootstrapToken, obmondoCertname)
-	assert.AssertErrNil(ctx, err, "Failed fetching cluster configuration from Obmondo")
+	if err != nil {
+		return nil, fmt.Errorf("fetching cluster configuration from Obmondo: %w", err)
+	}
 
 	clusterName, err := obmondo.ClusterName(config.GeneralYAML)
-	assert.AssertErrNil(ctx, err, "Failed reading the cluster name from the fetched configuration")
+	if err != nil {
+		return nil, fmt.Errorf("reading the cluster name from the fetched configuration: %w", err)
+	}
 
 	// The token decides which cluster this is, so --cluster-name cannot
 	// redirect it. Disagreement is refused rather than silently resolved:
 	// an operator who names one cluster and redeems another's token would
 	// otherwise bootstrap the wrong cluster with no indication.
 	if globals.ClusterName != "" && globals.ClusterName != clusterName {
-		assert.AssertErrNil(
-			ctx,
-			fmt.Errorf("this token is for cluster %q, not %q", clusterName, globals.ClusterName),
-			"Refusing to bootstrap: --"+constants.FlagNameClusterName+" does not match the token",
-		)
+		return nil, fmt.Errorf("refusing to bootstrap: --%s doesn't match the token, which is for cluster %q, not %q",
+			constants.FlagNameClusterName, clusterName, globals.ClusterName)
 	}
 
 	// An explicit --configs-directory always wins. Without one the files go
@@ -164,15 +175,19 @@ func fetchObmondoConfig(ctx context.Context, cmd *cobra.Command) *obmondo.Writte
 	// this is likely sitting inside a git checkout.
 	if !cmd.Flags().Changed(constants.FlagNameConfigsDirectory) {
 		globals.ConfigsDirectory, err = clusterdir.For(clusterName)
-		assert.AssertErrNil(ctx, err, "Failed resolving where to write the cluster configuration")
+		if err != nil {
+			return nil, fmt.Errorf("resolving where to write the cluster configuration: %w", err)
+		}
 	}
 
 	written, err := obmondo.Write(globals.ConfigsDirectory, config)
-	assert.AssertErrNil(ctx, err, "Failed writing the cluster configuration")
+	if err != nil {
+		return nil, fmt.Errorf("writing the cluster configuration: %w", err)
+	}
 
 	obmondo.LogPaths(ctx, written)
 
-	return written
+	return written, nil
 }
 
 func init() {

@@ -6,7 +6,6 @@ package config
 import (
 	_ "embed"
 	"fmt"
-	"log/slog"
 	"os"
 	"strings"
 
@@ -20,8 +19,6 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config/setup"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 )
 
 // SampleConfigFileGeneral / SampleConfigFileSecrets stay embedded — they
@@ -47,23 +44,22 @@ resulting general.yaml and secrets.yaml under --configs-directory.
 cluster bootstrap consumes the files produced here; run config generate
 first, review the output, then bootstrap.`,
 
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
 
 		// Before any question, including the cluster picker below.
 		dockerErr := prompt.CheckRequirements(ctx)
 
 		clusterName, err := resolveTargetCluster()
-		assert.AssertErrNil(ctx, err, "Failed resolving which cluster to configure")
+		if err != nil {
+			return fmt.Errorf("resolving which cluster to configure: %w", err)
+		}
 
 		// 0700, matching obmondo.Write: this directory holds secrets.yaml,
 		// and the same location should not be group-traversable or not
 		// depending on which command happened to create it.
 		if err := os.MkdirAll(globals.ConfigsDirectory, 0o700); err != nil {
-			assert.AssertErrNil(ctx, err,
-				"Failed creating configs directory",
-				slog.String("path", globals.ConfigsDirectory),
-			)
+			return fmt.Errorf("creating configs directory %s: %w", globals.ConfigsDirectory, err)
 		}
 
 		// An existing config is not an error: the prompt offers to load it
@@ -75,11 +71,7 @@ first, review the output, then bootstrap.`,
 		// to the config they chose to leave alone.
 		written, err := prompt.ConfigFromPrompt(globals.ConfigsDirectory, clusterName, dockerErr)
 		if err != nil {
-			// Full chain to the log file; the terminal gets one plain line.
-			slog.WarnContext(ctx, "Interactive config generation failed", logger.Error(err))
-			fmt.Fprintf(os.Stderr, "\nConfig generation didn't finish: %v\nDetails: %s\n",
-				err, globals.LogFilePath)
-			os.Exit(1)
+			return fmt.Errorf("config generation didn't finish: %w", err)
 		}
 
 		// The run knows its home now, so the log moves in — judged from
@@ -88,6 +80,7 @@ first, review the output, then bootstrap.`,
 		setup.RelocateLogFile(ctx, clusterdir.LogsDirForConfigs(written.ConfigsDirectory))
 
 		printNextStep(written.ConfigsDirectory, written.ClusterName)
+		return nil
 	},
 }
 

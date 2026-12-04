@@ -18,6 +18,7 @@ import (
 	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 )
 
 var (
@@ -82,7 +83,7 @@ func exitCleanlyOnAbort(
 	save, err := askSaveInterruptedConfig(directory)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed reading save choice: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if !save {
 		fmt.Fprintln(os.Stderr, "  Cancelled - partial config not saved.")
@@ -95,15 +96,15 @@ func exitCleanlyOnAbort(
 	// lands here, and a newly named cluster's directory will not exist yet.
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed creating %s: %v\n", directory, err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if err := writeConfigFiles(directory, cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed saving partial config: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if err := writePromptState(directory, state); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed saving prompt state: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 
 	fmt.Fprintf(os.Stderr, "  Saved partial config to %s. Run the command again to continue.\n", directory)

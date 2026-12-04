@@ -4,8 +4,7 @@
 package devenv
 
 import (
-	"log/slog"
-	"os"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -18,21 +17,16 @@ var DevenvCmd = &cobra.Command{
 	Use:   "devenv",
 	Short: "Manage the local development environment (i.e. the K3D management cluster)",
 
-	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
 
 		if err := configSetup.Prepare(ctx); err != nil {
-			slog.ErrorContext(ctx, "Failed preparing config files",
-				slog.String("error", err.Error()),
-			)
-			os.Exit(1)
+			return fmt.Errorf("preparing config files: %w", err)
 		}
-
-		// Initialize temp directory.
 		if err := utils.InitTempDir(ctx); err != nil {
-			slog.ErrorContext(ctx, "Failed initializing temp dir", slog.String("error", err.Error()))
-			os.Exit(1)
+			return fmt.Errorf("initializing temp dir: %w", err)
 		}
+		return nil
 	},
 }
 
