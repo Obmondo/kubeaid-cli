@@ -88,7 +88,7 @@ type fakeK3DRuntime struct {
 	createCalled     bool
 	deleteCalled     bool
 	createConfigPath string
-	deleteConfigPath string
+	deletedName      string
 
 	writeKubeconfigCalled bool
 	writeKubeconfigPath   string
@@ -105,9 +105,9 @@ func (f *fakeK3DRuntime) ClusterCreate(configPath string) error {
 	return f.clusterCreateErr
 }
 
-func (f *fakeK3DRuntime) ClusterDelete(configPath string) error {
+func (f *fakeK3DRuntime) ClusterDelete(name string) error {
 	f.deleteCalled = true
-	f.deleteConfigPath = configPath
+	f.deletedName = name
 	return f.clusterDeleteErr
 }
 
@@ -346,22 +346,15 @@ func TestDeleteK3DClusterWithRuntime(t *testing.T) {
 
 	tests := []struct {
 		name             string
-		configPath       string
 		clusterDeleteErr error
 		wantErr          bool
 	}{
 		{
-			name:       "calls ClusterDelete with the provided config path",
-			configPath: "/tmp/k3d-config.yaml",
-		},
-		{
-			name:       "calls ClusterDelete even when config path is in a nested dir",
-			configPath: "/some/nested/dir/k3d-config.yaml",
+			name: "deletes the named cluster",
 		},
 		{
 			name:             "returns error when ClusterDelete fails",
-			configPath:       "/tmp/k3d-config.yaml",
-			clusterDeleteErr: fmt.Errorf("cluster not found"),
+			clusterDeleteErr: fmt.Errorf("cannot connect to the Docker daemon"),
 			wantErr:          true,
 		},
 	}
@@ -371,15 +364,15 @@ func TestDeleteK3DClusterWithRuntime(t *testing.T) {
 			t.Parallel()
 
 			rt := &fakeK3DRuntime{clusterDeleteErr: tc.clusterDeleteErr}
-			err := deleteK3DClusterWithRuntime(context.Background(), tc.configPath, rt)
+			err := deleteK3DClusterWithRuntime(context.Background(), "mgmt-acme", rt)
+			require.True(t, rt.deleteCalled, "ClusterDelete should have been called")
+			assert.Equal(t, "mgmt-acme", rt.deletedName)
+
 			if tc.wantErr {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
-
-			require.True(t, rt.deleteCalled, "ClusterDelete should have been called")
-			assert.Equal(t, tc.configPath, rt.deleteConfigPath)
 		})
 	}
 }
@@ -387,23 +380,32 @@ func TestDeleteK3DClusterWithRuntime(t *testing.T) {
 func TestDeleteK3DCluster(t *testing.T) {
 	// Mutates package globals — sequential only.
 	origRuntime := DockerRuntime
-	origK3DConfigPath := constants.OutputPathManagementClusterK3DConfig
-	t.Cleanup(func() {
-		DockerRuntime = origRuntime
-		constants.OutputPathManagementClusterK3DConfig = origK3DConfigPath
-	})
-
-	configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
-	constants.OutputPathManagementClusterK3DConfig = configPath
+	t.Cleanup(func() { DockerRuntime = origRuntime })
 
 	rt := &fakeK3DRuntime{}
 	DockerRuntime = rt
 
-	err := DeleteK3DCluster(context.Background())
+	err := DeleteK3DCluster(context.Background(), "mgmt-acme")
 	require.NoError(t, err)
 
 	require.True(t, rt.deleteCalled)
-	assert.Equal(t, configPath, rt.deleteConfigPath)
+	assert.Equal(t, "mgmt-acme", rt.deletedName)
+}
+
+func TestK3DClusterExists(t *testing.T) {
+	// Mutates package globals — sequential only.
+	origRuntime := DockerRuntime
+	t.Cleanup(func() { DockerRuntime = origRuntime })
+
+	DockerRuntime = &fakeK3DRuntime{clusters: []*k3dTypes.Cluster{{Name: "mgmt-acme"}}}
+
+	exists, err := K3DClusterExists(context.Background(), "mgmt-acme")
+	require.NoError(t, err)
+	assert.True(t, exists)
+
+	exists, err = K3DClusterExists(context.Background(), "mgmt-other")
+	require.NoError(t, err)
+	assert.False(t, exists)
 }
 
 func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {

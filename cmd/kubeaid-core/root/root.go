@@ -33,6 +33,8 @@ var RootCmd = &cobra.Command{
 	SilenceUsage:  true,
 
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		globals.CommandPath = cmd.CommandPath()
+
 		// EnableTraverseRunHooks runs this for every command, including
 		// cobra's hidden completion command — i.e. on every TAB press.
 		if commandNeedsNoLogFile(cmd) {

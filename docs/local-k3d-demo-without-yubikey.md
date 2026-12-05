@@ -149,5 +149,9 @@ kubeaid-cli cluster delete management \
   --configs-directory "$DEMO_DIR"
 ```
 
-Keep `$DEMO_DIR` until you no longer need the bootstrap logs, generated
-configuration, or kubeconfig.
+`kubeaid-cli` asks before it deletes the K3D cluster, then asks again before
+it deletes the K3D cluster's kubeconfigs and config. Add `--yes` to delete
+both without asking.
+
+Keep `$DEMO_DIR` until you no longer need the bootstrap logs or the generated
+configuration.
