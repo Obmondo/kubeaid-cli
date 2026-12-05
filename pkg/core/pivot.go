@@ -5,6 +5,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -98,19 +99,28 @@ func isClusterPivoted(ctx context.Context) bool {
 // a move didn't finish, both clusters manage the main cluster, or it can't tell.
 func requireSettledPivot(ctx context.Context) kubernetes.Pivot {
 	pivot := getPivotFn(ctx)
-	switch pivot.State {
-	case kubernetes.PivotStatePivoted, kubernetes.PivotStateNotPivoted, kubernetes.PivotStateNotProvisioned:
-
-	case kubernetes.PivotStateUnfinished:
-		stop(ctx, unfinishedMoveReport(ctx, pivot))
-
-	case kubernetes.PivotStateBothActive:
-		stop(ctx, bothActiveReport(ctx, pivot))
-
-	case kubernetes.PivotStateUnknown:
-		stop(ctx, cantTellReport(ctx, pivot))
+	if report := unsettledReport(ctx, pivot, "was moved into the main cluster"); report != "" {
+		stop(ctx, report)
 	}
 	return pivot
+}
+
+// The report on a state that stops the run, or "" when it's settled. The can't-tell report says
+// "Can't tell whether <cluster> <what>".
+func unsettledReport(ctx context.Context, pivot kubernetes.Pivot, what string) string {
+	switch pivot.State {
+	case kubernetes.PivotStateUnfinished:
+		return unfinishedMoveReport(ctx, pivot)
+
+	case kubernetes.PivotStateBothActive:
+		return bothActiveReport(ctx, pivot)
+
+	case kubernetes.PivotStateUnknown:
+		return cantTellReport(ctx, pivot, what)
+
+	case kubernetes.PivotStatePivoted, kubernetes.PivotStateNotPivoted, kubernetes.PivotStateNotProvisioned:
+	}
+	return ""
 }
 
 // moveClusterAPIObjects runs 'clusterctl move' once, after waiting for the target's Cluster API
@@ -137,8 +147,13 @@ func moveClusterAPIObjects(ctx context.Context, m move) {
 		return
 	}
 
-	// Checked rather than assumed from clusterctl's answer.
-	if pivot := requireSettledPivot(ctx); pivot.State != m.expected {
+	// Checked rather than assumed from clusterctl's answer, and reported as this move's outcome.
+	pivot := getPivotFn(ctx)
+	if report := unsettledReport(ctx, pivot, "was moved "+m.into); report != "" {
+		stop(ctx, report+noteLine(m))
+		return
+	}
+	if pivot.State != m.expected {
 		stop(ctx, unexpectedMoveOutcomeReport(ctx, m, pivot))
 		return
 	}
@@ -283,29 +298,43 @@ func bothActiveReport(ctx context.Context, pivot kubernetes.Pivot) string {
 	return report.String()
 }
 
-func cantTellReport(ctx context.Context, pivot kubernetes.Pivot) string {
+func cantTellReport(ctx context.Context, pivot kubernetes.Pivot, what string) string {
 	managementKubeconfig, mainKubeconfig := kubeconfigPaths(ctx)
 
 	report := &strings.Builder{}
-	fmt.Fprintf(report, "Can't tell whether %s was moved into the main cluster, so kubeaid-cli stops here.", clusterName())
+	fmt.Fprintf(report, "Can't tell whether %s %s, so kubeaid-cli stops here.", clusterName(), what)
 	report.WriteString(sideLines(ctx, pivot, managementKubeconfig, mainKubeconfig))
-	if pivot.Main.Err != nil {
+	if servesOtherVersion(pivot.Main) || servesOtherVersion(pivot.Management) {
+		fmt.Fprintf(report, "\n  Upgrade kubeaid-cli to a release that reads the Cluster API version installed, then run `%s` again.",
+			rerunCommand())
+	}
+	if unreachable(pivot.Main) {
 		fmt.Fprintf(report, "\n  If %s is running, make it reachable (VPN, kubeconfig), then run `%s` again.",
 			clusterName(), rerunCommand())
 	}
-	if pivot.Management.Err != nil {
+	if unreachable(pivot.Management) {
 		fmt.Fprintf(report, "\n  If k3d is only stopped, start it, then run `%s` again: see %s",
 			rerunCommand(), moveRecoveryDoc+"#a-cluster-doesnt-answer")
 	}
-	if pivot.Main.Err != nil {
+	if unreachable(pivot.Main) {
 		fmt.Fprintf(report, "\n  If %s is really gone, remove its kubeconfig so that kubeaid-cli treats it as never created, then run `%s` again:",
 			clusterName(), rerunCommand())
-		report.WriteString(commandLine("rm " + mainKubeconfig))
+		report.WriteString(commandLine("rm " + shellQuote(mainKubeconfig)))
 	}
-	if pivot.Management.Err != nil {
+	if unreachable(pivot.Management) {
 		report.WriteString(k3dDeletedLine(pivot))
 	}
 	return report.String()
+}
+
+// A cluster that doesn't answer, rather than one that answers with a Cluster API kubeaid-cli can't
+// read: advice about reaching it, or removing its kubeconfig, is wrong for that one.
+func unreachable(side kubernetes.ClusterSide) bool {
+	return side.Err != nil && !servesOtherVersion(side)
+}
+
+func servesOtherVersion(side kubernetes.ClusterSide) bool {
+	return errors.Is(side.Err, kubernetes.ErrClusterAPIVersionNotServed)
 }
 
 // Never suggests removing k3d's kubeconfig: with k3d's copy gone, bootstrap would provision the
@@ -346,6 +375,9 @@ func sideLines(ctx context.Context, pivot kubernetes.Pivot, managementKubeconfig
 func describeSide(ctx context.Context, side kubernetes.ClusterSide, kubeconfigPath string) string {
 	if side.Missing {
 		return "no kubeconfig at " + kubeconfigPath
+	}
+	if servesOtherVersion(side) {
+		return kubernetes.ErrClusterAPIVersionNotServed.Error()
 	}
 	if side.Err != nil {
 		return "doesn't answer: " + side.Err.Error()
@@ -400,7 +432,23 @@ func eitherSideIncompleteSentence() string {
 
 func patchPausedCommand(kubeconfigPath string, paused bool) string {
 	return fmt.Sprintf(`kubectl --kubeconfig %s -n %s patch clusters.cluster.x-k8s.io %s --type merge -p '{"spec":{"paused":%t}}'`,
-		kubeconfigPath, kubernetes.GetCapiClusterNamespace(), clusterName(), paused)
+		shellQuote(kubeconfigPath), kubernetes.GetCapiClusterNamespace(), clusterName(), paused)
+}
+
+// Quotes s for a POSIX shell when it needs it, such as a path under macOS's "Application Support".
+func shellQuote(s string) string {
+	if s != "" && !strings.ContainsFunc(s, needsShellQuoting) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func needsShellQuoting(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return false
+	}
+	return !strings.ContainsRune("@%+=:,./_-", r)
 }
 
 // One "  <label> : <text>" report line, the labels aligned and the text's own lines indented.

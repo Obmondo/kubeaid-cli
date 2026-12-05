@@ -105,7 +105,7 @@ func (f *fakeK3DRuntime) ClusterCreate(configPath string) error {
 	return f.clusterCreateErr
 }
 
-func (f *fakeK3DRuntime) ClusterDelete(name string) error {
+func (f *fakeK3DRuntime) ClusterDelete(_ context.Context, name string) error {
 	f.deleteCalled = true
 	f.deletedName = name
 	return f.clusterDeleteErr
@@ -646,4 +646,57 @@ func TestGetMaxK3sSupportedK8sVersion(t *testing.T) {
 			assert.Equal(t, tc.wantK8sVer, got)
 		})
 	}
+}
+
+func TestConfiguredClusterName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		content string
+		want    string
+		wantErr string
+	}{
+		{
+			name: "the name under metadata, not the registry's",
+			content: "apiVersion: k3d.io/v1alpha5\nkind: Simple\nmetadata:\n  name: mgmt-acme\n" +
+				"network: k3d-mgmt-acme\nregistries:\n  create:\n    name: registry-acme\n",
+			want: "mgmt-acme",
+		},
+		{
+			name:    "no metadata.name",
+			content: "apiVersion: k3d.io/v1alpha5\nkind: Simple\n",
+			wantErr: "has no metadata.name",
+		},
+		{
+			name:    "not YAML",
+			content: "metadata: [\n",
+			wantErr: "parsing k3d config",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "k3d.config.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(tc.content), 0o600))
+
+			got, err := ConfiguredClusterName(path)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+
+	t.Run("no config file", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := ConfiguredClusterName(filepath.Join(t.TempDir(), "k3d.config.yaml"))
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
 }

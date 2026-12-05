@@ -27,6 +27,8 @@ var (
 	sideNoCluster = kubernetes.ClusterSide{}
 	sideActive    = kubernetes.ClusterSide{HasCluster: true}
 	sidePaused    = kubernetes.ClusterSide{HasCluster: true, Paused: true}
+
+	sideOtherVersion = kubernetes.ClusterSide{Err: kubernetes.ErrClusterAPIVersionNotServed}
 )
 
 // What stop panics with in tests, instead of exiting the test binary.
@@ -203,6 +205,18 @@ func TestRequireSettledPivot(t *testing.T) {
 			unwantReport: []string{"rm ", "make it reachable"},
 		},
 		{
+			// It answers, and may well have the Cluster: removing its kubeconfig would make bootstrap
+			// provision acme anew.
+			name:  "can't tell: the main cluster's Cluster API doesn't serve the version kubeaid-cli reads",
+			pivot: pivotOf(sideNoCluster, sideOtherVersion, kubernetes.PivotStateUnknown),
+			wantReport: []string{
+				"main cluster : its Cluster API doesn't serve cluster.x-k8s.io/v1beta1, which this kubeaid-cli reads",
+				"Upgrade kubeaid-cli to a release that reads the Cluster API version installed, then run `" +
+					testRerunCommand + "` again.",
+			},
+			unwantReport: []string{"rm ", "make it reachable", "doesn't answer"},
+		},
+		{
 			name:  "can't tell: neither answers",
 			pivot: pivotOf(sideErr, sideErr, kubernetes.PivotStateUnknown),
 			wantReport: []string{
@@ -365,6 +379,29 @@ func TestMoveClusterAPIObjects(t *testing.T) {
 			wantMoved: true,
 			wantReport: []string{
 				"clusterctl move back into k3d reported success, but k3d doesn't manage acme.",
+				"\n  acme itself wasn't deleted.",
+			},
+		},
+		{
+			name:      "can't tell afterwards whether it was moved",
+			move:      pivotMove,
+			pivots:    []kubernetes.Pivot{pivotOf(sideNoCluster, sideErr, kubernetes.PivotStateUnknown)},
+			wantFrom:  managementKubeconfig,
+			wantTo:    mainKubeconfig,
+			wantMoved: true,
+			wantReport: []string{
+				"Can't tell whether acme was moved into the main cluster, so kubeaid-cli stops here.",
+			},
+		},
+		{
+			name:      "moving back, can't tell afterwards whether it was moved: says which way, and that the cluster wasn't deleted",
+			move:      reversePivotMove,
+			pivots:    []kubernetes.Pivot{pivotOf(sideErr, sideNoCluster, kubernetes.PivotStateUnknown)},
+			wantFrom:  mainKubeconfig,
+			wantTo:    managementKubeconfig,
+			wantMoved: true,
+			wantReport: []string{
+				"Can't tell whether acme was moved back into k3d, so kubeaid-cli stops here.",
 				"\n  acme itself wasn't deleted.",
 			},
 		},
@@ -591,4 +628,43 @@ func TestDescribeSide(t *testing.T) {
 
 	countMovableObjectsFn = func(context.Context, string) (int, error) { return 0, errors.New("forbidden") }
 	assert.Equal(t, "Cluster acme, paused", describeSide(context.Background(), sidePaused, "/acme/main.yaml"))
+}
+
+func TestShellQuote(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "a plain path", in: "/home/acme/.config/kubeaid-cli/acme/kubeconfigs/main.yaml", want: "/home/acme/.config/kubeaid-cli/acme/kubeconfigs/main.yaml"},
+		{name: "every safe character", in: "a@b%c+d=e:f,g.h/i_j-k", want: "a@b%c+d=e:f,g.h/i_j-k"},
+		{
+			name: "a space, as under macOS's Application Support",
+			in:   "/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml",
+			want: "'/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml'",
+		},
+		{name: "a single quote", in: "/home/acme's/main.yaml", want: `'/home/acme'\''s/main.yaml'`},
+		{name: "shell expansion", in: "$HOME/main.yaml", want: "'$HOME/main.yaml'"},
+		{name: "empty", in: "", want: "''"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, shellQuote(tc.in))
+		})
+	}
+}
+
+func TestPatchPausedCommandQuotesThePath(t *testing.T) {
+	// Mutates globals — sequential only.
+	setUpPivotTest(t)
+
+	assert.Equal(t,
+		"kubectl --kubeconfig '/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml' "+
+			`-n capi-cluster patch clusters.cluster.x-k8s.io acme --type merge -p '{"spec":{"paused":false}}'`,
+		patchPausedCommand("/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml", false),
+	)
 }

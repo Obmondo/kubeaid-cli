@@ -109,10 +109,52 @@ func testCluster(paused bool, annotations map[string]string) *clusterAPIV1Beta1.
 	}
 }
 
+// Cluster API's CRD of the Cluster kind, serving the given versions.
+func clusterCRD(served map[string]bool) *apiextensionsv1.CustomResourceDefinition {
+	crd := testCRD(clusterCRDName, "cluster.x-k8s.io", "v1beta2", "Cluster", apiextensionsv1.NamespaceScoped, nil)
+	crd.Spec.Versions = nil
+	for _, name := range []string{"v1beta1", "v1beta2"} {
+		isServed, ok := served[name]
+		if !ok {
+			continue
+		}
+		crd.Spec.Versions = append(crd.Spec.Versions, apiextensionsv1.CustomResourceDefinitionVersion{
+			Name: name, Served: isServed, Storage: name == "v1beta2",
+		})
+	}
+	return crd
+}
+
+// The API server has no Cluster kind at v1beta1; other objects, such as crds, are read as usual.
+func noClusterKind(scheme *runtime.Scheme, crds ...client.Object) client.Client {
+	notAKind := func(obj any) bool {
+		switch obj.(type) {
+		case *clusterAPIV1Beta1.Cluster, *clusterAPIV1Beta1.ClusterList:
+			return true
+		}
+		return false
+	}
+	return crFake.NewClientBuilder().WithScheme(scheme).WithObjects(crds...).WithInterceptorFuncs(interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if notAKind(obj) {
+				return errNoKindMatch
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if notAKind(list) {
+				return errNoKindMatch
+			}
+			return c.List(ctx, list, opts...)
+		},
+	}).Build()
+}
+
 func TestReadClusterSide(t *testing.T) {
 	// Mutates createKubernetesClientFn and ParsedGeneralConfig — sequential only.
 	useTestClusterName(t)
 	scheme := newClusterAPITestScheme(t)
+	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
 
 	failGet := func(err error) client.Client {
 		return crFake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
@@ -128,6 +170,7 @@ func TestReadClusterSide(t *testing.T) {
 		clusterClient client.Client
 		want          ClusterSide
 		wantErr       bool
+		wantErrIs     error
 	}{
 		{
 			name:         "no kubeconfig",
@@ -145,8 +188,29 @@ func TestReadClusterSide(t *testing.T) {
 		},
 		{
 			name:          "no Cluster API installed",
-			clusterClient: failGet(errNoKindMatch),
+			clusterClient: noClusterKind(scheme),
 			want:          sideNoCluster,
+		},
+		{
+			name:          "Cluster API's CRD isn't established yet",
+			clusterClient: noClusterKind(scheme, clusterCRD(map[string]bool{"v1beta1": true, "v1beta2": true})),
+			want:          sideNoCluster,
+		},
+		{
+			// It may well have the Cluster.
+			name:          "Cluster API no longer serves v1beta1",
+			clusterClient: noClusterKind(scheme, clusterCRD(map[string]bool{"v1beta1": false, "v1beta2": true})),
+			wantErrIs:     ErrClusterAPIVersionNotServed,
+		},
+		{
+			name:          "Cluster API dropped v1beta1",
+			clusterClient: noClusterKind(scheme, clusterCRD(map[string]bool{"v1beta2": true})),
+			wantErrIs:     ErrClusterAPIVersionNotServed,
+		},
+		{
+			name:          "no Cluster kind, and Cluster API's CRD can't be read",
+			clusterClient: failGet(errNoKindMatch),
+			wantErr:       true,
 		},
 		{
 			name:          "reading the Cluster fails",
@@ -185,8 +249,14 @@ func TestReadClusterSide(t *testing.T) {
 			stubClients(t, clients)
 
 			got := ReadClusterSide(context.Background(), kubeconfigPath)
+			if tc.wantErrIs != nil {
+				require.ErrorIs(t, got.Err, tc.wantErrIs)
+				assert.False(t, got.HasCluster)
+				return
+			}
 			if tc.wantErr {
 				require.Error(t, got.Err)
+				assert.NotErrorIs(t, got.Err, ErrClusterAPIVersionNotServed)
 				assert.False(t, got.HasCluster)
 				return
 			}
@@ -215,6 +285,7 @@ func TestGetPivot(t *testing.T) {
 func TestListClusters(t *testing.T) {
 	// Mutates createKubernetesClientFn — sequential only.
 	scheme := newClusterAPITestScheme(t)
+	require.NoError(t, apiextensionsv1.AddToScheme(scheme))
 	kubeconfigPath := writeKubeconfig(t, t.TempDir(), "host.yaml")
 
 	t.Run("lists every Cluster", func(t *testing.T) {
@@ -230,17 +301,20 @@ func TestListClusters(t *testing.T) {
 	})
 
 	t.Run("none without Cluster API", func(t *testing.T) {
-		stubClients(t, map[string]client.Client{
-			kubeconfigPath: crFake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
-				List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error {
-					return errNoKindMatch
-				},
-			}).Build(),
-		})
+		stubClients(t, map[string]client.Client{kubeconfigPath: noClusterKind(scheme)})
 
 		got, err := ListClusters(context.Background(), kubeconfigPath)
 		require.NoError(t, err)
 		assert.Empty(t, got)
+	})
+
+	t.Run("fails when Cluster API no longer serves v1beta1", func(t *testing.T) {
+		stubClients(t, map[string]client.Client{
+			kubeconfigPath: noClusterKind(scheme, clusterCRD(map[string]bool{"v1beta1": false, "v1beta2": true})),
+		})
+
+		_, err := ListClusters(context.Background(), kubeconfigPath)
+		require.ErrorIs(t, err, ErrClusterAPIVersionNotServed)
 	})
 
 	t.Run("doesn't answer", func(t *testing.T) {

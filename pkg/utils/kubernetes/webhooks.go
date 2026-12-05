@@ -33,14 +33,20 @@ type webhookTarget struct {
 // sends every object it creates through them, and stops at the first one that doesn't answer,
 // leaving the Cluster paused.
 func WaitForClusterAPIWebhooks(ctx context.Context, kubeconfigPath string, timeout time.Duration) error {
-	clusterClient, err := createKubernetesClientFn(ctx, kubeconfigPath)
-	if err != nil {
-		return err
-	}
-
+	var clusterClient client.Client
 	notReady := ""
 	pollErr := wait.PollUntilContextTimeout(ctx, clusterAPIWebhookPollInterval, timeout, true,
 		func(ctx context.Context) (bool, error) {
+			// Created in the loop: the API server may not answer yet either.
+			if clusterClient == nil {
+				created, err := createKubernetesClientFn(ctx, kubeconfigPath)
+				if err != nil {
+					notReady = err.Error()
+					return false, nil
+				}
+				clusterClient = created
+			}
+
 			reason, err := clusterAPIWebhookNotReady(ctx, clusterClient)
 			if err != nil {
 				notReady = err.Error()
@@ -51,8 +57,16 @@ func WaitForClusterAPIWebhooks(ctx context.Context, kubeconfigPath string, timeo
 			return reason == "", nil
 		},
 	)
-	// Cancelled, rather than timed out.
-	if pollErr == nil || ctx.Err() != nil || notReady == "" {
+	switch {
+	case pollErr == nil:
+		return nil
+
+	// Cancelled, such as by Ctrl+C.
+	case ctx.Err() != nil:
+		return ctx.Err()
+
+	// Timed out before checking even once.
+	case notReady == "":
 		return pollErr
 	}
 	return fmt.Errorf("after %s, %s", timeout, notReady)

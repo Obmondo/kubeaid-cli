@@ -243,3 +243,8 @@ then create the cluster anew, next to the machines that still run, and on
 Hetzner bare metal reinstall the servers they run on. Instead, delete the
 machines with your cloud provider. Then remove the main cluster's kubeconfig,
 and run `kubeaid-cli cluster bootstrap` again to create the cluster anew.
+
+For the same reason, `kubeaid-cli cluster delete management` keeps k3d's
+kubeconfigs and config while the main cluster doesn't have the Cluster, or
+doesn't answer. Once you've removed the main cluster's kubeconfig, it offers to
+delete them.

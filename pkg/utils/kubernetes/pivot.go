@@ -133,8 +133,13 @@ func ReadClusterSide(ctx context.Context, kubeconfigPath string) ClusterSide {
 		Namespace: GetCapiClusterNamespace(),
 	}, cluster)
 	switch {
-	// No Cluster API installed, or no Cluster.
-	case meta.IsNoMatchError(err), k8sAPIErrors.IsNotFound(err):
+	case k8sAPIErrors.IsNotFound(err):
+		return ClusterSide{Missing: false, Err: nil, HasCluster: false, Paused: false}
+
+	case meta.IsNoMatchError(err):
+		if err := checkNoClusterKind(ctx, clusterClient); err != nil {
+			return unreadableSide(err)
+		}
 		return ClusterSide{Missing: false, Err: nil, HasCluster: false, Paused: false}
 
 	case err != nil:
@@ -152,6 +157,33 @@ func ReadClusterSide(ctx context.Context, kubeconfigPath string) ClusterSide {
 
 func unreadableSide(err error) ClusterSide {
 	return ClusterSide{Missing: false, Err: err, HasCluster: false, Paused: false}
+}
+
+// ErrClusterAPIVersionNotServed: kubeaid-cli can't tell whether such a cluster has the Cluster.
+var ErrClusterAPIVersionNotServed = fmt.Errorf("its Cluster API doesn't serve %s, which this kubeaid-cli reads",
+	clusterAPIV1Beta1.GroupVersion)
+
+const clusterCRDName = "clusters.cluster.x-k8s.io"
+
+// Called when the API server has no Cluster kind at the version kubeaid-cli reads. That means no
+// Cluster only when Cluster API isn't installed, or its CRD isn't established yet: one that no
+// longer serves that version may well have Clusters.
+func checkNoClusterKind(ctx context.Context, clusterClient client.Client) error {
+	crd := &apiextensionsv1.CustomResourceDefinition{}
+	err := clusterClient.Get(ctx, client.ObjectKey{Name: clusterCRDName}, crd)
+	if k8sAPIErrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("getting CRD %s: %w", clusterCRDName, err)
+	}
+
+	for _, version := range crd.Spec.Versions {
+		if version.Name == clusterAPIV1Beta1.GroupVersion.Version && version.Served {
+			return nil
+		}
+	}
+	return ErrClusterAPIVersionNotServed
 }
 
 // CountMovableObjects counts the objects 'clusterctl move' would move out of the Cluster API
@@ -214,7 +246,7 @@ func ListClusters(ctx context.Context, kubeconfigPath string) ([]string, error) 
 	clusters := &clusterAPIV1Beta1.ClusterList{}
 	err = clusterClient.List(ctx, clusters)
 	if meta.IsNoMatchError(err) {
-		return nil, nil
+		return nil, checkNoClusterKind(ctx, clusterClient)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("listing Clusters: %w", err)

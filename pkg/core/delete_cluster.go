@@ -5,6 +5,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -42,9 +43,6 @@ type DeleteClusterArgs struct {
 }
 
 var (
-	stdinIsTerminalFn = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
-	askToDeleteFn     = askToDelete
-
 	k3dClusterExistsFn = k3d.K3DClusterExists
 	deleteK3DClusterFn = k3d.DeleteK3DCluster
 	listClustersFn     = kubernetes.ListClusters
@@ -56,12 +54,17 @@ var (
 // before deleting anything, then offers to delete what's left: the main cluster's kubeconfig, and
 // k3d.
 func DeleteCluster(ctx context.Context, args DeleteClusterArgs) {
+	deleteCluster(ctx, args, newConsent(args.Yes))
+}
+
+func deleteCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 	bar := progress.New("Deleting cluster")
 	defer bar.Finish()
 	ctx = progress.WithBar(ctx, bar)
 
+	k3dName := k3dNameToDelete(ctx, args)
 	if !kubernetes.UsingClusterAPI() {
-		stop(ctx, notClusterAPIReport(args))
+		stop(ctx, notClusterAPIReport(k3dName))
 		return
 	}
 
@@ -71,13 +74,12 @@ func DeleteCluster(ctx context.Context, args DeleteClusterArgs) {
 		return
 	}
 
-	k3dName := resolveManagementClusterName(args.ManagementClusterName)
 	if pivot.Management.Missing || pivot.Management.Err != nil {
-		stop(ctx, managementClusterNeededReport(ctx, args, pivot, k3dName))
+		stop(ctx, managementClusterNeededReport(ctx, pivot, k3dName))
 		return
 	}
 
-	if agreed, reason := confirmDeletion(ctx, args.Yes, deleteClusterPrompt(pivot, k3dName)); !agreed {
+	if agreed, reason := c.confirm(ctx, deleteClusterPrompt(pivot, k3dName)); !agreed {
 		stop(ctx, "Didn't delete "+clusterName()+withReason(reason)+". Nothing was deleted.")
 		return
 	}
@@ -92,57 +94,70 @@ func DeleteCluster(ctx context.Context, args DeleteClusterArgs) {
 	bar.Substep("Deleted " + clusterName())
 
 	bar.Describe("Cleaning up")
-	notes := offerToDeleteFiles(ctx, args.Yes,
+	notes := offerToDeleteFiles(ctx, c,
 		clusterName()+" is deleted, so its kubeconfig isn't needed any more.",
 		constants.OutputPathMainClusterKubeconfig,
 	)
-
-	k3dDeletion := deleteK3DIfAgreed(ctx, args.Yes, k3dName)
-	if k3dDeletion.gone {
-		notes = append(notes, offerToDeleteK3DFiles(ctx, args.Yes, k3dName)...)
-	}
-	if !k3dDeletion.gone {
-		notes = append(notes, keptK3DNote(args, k3dName, k3dDeletion))
-	}
+	notes = append(notes, cleanUpK3D(ctx, c, k3dName)...)
 
 	bar.Finish()
 	printDeleteNotes("Deleted "+clusterName(), notes)
 }
 
-// Names `cluster delete management` only when it would delete k3d: it keeps a k3d that still has a
-// Cluster too.
-func keptK3DNote(args DeleteClusterArgs, k3dName string, deletion k3dDeletion) string {
-	note := "Kept k3d " + k3dName + withReason(deletion.kept) + "."
-	if deletion.hasClusters {
-		return note
-	}
-	return note + " `" + deleteManagementCommand(args) + "` deletes it."
-}
-
 // DeleteManagementCluster deletes the k3d management cluster after asking, then offers to delete
 // the files only it used. It never deletes k3d while k3d still has a Cluster.
 func DeleteManagementCluster(ctx context.Context, args DeleteClusterArgs) {
+	deleteManagementCluster(ctx, args, newConsent(args.Yes))
+}
+
+func deleteManagementCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 	bar := progress.New("Deleting management cluster")
 	defer bar.Finish()
 	ctx = progress.WithBar(ctx, bar)
 
-	k3dName := resolveManagementClusterName(args.ManagementClusterName)
-	k3dDeletion := deleteK3DIfAgreed(ctx, args.Yes, k3dName)
-	if !k3dDeletion.gone {
-		stop(ctx, "Didn't delete k3d "+k3dName+withReason(k3dDeletion.kept)+". Nothing was deleted.")
+	k3dName := k3dNameToDelete(ctx, args)
+	deletion := deleteK3DIfAgreed(ctx, c, k3dName)
+	if !deletion.gone() {
+		stop(ctx, keptK3DReport(k3dName, deletion))
 		return
 	}
+
 	title := "Deleted k3d " + k3dName
-	if !k3dDeletion.deleted {
+	if deletion.outcome == k3dAbsent {
 		title = "No k3d cluster " + k3dName + " to delete"
 		bar.Substep(title)
 	}
 
-	notes := offerToDeleteK3DFiles(ctx, args.Yes, k3dName)
-	notes = append(notes, offerToDeleteUnreachableMainKubeconfig(ctx, args.Yes)...)
+	// The main cluster's kubeconfig first: once the operator says the main cluster is deleted, k3d's
+	// files guard nothing.
+	notes := offerToDeleteUnreachableMainKubeconfig(ctx, c)
+	notes = append(notes, offerToDeleteK3DFiles(ctx, c, k3dName, deletion)...)
 
 	bar.Finish()
 	printDeleteNotes(title, notes)
+}
+
+// The k3d cluster the delete commands work on: the one created for this cluster, as its k3d config
+// names it. This cluster's kubeconfigs point at that one, so with --management-cluster-name naming
+// another, kubeaid-cli would check one k3d and delete another: it stops instead.
+func k3dNameToDelete(ctx context.Context, args DeleteClusterArgs) string {
+	configured, err := k3d.ConfiguredClusterName(constants.OutputPathManagementClusterK3DConfig)
+	if err != nil {
+		stop(ctx, "Can't tell which k3d cluster was created for "+clusterName()+": "+err.Error()+". Nothing was deleted.")
+		return ""
+	}
+	if configured == "" {
+		return resolveManagementClusterName(args.ManagementClusterName)
+	}
+
+	if args.ManagementClusterName != "" && args.ManagementClusterName != configured {
+		stop(ctx, fmt.Sprintf("--%s says k3d %s, but %s was created with k3d %s, and its kubeconfigs point at that one. "+
+			"Run `%s` without --%s. Nothing was deleted.",
+			constants.FlagNameManagementClusterName, args.ManagementClusterName, clusterName(), configured,
+			rerunCommand(), constants.FlagNameManagementClusterName))
+		return ""
+	}
+	return configured
 }
 
 // Deletes the Cluster in k3d, whose Cluster API then deletes the main cluster's machines and
@@ -216,41 +231,56 @@ func deleteMainCluster(ctx context.Context) {
 	slog.InfoContext(ctx, "Deleted cluster successfully")
 }
 
-// What became of k3d.
+// What became of k3d. The zero value keeps it.
+type k3dOutcome int
+
+const (
+	// Kept: the operator didn't agree, or it couldn't be checked.
+	k3dKept k3dOutcome = iota
+
+	// Kept: it still has a Cluster, whose Cluster API objects would go with it.
+	k3dHasClusters
+
+	// Deleting it failed, maybe partway.
+	k3dDeleteFailed
+
+	// There was no k3d to delete.
+	k3dAbsent
+
+	k3dDeleted
+)
+
 type k3dDeletion struct {
-	// k3d no longer exists.
-	gone bool
+	outcome k3dOutcome
 
-	// k3d was deleted now.
-	deleted bool
+	// Why k3d is still there, or how deleting it failed. Empty when the operator answered no.
+	reason string
+}
 
-	// k3d is still there because it still has a Cluster.
-	hasClusters bool
-
-	// Why k3d is still there, when it's not just that the operator answered no.
-	kept string
+func (d k3dDeletion) gone() bool {
+	return d.outcome == k3dAbsent || d.outcome == k3dDeleted
 }
 
 // Deletes k3d, if the operator agrees. A k3d that still has a Cluster is kept: its Cluster API
 // objects would go with it.
-func deleteK3DIfAgreed(ctx context.Context, yes bool, k3dName string) k3dDeletion {
+func deleteK3DIfAgreed(ctx context.Context, c consent, k3dName string) k3dDeletion {
 	exists, err := k3dClusterExistsFn(ctx, k3dName)
 	if err != nil {
-		return k3dKept("couldn't check whether it exists: " + err.Error())
+		return k3dDeletion{outcome: k3dKept, reason: "couldn't check whether it exists: " + err.Error()}
 	}
 	if !exists {
-		return k3dDeletion{gone: true, deleted: false, hasClusters: false, kept: ""}
+		return k3dDeletion{outcome: k3dAbsent, reason: ""}
 	}
 
 	managementKubeconfig, _ := kubeconfigPaths(ctx)
 	clusters, err := listClustersFn(ctx, managementKubeconfig)
 	if err != nil {
-		return k3dKept("couldn't check that it manages no cluster: " + err.Error())
+		return k3dDeletion{outcome: k3dKept, reason: "couldn't check that it manages no cluster: " + err.Error()}
 	}
 	if len(clusters) > 0 {
 		return k3dDeletion{
-			gone: false, deleted: false, hasClusters: true,
-			kept: "it still has the Cluster API objects of " + strings.Join(clusters, ", ") + ", and they'd go with it",
+			outcome: k3dHasClusters,
+			reason:  "it still has the Cluster API objects of " + strings.Join(clusters, ", ") + ", and they'd go with it",
 		}
 	}
 
@@ -258,56 +288,137 @@ func deleteK3DIfAgreed(ctx context.Context, yes bool, k3dName string) k3dDeletio
 	if globals.CloudProviderName == constants.CloudProviderLocal {
 		description = fmt.Sprintf("For the local provider, k3d %s is %s itself.", k3dName, clusterName())
 	}
-	agreed, reason := confirmDeletion(ctx, yes, deletionPrompt{
+	agreed, reason := c.confirm(ctx, deletionPrompt{
 		title:       "Delete the k3d management cluster",
 		description: description,
 		question:    fmt.Sprintf("Delete k3d %s?", k3dName),
 		affirmative: "Yes, delete it",
 	})
 	if !agreed {
-		return k3dKept(reason)
+		return k3dDeletion{outcome: k3dKept, reason: reason}
 	}
 
 	release := progress.FromCtx(ctx).InProgress("Deleting k3d " + k3dName)
 	err = deleteK3DClusterFn(ctx, k3dName)
 	release()
 	if err != nil {
-		return k3dKept("deleting it failed: " + err.Error())
+		return k3dDeletion{outcome: k3dDeleteFailed, reason: err.Error()}
 	}
 
 	progress.FromCtx(ctx).Substep("Deleted k3d " + k3dName)
-	return k3dDeletion{gone: true, deleted: true, hasClusters: false, kept: ""}
+	return k3dDeletion{outcome: k3dDeleted, reason: ""}
 }
 
-func k3dKept(reason string) k3dDeletion {
-	return k3dDeletion{gone: false, deleted: false, hasClusters: false, kept: reason}
+// Deletes k3d, if the operator agrees, then offers to delete the files only it used: with the main
+// cluster deleted, nothing needs them. It returns notes on what it kept.
+func cleanUpK3D(ctx context.Context, c consent, k3dName string) []string {
+	deletion := deleteK3DIfAgreed(ctx, c, k3dName)
+	if !deletion.gone() {
+		return []string{keptK3DNote(k3dName, deletion)}
+	}
+	return offerToDeleteFiles(ctx, c, k3dGoneWhy(k3dName), k3dFilePaths()...)
 }
 
-func offerToDeleteK3DFiles(ctx context.Context, yes bool, k3dName string) []string {
-	return offerToDeleteFiles(ctx, yes,
-		"k3d "+k3dName+" is gone, so its kubeconfigs and config aren't needed any more.",
+// Names `cluster delete management` only when it would delete k3d: it keeps a k3d that still has a
+// Cluster too.
+func keptK3DNote(k3dName string, deletion k3dDeletion) string {
+	if deletion.outcome == k3dDeleteFailed {
+		failed, partly := k3dDeleteFailedSentences(k3dName, deletion)
+		return failed + "\n" + partly
+	}
+
+	note := "Kept k3d " + k3dName + withReason(deletion.reason) + "."
+	if deletion.outcome == k3dHasClusters {
+		return note
+	}
+	return note + " `" + deleteManagementCommand(k3dName) + "` deletes it."
+}
+
+func keptK3DReport(k3dName string, deletion k3dDeletion) string {
+	if deletion.outcome == k3dDeleteFailed {
+		failed, partly := k3dDeleteFailedSentences(k3dName, deletion)
+		return failed + "\n  " + partly
+	}
+	return "Didn't delete k3d " + k3dName + withReason(deletion.reason) + ". Nothing was deleted."
+}
+
+// k3d logs which of its containers, network and volumes it couldn't delete.
+func k3dDeleteFailedSentences(k3dName string, deletion k3dDeletion) (failed, partly string) {
+	return "Deleting k3d " + k3dName + " failed" + withReason(deletion.reason) + ".",
+		"Part of it may be deleted already: the log in " + constants.OutputLogsDirectory + " says what's left."
+}
+
+// The files only k3d uses.
+func k3dFilePaths() []string {
+	return []string{
 		constants.OutputPathManagementClusterHostKubeconfig,
 		constants.OutputPathManagementClusterContainerKubeconfig,
 		constants.OutputPathManagementClusterK3DConfig,
-	)
+	}
+}
+
+func k3dGoneWhy(k3dName string) string {
+	return "k3d " + k3dName + " is gone, so its kubeconfigs and config aren't needed any more."
+}
+
+// Offers to delete the files only k3d used, once it's gone. Those of a k3d that was gone already
+// are kept while the main cluster may not have the Cluster: k3d may then have had the only copy of
+// its Cluster API objects, and its files are what makes kubeaid-cli stop rather than provision the
+// cluster anew next to its machines.
+func offerToDeleteK3DFiles(ctx context.Context, c consent, k3dName string, deletion k3dDeletion) []string {
+	paths := existingPaths(k3dFilePaths()...)
+	if len(paths) == 0 {
+		return nil
+	}
+	if reason := k3dFilesStillNeeded(ctx, deletion); reason != "" {
+		return []string{keptK3DFilesNote(k3dName, reason)}
+	}
+	return offerToDeleteFiles(ctx, c, k3dGoneWhy(k3dName), paths...)
+}
+
+// Why the files of a k3d that's gone still matter, or "" when they don't. Those of a k3d this run
+// deleted don't: it had no Cluster.
+func k3dFilesStillNeeded(ctx context.Context, deletion k3dDeletion) string {
+	if deletion.outcome != k3dAbsent {
+		return ""
+	}
+
+	main := readClusterSideFn(ctx, constants.OutputPathMainClusterKubeconfig)
+	if main.Missing || main.HasCluster {
+		return ""
+	}
+	if main.Err != nil {
+		return "kubeaid-cli can't tell whether the main cluster has the Cluster " + clusterName() +
+			", so k3d may have had the only copy of its Cluster API objects"
+	}
+	return "the main cluster doesn't have the Cluster " + clusterName() + ", so k3d had its Cluster API objects"
+}
+
+// Never says how to delete them.
+func keptK3DFilesNote(k3dName, reason string) string {
+	return "Kept the kubeconfigs and config of k3d " + k3dName + ", which is gone:" +
+		"\n" + reason + "." +
+		"\nWhile they're here, kubeaid-cli stops rather than create " + clusterName() + " anew next to its machines:" +
+		"\nsee " + moveRecoveryDoc + "#k3d-is-gone"
 }
 
 // The main cluster's kubeconfig isn't needed once the main cluster is deleted. A main cluster that
 // doesn't answer may only be unreachable, and its kubeconfig the only way in, so --yes never
 // deletes it: only an operator who answers yes does.
-func offerToDeleteUnreachableMainKubeconfig(ctx context.Context, yes bool) []string {
+func offerToDeleteUnreachableMainKubeconfig(ctx context.Context, c consent) []string {
 	mainKubeconfig := constants.OutputPathMainClusterKubeconfig
 	main := readClusterSideFn(ctx, mainKubeconfig)
-	if main.Missing || main.Err == nil {
+	if !unreachable(main) {
 		return nil
 	}
 
-	if yes || !stdinIsTerminalFn() {
+	if c.yes || !c.terminal {
 		return []string{"Kept the main cluster's kubeconfig: the main cluster doesn't answer, which may only be a network problem." +
 			"\nIf " + clusterName() + " was deleted:" + rmLines(mainKubeconfig)}
 	}
 
-	return offerToDeleteFiles(ctx, false,
+	// Without --yes, so the operator is asked.
+	return offerToDeleteFiles(ctx, c,
 		fmt.Sprintf("The main cluster doesn't answer: %v\n\n"+
 			"If %s was deleted, its kubeconfig isn't needed any more. If it's only unreachable (VPN, network), "+
 			"keep it: it may be the only way into the cluster.",
@@ -318,13 +429,8 @@ func offerToDeleteUnreachableMainKubeconfig(ctx context.Context, yes bool) []str
 
 // Offers to delete the files of paths that exist, saying why they're no longer needed. It returns
 // notes on the files it kept.
-func offerToDeleteFiles(ctx context.Context, yes bool, why string, paths ...string) []string {
-	existing := []string{}
-	for _, path := range paths {
-		if _, err := os.Stat(path); err == nil {
-			existing = append(existing, path)
-		}
-	}
+func offerToDeleteFiles(ctx context.Context, c consent, why string, paths ...string) []string {
+	existing := existingPaths(paths...)
 	if len(existing) == 0 {
 		return nil
 	}
@@ -333,7 +439,7 @@ func offerToDeleteFiles(ctx context.Context, yes bool, why string, paths ...stri
 	if len(existing) > 1 {
 		question = "Delete these files?"
 	}
-	agreed, reason := confirmDeletion(ctx, yes, deletionPrompt{
+	agreed, reason := c.confirm(ctx, deletionPrompt{
 		title:       "Delete files no longer needed",
 		description: why + "\n\n  " + strings.Join(existing, "\n  "),
 		question:    question,
@@ -354,6 +460,16 @@ func offerToDeleteFiles(ctx context.Context, yes bool, why string, paths ...stri
 	return notes
 }
 
+func existingPaths(paths ...string) []string {
+	existing := []string{}
+	for _, path := range paths {
+		if _, err := os.Stat(path); err == nil {
+			existing = append(existing, path)
+		}
+	}
+	return existing
+}
+
 // One rm per line, so the notes box stays narrow.
 func keptFilesNote(paths []string, reason string) string {
 	them := "it"
@@ -366,9 +482,64 @@ func keptFilesNote(paths []string, reason string) string {
 func rmLines(paths ...string) string {
 	lines := ""
 	for _, path := range paths {
-		lines += commandLine("rm " + path)
+		lines += commandLine("rm " + shellQuote(path))
 	}
 	return lines
+}
+
+// How the operator agrees to a deletion: --yes up front, or an answer on the terminal.
+type consent struct {
+	// From --yes.
+	yes bool
+
+	// There's a terminal to ask on.
+	terminal bool
+
+	// Asks the question. Tests answer it.
+	ask func(deletionPrompt) (bool, error)
+
+	// Ends the run when the operator presses Ctrl+C at a question.
+	cancel func()
+}
+
+func newConsent(yes bool) consent {
+	return consent{
+		yes:      yes,
+		terminal: term.IsTerminal(int(os.Stdin.Fd())),
+		ask:      askToDelete,
+		cancel:   exitCancelled,
+	}
+}
+
+// Whether the operator agrees to a deletion, and if not why, unless they just answered no. Without
+// a terminal to ask on, and without --yes, nothing is deleted.
+func (c consent) confirm(ctx context.Context, prompt deletionPrompt) (agreed bool, reason string) {
+	if c.yes {
+		return true, ""
+	}
+	if !c.terminal {
+		return false, "there's no terminal to ask on, and --yes wasn't set"
+	}
+
+	bar := progress.FromCtx(ctx)
+	bar.Pause()
+	defer bar.Resume()
+
+	agreed, err := c.ask(prompt)
+	if errors.Is(err, huh.ErrUserAborted) {
+		c.cancel()
+		return false, "cancelled"
+	}
+	if err != nil {
+		return false, "couldn't ask: " + err.Error()
+	}
+	return agreed, ""
+}
+
+// Cancelling isn't a failure: 130, as for the config prompts.
+func exitCancelled() {
+	fmt.Fprintln(os.Stderr, "  Cancelled.")
+	os.Exit(130)
 }
 
 // A yes/no question before deleting something.
@@ -377,27 +548,6 @@ type deletionPrompt struct {
 	description string
 	question    string
 	affirmative string
-}
-
-// Whether the operator agrees to a deletion, and if not why, unless they just answered no. --yes
-// agrees without asking. Without a terminal to ask on, nothing is deleted.
-func confirmDeletion(ctx context.Context, yes bool, prompt deletionPrompt) (agreed bool, reason string) {
-	if yes {
-		return true, ""
-	}
-	if !stdinIsTerminalFn() {
-		return false, "there's no terminal to ask on, and --yes wasn't set"
-	}
-
-	bar := progress.FromCtx(ctx)
-	bar.Pause()
-	defer bar.Resume()
-
-	agreed, err := askToDeleteFn(prompt)
-	if err != nil {
-		return false, "couldn't ask: " + err.Error()
-	}
-	return agreed, ""
 }
 
 // Defaults to no.
@@ -449,10 +599,10 @@ func printDeleteNotes(title string, notes []string) {
 	ui.PrintNextStepsBox(title, lines)
 }
 
-func notClusterAPIReport(args DeleteClusterArgs) string {
+func notClusterAPIReport(k3dName string) string {
 	if globals.CloudProviderName == constants.CloudProviderLocal {
 		return fmt.Sprintf("For the local provider, k3d is %s itself: `%s` deletes it. Nothing was deleted.",
-			clusterName(), deleteManagementCommand(args))
+			clusterName(), deleteManagementCommand(k3dName))
 	}
 	return fmt.Sprintf("kubeaid-cli deletes only clusters it provisions with Cluster API, and %s is a %s cluster. Nothing was deleted.",
 		clusterName(), globals.CloudProviderName)
@@ -469,7 +619,7 @@ func nothingToDeleteReport(ctx context.Context, pivot kubernetes.Pivot) string {
 	return report.String()
 }
 
-func managementClusterNeededReport(ctx context.Context, args DeleteClusterArgs, pivot kubernetes.Pivot, k3dName string) string {
+func managementClusterNeededReport(ctx context.Context, pivot kubernetes.Pivot, k3dName string) string {
 	managementKubeconfig, mainKubeconfig := kubeconfigPaths(ctx)
 
 	problem := "isn't there"
@@ -489,7 +639,7 @@ func managementClusterNeededReport(ctx context.Context, args DeleteClusterArgs, 
 
 	if pivot.State == kubernetes.PivotStatePivoted {
 		fmt.Fprintf(report, "\n  If k3d is gone, create it with `%s`, then run `%s` again: Cluster API is moved back into it first.",
-			devEnvCreateCommand(args), rerunCommand())
+			devEnvCreateCommand(k3dName), rerunCommand())
 		return report.String()
 	}
 
@@ -509,17 +659,18 @@ func withReason(reason string) string {
 	return ": " + reason
 }
 
-func deleteManagementCommand(args DeleteClusterArgs) string {
-	return "kubeaid-cli cluster delete management" + managementClusterNameFlag(args)
+func deleteManagementCommand(k3dName string) string {
+	return "kubeaid-cli cluster delete management" + managementClusterNameFlag(k3dName)
 }
 
-func devEnvCreateCommand(args DeleteClusterArgs) string {
-	return "kubeaid-cli devenv create" + managementClusterNameFlag(args)
+func devEnvCreateCommand(k3dName string) string {
+	return "kubeaid-cli devenv create" + managementClusterNameFlag(k3dName)
 }
 
-func managementClusterNameFlag(args DeleteClusterArgs) string {
-	if args.ManagementClusterName == "" {
+// Only when k3dName isn't the name the commands pick without the flag.
+func managementClusterNameFlag(k3dName string) string {
+	if k3dName == resolveManagementClusterName("") {
 		return ""
 	}
-	return " --" + constants.FlagNameManagementClusterName + " " + args.ManagementClusterName
+	return " --" + constants.FlagNameManagementClusterName + " " + k3dName
 }
