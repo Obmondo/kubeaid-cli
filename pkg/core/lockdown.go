@@ -91,7 +91,7 @@ func lockdownDecision(ld *bool) (run, skipConfirm bool) {
 // (info-logged); any actual failure is warn-logged and bootstrap continues —
 // the cluster is already provisioned.
 func lockdownInBootstrap(ctx context.Context, clusterClient client.Client, gitAuthMethod transport.AuthMethod) {
-	if !config.UsingHetznerBareMetal() || !kubernetes.IsClusterctlMoveExecuted(ctx) {
+	if !config.UsingHetznerBareMetal() || !isClusterPivoted(ctx) {
 		return
 	}
 

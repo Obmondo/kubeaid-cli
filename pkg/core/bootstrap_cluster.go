@@ -17,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/cluster-api-provider-aws/v2/cmd/clusterawsadm/controller/credentials"
 	"sigs.k8s.io/cluster-api-provider-aws/v2/cmd/clusterawsadm/controller/rollout"
-	clusterctl "sigs.k8s.io/cluster-api/cmd/clusterctl/client"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
@@ -42,6 +41,11 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	bar := progress.New("Bootstrapping cluster")
 	defer bar.Finish()
 	ctx = progress.WithBar(ctx, bar)
+
+	// Stop before changing anything when an earlier clusterctl move didn't finish.
+	if kubernetes.UsingClusterAPI() {
+		requireSettledPivot(ctx)
+	}
 
 	// No NetBird preflight here: the control-plane endpoint is public
 	// for the whole bootstrap. Hetzner clusters bring the LB up with
@@ -263,7 +267,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	if proceedWithLockdown {
 		// Host-firewall lockdown runs BEFORE the LB public-interface disable
 		// below: every step inside it needs live kube-apiserver access — the
-		// IsClusterctlMoveExecuted gate check (a live Get), listing node public
+		// pivot check (live Gets), listing node public
 		// IPs, and the CCNP server-side apply — and disabling the control-plane
 		// LB public interface severs that access on a VPN cluster (the operator's
 		// machine isn't on the NetBird mesh yet). Self-gates to Hetzner
@@ -417,7 +421,7 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 		// KCP lives in the management cluster pre-pivot, the provisioned
 		// cluster after clusterctl move (mgmt k3d may be gone by then).
 		kcpOwnerClient := provisionedClusterClient
-		if !kubernetes.IsClusterctlMoveExecuted(ctx) {
+		if !isClusterPivoted(ctx) {
 			mgmtKubeconfigPath, mgmtErr := kubernetes.GetManagementClusterKubeconfigPath(ctx)
 			assert.AssertErrNil(ctx, mgmtErr, "Failed getting management cluster kubeconfig path")
 
@@ -459,7 +463,7 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 
 	// Pivot ClusterAPI (the provisioned cluster will manage itself),
 	// if enabled by the user and not alredy done.
-	if !args.SkipClusterctlMove && !kubernetes.IsClusterctlMoveExecuted(ctx) {
+	if !args.SkipClusterctlMove && !isClusterPivoted(ctx) {
 		pivotCluster(ctx, provisionedClusterClient)
 	}
 
@@ -500,10 +504,8 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 func provisionMainClusterUsingClusterAPI(ctx context.Context) {
 	bar := progress.FromCtx(ctx)
 
-	// Determine whether 'clusterctl move' has been executed or not.
-	// If yes, then we don't need to do anything.
-	isClusterctlMoveExecuted := kubernetes.IsClusterctlMoveExecuted(ctx)
-	if isClusterctlMoveExecuted {
+	// After the pivot, the main cluster manages itself: nothing to provision.
+	if isClusterPivoted(ctx) {
 		return
 	}
 
@@ -562,7 +564,6 @@ func provisionMainClusterUsingClusterAPI(ctx context.Context) {
 // pre-pivot Node-table render (purely informational); the actual
 // move walks the management cluster via clusterctlClient.
 func pivotCluster(ctx context.Context, mainClusterClient client.Client) {
-	bar := progress.FromCtx(ctx)
 	capiClusterNamespace := kubernetes.GetCapiClusterNamespace()
 
 	pivotMgmtKubeconfig, pivotErr := kubernetes.GetManagementClusterKubeconfigPath(ctx)
@@ -614,29 +615,9 @@ func pivotCluster(ctx context.Context, mainClusterClient client.Client) {
 	assert.AssertErrNil(ctx, waitErr,
 		"Timed out waiting for Machines to be Running before clusterctl move")
 
-	// Pause the ClusterAPI Infrastructure Provider in the management cluster,
-	// and move the ClusterAPI manifests to the main cluster. They will be processed by the main
-	// cluster's Infrastructure Provider.
-
-	capiCLI, err := clusterctl.New(ctx, "")
-	assert.AssertErrNil(ctx, err, "Failed constructing clusterctl client")
-
-	releasePivot := bar.InProgress("Pivoting ClusterAPI to main cluster")
-	err = capiCLI.Move(ctx, clusterctl.MoveOptions{
-		FromKubeconfig: clusterctl.Kubeconfig{
-			Path: pivotMgmtKubeconfig,
-		},
-
-		ToKubeconfig: clusterctl.Kubeconfig{
-			Path: constants.OutputPathMainClusterKubeconfig,
-		},
-
-		Namespace: capiClusterNamespace,
-	})
-	releasePivot()
-	assert.AssertErrNil(ctx, err, "Failed pivoting the cluster by executing 'clusterctl move'")
-	slog.InfoContext(ctx, "Pivoted the cluster by executing 'clusterctl move'")
-	bar.Substep("Pivoted ClusterAPI to main cluster")
+	// Move the ClusterAPI manifests to the main cluster, whose Infrastructure Provider then
+	// processes them.
+	moveClusterAPIObjects(ctx, pivotMove())
 }
 
 // installCiliumOnManagedCluster installs Cilium into the just-provisioned
