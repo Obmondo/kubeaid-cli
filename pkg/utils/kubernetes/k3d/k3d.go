@@ -50,6 +50,15 @@ type (
 		ControlPlaneLBBootstrapPublicIP string
 
 		WorkloadIdentity *WorkloadIdentity
+
+		// ExternalAPIServer publishes the Kubernetes API on a fixed port, with the given address in
+		// its certificate, for machines outside this one to reach (BYOH hosts).
+		ExternalAPIServer *ExternalAPIServer
+	}
+
+	ExternalAPIServer struct {
+		Host string
+		Port uint
 	}
 
 	WorkloadIdentity struct {
@@ -297,6 +306,14 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath s
 
 			SSHPublicKeyFilePath:  pubKeyPath,
 			SSHPrivateKeyFilePath: privKeyPath,
+		}
+	}
+
+	// The BYOH agent on every host talks to the management cluster's Kubernetes API.
+	if byohConfig := config.ParsedGeneralConfig.Cloud.BYOH; byohConfig != nil {
+		k3dConfigTemplateValues.ExternalAPIServer = &ExternalAPIServer{
+			Host: byohConfig.ManagementCluster.APIServerHost,
+			Port: byohConfig.ManagementCluster.APIServerPort,
 		}
 	}
 

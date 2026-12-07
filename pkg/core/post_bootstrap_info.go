@@ -4,6 +4,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
@@ -119,16 +121,30 @@ func generalNextStepsLines() []string {
 		"",
 		"  3. Day-2 changes",
 		"",
-		"       Bump cluster.k8sVersion in general.yaml, then run : kubeaid-cli cluster upgrade",
 	}
 
-	// 'cluster sync' only exists for the Bare Metal (KubeOne) provider - on the others,
-	// merged kubeaid-config changes get reconciled by ArgoCD (step 2 above).
-	if globals.CloudProviderName == constants.CloudProviderBareMetal {
-		lines = append(
-			lines,
+	lines = append(lines,
+		"       Bump cluster.k8sVersion in general.yaml, then run : kubeaid-cli cluster upgrade",
+	)
+
+	switch globals.CloudProviderName {
+	// 'cluster sync' covers the changes ArgoCD can't make on its own.
+	case constants.CloudProviderBareMetal:
+		lines = append(lines,
 			"       Other changes (kubelet, helm releases, hosts)     : kubeaid-cli cluster sync",
 		)
+
+	case constants.CloudProviderBYOH:
+		lines = append(lines,
+			"       Add / remove hosts, kubelet tuning                : kubeaid-cli cluster sync",
+		)
+		// Without clusterctl move the hosts' agents keep talking to the K3D management cluster.
+		if getPivotFn(context.Background()).State != kubernetes.PivotStatePivoted {
+			lines = append(lines,
+				"       Keep this machine and its K3D management cluster running : the hosts' BYOH",
+				"       agents and Cluster API depend on it",
+			)
+		}
 	}
 
 	return append(

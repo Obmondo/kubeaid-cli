@@ -15,8 +15,9 @@ cluster-api-operator:
       createNamespace: false
 
 {{- /* We're using Workload Identity in case of Azure.
-     And will soon use IRSA for AWS. */ -}}
-{{- if not .AzureConfig }}
+     And will soon use IRSA for AWS.
+     BYOH has no cloud API, so no cloud-credentials Secret either. */ -}}
+{{- if not (or .AzureConfig .BYOHConfig) }}
   configSecret:
     name: cloud-credentials
     namespace: {{ .CAPIClusterNamespace }}

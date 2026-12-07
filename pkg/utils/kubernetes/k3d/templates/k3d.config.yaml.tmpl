@@ -39,6 +39,13 @@ registries:
         endpoint:
           - http://{{ .Name }}:5000
 
+{{- if .ExternalAPIServer }}
+# Hosts outside this machine reach the API on a fixed port (BYOH agents).
+kubeAPI:
+  hostIP: "0.0.0.0"
+  hostPort: "{{ .ExternalAPIServer.Port }}"
+{{- end }}
+
 image: rancher/k3s:{{ .K3sVersion }}
 servers: 1
 agents: 1
@@ -49,6 +56,11 @@ options:
       - arg: --tls-san=0.0.0.0
         nodeFilters:
           - server:*
+      {{- if .ExternalAPIServer }}
+      - arg: --tls-san={{ .ExternalAPIServer.Host }}
+        nodeFilters:
+          - server:*
+      {{- end }}
       {{- if .WorkloadIdentity }}
       - arg: "--kube-apiserver-arg=service-account-issuer={{ .WorkloadIdentity.ServiceAccountIssuerURL }}"
         nodeFilters:

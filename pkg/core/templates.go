@@ -8,6 +8,7 @@ import (
 	"embed"
 	"log/slog"
 	"os"
+	"strconv"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cert"
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
@@ -59,6 +60,11 @@ type TemplateValues struct {
 	HetznerBareMetalHostPublicIPs map[string]string
 
 	BareMetalConfig *config.BareMetalConfig
+
+	// BYOHConfig and BYOHVersion (the BYOH controller version KubeAid's capi-cluster chart
+	// installs, which must match the agent kubeaid-cli puts on the hosts).
+	BYOHConfig  *config.BYOHConfig
+	BYOHVersion string
 
 	/*
 		There are scenarios when we know the control-plane endpoint before the cluster is provisioned :
@@ -295,6 +301,9 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 
 		BareMetalConfig: config.ParsedGeneralConfig.Cloud.BareMetal,
 
+		BYOHConfig:  config.ParsedGeneralConfig.Cloud.BYOH,
+		BYOHVersion: constants.BYOHVersion,
+
 		DisasterRecoveryConfig: config.ParsedGeneralConfig.Cloud.DisasterRecovery,
 
 		ObmondoConfig: config.ParsedGeneralConfig.Obmondo,
@@ -485,6 +494,13 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 	case constants.CloudProviderBareMetal:
 		templateValues.ControlPlaneEndpoint = config.ParsedGeneralConfig.Cloud.BareMetal.ControlPlane.Endpoint.Host
 
+	case constants.CloudProviderBYOH:
+		// The control-plane endpoint is the kube-vip virtual IP from general.yaml, known before any
+		// host joins.
+		endpoint := config.ParsedGeneralConfig.Cloud.BYOH.ControlPlane.Endpoint
+		templateValues.ControlPlaneEndpoint = endpoint.Host
+		templateValues.ControlPlaneEndpointPort = strconv.FormatUint(uint64(endpoint.Port), 10)
+
 	default:
 		// For local/dev clusters, the main cluster endpoint may not be available yet.
 		endpoint, endpointErr := kubernetes.GetMainClusterEndpoint(ctx)
@@ -671,6 +687,9 @@ func appendCloudProviderNonSecretTemplateNames(templateNames []string) []string 
 		return append(constants.CommonNonSecretTemplateNames,
 			constants.BareMetalSpecificNonSecretTemplateNames...,
 		)
+	case constants.CloudProviderBYOH:
+		// The common cloud-specific templates (Cilium, Cluster API) are already in the list.
+		return append(templateNames, constants.BYOHSpecificNonSecretTemplateNames...)
 	case constants.CloudProviderLocal:
 		return constants.CommonNonSecretTemplateNames
 	default:

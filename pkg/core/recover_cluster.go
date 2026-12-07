@@ -28,6 +28,9 @@ func RecoverCluster(ctx context.Context, managementClusterName string, skipPRWor
 	case constants.CloudProviderLocal:
 		panic("unimplemented")
 
+	case constants.CloudProviderBYOH:
+		assert.Assert(ctx, false, "Disaster recovery isn't supported for the BYOH provider yet")
+
 	default:
 		assert.AssertNotNil(ctx,
 			config.ParsedGeneralConfig.Cloud.DisasterRecovery,

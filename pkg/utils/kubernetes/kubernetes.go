@@ -297,6 +297,9 @@ func IsNodeGroupCountZero(ctx context.Context) bool {
 
 	case constants.CloudProviderBareMetal:
 		return len(config.ParsedGeneralConfig.Cloud.BareMetal.NodeGroups) == 0
+
+	case constants.CloudProviderBYOH:
+		return len(config.ParsedGeneralConfig.Cloud.BYOH.NodeGroups) == 0
 	}
 
 	return false

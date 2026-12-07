@@ -89,6 +89,14 @@ func deleteCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 		moveClusterAPIObjects(ctx, reversePivotMove())
 	}
 
+	// BYOH : after clusterctl move, the agents talk to the main cluster, which is about to go. Point
+	// them back at the management cluster, so BYOH can reset each host as it releases it. Hosts
+	// already pointing there are skipped, so this also covers clusters that were never moved.
+	if provider := byohProvider(); provider != nil {
+		bar.Describe("Pointing the BYOH agents back at k3d")
+		rehomeBYOHHosts(ctx, provider, byohManagementTarget(ctx), "management cluster")
+	}
+
 	bar.Describe("Deleting " + clusterName())
 	deleteMainCluster(ctx)
 	bar.Substep("Deleted " + clusterName())
@@ -226,6 +234,16 @@ func deleteMainCluster(ctx context.Context) {
 		assert.AssertErrNil(ctx, err, "Failed deleting HetznerBareMetalHosts")
 
 		slog.InfoContext(ctx, "Deleted HetznerBareMetalHosts")
+	}
+
+	// BYOH resets every host (kubeadm reset, Kubernetes packages removed) as it releases it, but
+	// leaves the agent installed and registered, so the hosts can be reused.
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		slog.InfoContext(ctx,
+			"The BYOH hosts were reset and are back in their pools, with the agent still running. "+
+				"To take a host out for good, run `dpkg --purge pf9-byohost-agent` on it and delete its "+
+				"ByoHost and kubeaid-<hostname> BootstrapKubeconfig from the management cluster",
+		)
 	}
 
 	slog.InfoContext(ctx, "Deleted cluster successfully")

@@ -532,7 +532,7 @@ func (m *ArgoCDAppManager) syncAllArgoCDApps(ctx context.Context,
 	// Sync each of the remaining ArgoCD Apps — those not already synced
 	// as an ordered step above.
 	for _, item := range response.Items {
-		if syncedAsStep[item.Name] {
+		if syncedAsStep[item.Name] || skipOnMainCluster(ctx, item.Name) {
 			continue
 		}
 		if err := m.syncArgoCDAppWithProgress(ctx, item.Name, noResources); err != nil {
@@ -541,6 +541,21 @@ func (m *ArgoCDAppManager) syncAllArgoCDApps(ctx context.Context,
 	}
 
 	return nil
+}
+
+// skipOnMainCluster reports whether an ArgoCD App must not be synced by the sync-all pass, which
+// runs against the main cluster. When a BYOH cluster isn't moved (--skip-clusterctl-move), Cluster
+// API stays on the management cluster and the main cluster has none, so its copies of the
+// cluster-api-operator and capi-cluster Apps (both clusters read the same kubeaid-config) are left
+// alone.
+func skipOnMainCluster(ctx context.Context, appName string) bool {
+	if globals.CloudProviderName != constants.CloudProviderBYOH {
+		return false
+	}
+	if appName != constants.ArgoCDAppCapiCluster && appName != constants.ArgoCDAppClusterAPIOperator {
+		return false
+	}
+	return GetPivot(ctx).State != PivotStatePivoted
 }
 
 // syncCSIDriverApps syncs the CSI-driver ArgoCD App(s) for the current
@@ -568,7 +583,7 @@ func (m *ArgoCDAppManager) syncCSIDriverApps(ctx context.Context) error {
 			return err
 		}
 
-	case constants.CloudProviderBareMetal:
+	case constants.CloudProviderBareMetal, constants.CloudProviderBYOH:
 		if err := m.syncArgoCDAppWithProgress(ctx, constants.ArgoCDAppLocalPVProvisioner, noResources); err != nil {
 			return err
 		}

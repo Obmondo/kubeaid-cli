@@ -41,6 +41,10 @@ type SetupClusterArgs struct {
 	ClusterClient client.Client
 
 	GitAuthMethod transport.AuthMethod
+
+	// SkipClusterAPI leaves the Cluster API operator and provider out, for a main cluster Cluster API
+	// won't be moved to.
+	SkipClusterAPI bool
 }
 
 func SetupCluster(ctx context.Context, args SetupClusterArgs) {
@@ -356,7 +360,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	}
 
 	// When using ClusterAPI to provision the main cluster.
-	if kubernetes.UsingClusterAPI() {
+	if kubernetes.UsingClusterAPI() && !args.SkipClusterAPI {
 		// Sync ClusterAPI Operator ArgoCD App.
 		releaseCAPIOp := bar.InProgress("Syncing cluster-api-operator ArgoCD app")
 		err = kubernetes.SyncArgoCDApp(
@@ -426,20 +430,13 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 	watchCtx, watchCancel := context.WithCancel(ctx)
 	defer watchCancel()
 	go logInfrastructureProviderConditions(watchCtx, clusterClient,
-		getInfrastructureProviderName(), kubernetes.GetCapiClusterNamespace())
+		getInfrastructureProviderName(), getInfrastructureProviderNamespace())
 
 	releaseSync := bar.InProgress(
 		fmt.Sprintf("Syncing %s infrastructure-provider component", providerName),
 	)
 	err := kubernetes.SyncArgoCDApp(
-		ctx, constants.ArgoCDAppCapiCluster,
-		[]*argoCDV1Alpha1.SyncOperationResource{
-			{
-				Group: "operator.cluster.x-k8s.io",
-				Kind:  string(clusterctlV1.InfrastructureProviderType),
-				Name:  getInfrastructureProviderName(),
-			},
-		},
+		ctx, constants.ArgoCDAppCapiCluster, infrastructureProviderSyncResources(),
 	)
 	releaseSync()
 	watchCancel()
@@ -448,7 +445,7 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 		fmt.Sprintf("Synced %s infrastructure-provider component", providerName),
 	)
 
-	capiClusterNamespace := kubernetes.GetCapiClusterNamespace()
+	capiClusterNamespace := getInfrastructureProviderNamespace()
 
 	// Wait for the infrastructure specific CRDs to be installed and infrastructure provider component
 	// pod to be running. This is the slow part — kubeaid-cli has
@@ -625,6 +622,41 @@ func logInfrastructureProviderConditions(
 // drop in c4773bd / PR #563.
 func getInfrastructureProviderName() string {
 	return globals.CloudProviderName
+}
+
+// getInfrastructureProviderNamespace is where the InfrastructureProvider and its controller live :
+// the CAPI namespace, except for BYOH, whose webhook only trusts its controller in byoh-system.
+func getInfrastructureProviderNamespace() string {
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		return constants.BYOHProviderNamespace
+	}
+	return kubernetes.GetCapiClusterNamespace()
+}
+
+// infrastructureProviderSyncResources are the capi-cluster resources synced before everything
+// else : the InfrastructureProvider and, for BYOH, the namespace it lives in and the ConfigMap the
+// operator installs it from (Platform9 publishes no infrastructure-components.yaml to fetch).
+func infrastructureProviderSyncResources() []*argoCDV1Alpha1.SyncOperationResource {
+	resources := []*argoCDV1Alpha1.SyncOperationResource{{
+		Group: "operator.cluster.x-k8s.io",
+		Kind:  string(clusterctlV1.InfrastructureProviderType),
+		Name:  getInfrastructureProviderName(),
+	}}
+
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		resources = append(resources,
+			&argoCDV1Alpha1.SyncOperationResource{
+				Kind: "Namespace",
+				Name: constants.BYOHProviderNamespace,
+			},
+			&argoCDV1Alpha1.SyncOperationResource{
+				Kind:      "ConfigMap",
+				Name:      "byoh-" + constants.BYOHVersion,
+				Namespace: constants.BYOHProviderNamespace,
+			},
+		)
+	}
+	return resources
 }
 
 // printHelpTextForArgoCDDashboardAccess renders the post-bootstrap
