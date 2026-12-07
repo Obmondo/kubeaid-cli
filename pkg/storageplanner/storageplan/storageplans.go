@@ -559,7 +559,7 @@ func (s *StoragePlans) GetApproval(ctx context.Context) {
 	// directly, after which deferred funcs would not run. Explicit
 	// Resume at both exit points keeps the lifecycle obvious.
 	bar := progress.FromCtx(ctx)
-	bar.Pause()
+	bar.PauseForInput()
 
 	s.PrettyPrint()
 

@@ -106,3 +106,26 @@ func TestSubstepAfterFinishIsSafe(t *testing.T) {
 	})
 	assert.True(t, bar.bar.IsFinished())
 }
+
+// Time spent waiting on the operator, like merging the kubeaid-config PR,
+// isn't counted in the next substep's duration. A plain Pause, for work
+// that prints its own output, still is.
+func TestInputWaitIsLeftOutOfSubstepDurations(t *testing.T) {
+	bar := New("header")
+	defer bar.Finish()
+
+	workStarted := time.Now().Add(-time.Minute)
+
+	bar.lastProgressAt = workStarted
+	bar.PauseForInput()
+	bar.inputWaitStarted = bar.inputWaitStarted.Add(-10 * time.Minute)
+	bar.Resume()
+	assert.Less(t, time.Since(bar.lastProgressAt), 2*time.Minute,
+		"the 10 minute wait must not count towards the next substep")
+	assert.True(t, bar.inputWaitStarted.IsZero())
+
+	bar.lastProgressAt = workStarted
+	bar.Pause()
+	bar.Resume()
+	assert.Equal(t, workStarted, bar.lastProgressAt)
+}

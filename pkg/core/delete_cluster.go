@@ -523,7 +523,7 @@ func (c consent) confirm(ctx context.Context, prompt deletionPrompt) (agreed boo
 	}
 
 	bar := progress.FromCtx(ctx)
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
 	agreed, err := c.ask(prompt)

@@ -112,6 +112,9 @@ type Bar struct {
 	// next substep can show how long it took.
 	lastProgressAt time.Time
 
+	// inputWaitStarted is when PauseForInput paused the bar, zero otherwise.
+	inputWaitStarted time.Time
+
 	finished bool
 }
 
@@ -154,6 +157,19 @@ func (b *Bar) Pause() {
 	fmt.Fprint(os.Stderr, "\033[2K\r")
 }
 
+// PauseForInput is Pause for a wait on the operator: a prompt, or a change
+// they make by hand, like merging a PR. That time isn't bootstrap's, so
+// Resume leaves it out of the next substep's duration and restarts the
+// spinner's timer. Use plain Pause when the bar is paused for work, like
+// KubeOne printing its own output.
+func (b *Bar) PauseForInput() {
+	if b == nil || b.writer == nil {
+		return
+	}
+	b.Pause()
+	b.inputWaitStarted = time.Now()
+}
+
 // Resume re-enables the bar's writes. The spinner re-appears on the
 // next render (within ~100ms via the auto-tick goroutine, or sooner
 // if a Substep/Describe call triggers a render).
@@ -161,7 +177,25 @@ func (b *Bar) Resume() {
 	if b == nil || b.writer == nil {
 		return
 	}
+	b.leaveOutInputWait()
 	b.writer.paused.Store(false)
+}
+
+// leaveOutInputWait shifts the substep clock past a PauseForInput wait,
+// and restarts the spinner's timer. The spinner isn't on screen while
+// paused, so there's nothing to clear first.
+func (b *Bar) leaveOutInputWait() {
+	if b.inputWaitStarted.IsZero() {
+		return
+	}
+	if !b.lastProgressAt.IsZero() {
+		b.lastProgressAt = b.lastProgressAt.Add(time.Since(b.inputWaitStarted))
+	}
+	b.inputWaitStarted = time.Time{}
+
+	if (b.bar != nil) && !b.finished {
+		b.bar.Reset()
+	}
 }
 
 // detectYubiKeyInAgent dials $SSH_AUTH_SOCK and returns true if any

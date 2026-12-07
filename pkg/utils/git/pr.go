@@ -146,7 +146,7 @@ func commitWithGPGRetry(ctx context.Context,
 		// Same Pause / save-cursor / Resume / restore-cursor dance as
 		// WaitUntilPRMerged so the spinner can't clobber the prompt
 		// and the whole block disappears cleanly on retry success.
-		bar.Pause()
+		bar.PauseForInput()
 		fmt.Fprint(os.Stderr, "\033[s")
 		fmt.Fprintln(os.Stderr, renderGPGRetryBox(err))
 		fmt.Fprint(os.Stderr, "> ")
@@ -233,7 +233,7 @@ func WaitUntilPRMerged(ctx context.Context,
 		// spinner line; on success we restore-and-clear there to make
 		// the whole prompt block disappear (auto-hide, same shape as
 		// the YubiKey-touch erase).
-		bar.Pause()
+		bar.PauseForInput()
 		fmt.Fprint(os.Stderr, "\033[s")
 		fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL))
 		fmt.Fprint(os.Stderr, "> ")
