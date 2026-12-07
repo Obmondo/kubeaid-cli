@@ -1,0 +1,155 @@
+// Copyright 2026 Obmondo
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	clusterctlClientLib "sigs.k8s.io/cluster-api/cmd/clusterctl/client"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
+	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+)
+
+// minRollingControlPlane is the smallest control plane Cluster API replaces one node at a time in
+// place (maxSurge 0). A smaller one adds the new node first, on a spare host.
+const minRollingControlPlane = 3
+
+// UpgradeBYOHCluster upgrades a BYOH cluster to general.yaml's cluster.k8sVersion. BYOH replaces
+// every node : it resets the host and installs the new version's Kubernetes bundle on it, one host
+// at a time. Config validation has already checked that Platform9 publishes that bundle.
+func UpgradeBYOHCluster(ctx context.Context, skipPRWorkflow bool) {
+	provider := byohProvider()
+	assert.Assert(ctx, provider != nil, "Implementation error : the BYOH cloud provider isn't set up")
+
+	bar := progress.New("Upgrading cluster")
+	defer bar.Finish()
+	ctx = progress.WithBar(ctx, bar)
+
+	assert.AssertErrNil(ctx, checkBYOHControlPlaneSpare(config.ParsedGeneralConfig.Cloud.BYOH),
+		"The control plane can't be upgraded")
+
+	// Every host needs the agent at the controller's version, and spare hosts need to be onboarded
+	// for Cluster API to place replacement nodes on them.
+	target := byohCurrentTarget(ctx)
+	onboardBYOHHosts(ctx, provider, target)
+
+	release := bar.InProgress("Checking the BYOH agent versions")
+	err := provider.EnsureAgentVersions(ctx)
+	release()
+	assert.AssertErrNil(ctx, err, "Failed bringing the BYOH agents to the controller's version")
+
+	bar.Describe("Rolling out the new Kubernetes version")
+	UpgradeCluster(ctx, UpgradeClusterArgs{
+		SkipPRWorkflow:       skipPRWorkflow,
+		NewKubernetesVersion: config.ParsedGeneralConfig.Cluster.K8sVersion,
+	})
+	bar.Substep("Upgraded the control plane and every node group")
+}
+
+// checkBYOHControlPlaneSpare fails when the control plane is too small to be replaced in place and
+// has no spare host to put the new node on first.
+func checkBYOHControlPlaneSpare(byohConfig *config.BYOHConfig) error {
+	controlPlane := byohConfig.ControlPlane
+	replicas := controlPlane.DesiredReplicas()
+	if replicas >= minRollingControlPlane || uint(len(controlPlane.Hosts)) > replicas {
+		return nil
+	}
+	return fmt.Errorf(
+		"a control plane with %d node(s) is upgraded by adding the new node first, and all %d host(s) in "+
+			"cloud.byoh.controlPlane.hosts are in use : add a spare host there (keeping replicas at %d), "+
+			"or grow the control plane to %d nodes",
+		replicas, len(controlPlane.Hosts), replicas, minRollingControlPlane,
+	)
+}
+
+// upgradeBYOHNodeGroups upgrades the node groups once the control plane has finished upgrading
+// (kubelets mustn't be newer than the API server), one group at a time. BYOH usually replaces
+// worker nodes in place, so the workloads of a group (ArgoCD included) can be down while it rolls :
+// each group is waited for, and ArgoCD reconnected, before the next one.
+func upgradeBYOHNodeGroups(ctx context.Context, clusterClient client.Client,
+	clusterctlClient clusterctlClientLib.Client, args UpgradeClusterArgs,
+) {
+	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
+	target := byoh.Target{Client: clusterClient, Namespace: kubernetes.GetCapiClusterNamespace()}
+
+	err := waitForBYOHControlPlane(ctx, clusterClient)
+	assert.AssertErrNil(ctx, err, "The control plane didn't finish upgrading")
+
+	for i, nodeGroup := range byohConfig.NodeGroups {
+		// The control-plane rollout (or the previous group's) may have moved the API server or
+		// ArgoCD : reconnect once ArgoCD answers again.
+		err = kubernetes.WaitForArgoCDServer(ctx, clusterClient, byohRolloutTimeout)
+		assert.AssertErrNil(ctx, err, "ArgoCD didn't come back")
+		err = kubernetes.RecreateArgoCDApplicationClient(ctx, clusterClient)
+		assert.AssertErrNil(ctx, err, "Failed reconnecting to ArgoCD")
+
+		upgradeNodeGroup(ctx, clusterClient, clusterctlClient, nodeGroup.Name, args)
+
+		group := &config.BYOHConfig{NodeGroups: byohConfig.NodeGroups[i : i+1]}
+		err = waitForBYOHMachineDeployments(ctx, target, group)
+		assert.AssertErrNil(ctx, err, "Node group "+nodeGroup.Name+" didn't finish upgrading")
+	}
+}
+
+// waitForBYOHControlPlane waits until the KubeadmControlPlane has rolled out : every node up to
+// date, ready and available, at the desired count. Stricter than
+// kubernetes.WaitForControlPlaneRolloutComplete, which counts "fewer nodes than desired, all up to
+// date" as settled so the first bring-up isn't blocked : an in-place rollout (maxSurge 0) looks
+// exactly like that between removing an old node and adding its replacement.
+func waitForBYOHControlPlane(ctx context.Context, clusterClient client.Client) error {
+	deadline := time.Now().Add(byohRolloutTimeout)
+	name := config.ParsedGeneralConfig.Cluster.Name + "-control-plane"
+	for {
+		kcp := &unstructured.Unstructured{}
+		kcp.SetGroupVersionKind(kubeadmControlPlaneGVK)
+		err := clusterClient.Get(ctx,
+			client.ObjectKey{Namespace: kubernetes.GetCapiClusterNamespace(), Name: name}, kcp)
+		status := err
+		if err == nil {
+			var done bool
+			var progress string
+			progress, done = controlPlaneRolledOut(kcp)
+			if done {
+				return nil
+			}
+			status = errors.New(progress)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("control plane still rolling out after %s: %w", byohRolloutTimeout, status)
+		}
+		slog.InfoContext(ctx, "Waiting for the control plane to roll out", slog.String("status", status.Error()))
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(byohRolloutPollInterval):
+		}
+	}
+}
+
+// controlPlaneRolledOut reports whether a v1beta2 KubeadmControlPlane has caught up with its spec.
+func controlPlaneRolledOut(kcp *unstructured.Unstructured) (string, bool) {
+	desired, _, _ := unstructured.NestedInt64(kcp.Object, "spec", "replicas")
+	observed, _, _ := unstructured.NestedInt64(kcp.Object, "status", "observedGeneration")
+	replicas, _, _ := unstructured.NestedInt64(kcp.Object, "status", "replicas")
+	upToDate, _, _ := unstructured.NestedInt64(kcp.Object, "status", "upToDateReplicas")
+	ready, _, _ := unstructured.NestedInt64(kcp.Object, "status", "readyReplicas")
+	available, _, _ := unstructured.NestedInt64(kcp.Object, "status", "availableReplicas")
+
+	progress := fmt.Sprintf("replicas=%d/%d upToDate=%d ready=%d available=%d",
+		replicas, desired, upToDate, ready, available)
+	done := observed >= kcp.GetGeneration() && replicas == desired &&
+		upToDate == desired && ready == desired && available == desired
+	return progress, done
+}

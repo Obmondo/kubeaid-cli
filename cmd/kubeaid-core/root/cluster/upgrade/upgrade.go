@@ -102,6 +102,11 @@ var UpgradeCmd = &cobra.Command{
 				CloudSpecificUpdates: cloudSpecificUpdates,
 			})
 
+		case constants.CloudProviderBYOH:
+			// BYOH replaces each node with a fresh install of the new version's bundle, one host at
+			// a time.
+			core.UpgradeBYOHCluster(cmd.Context(), skipPRWorkflow)
+
 		default:
 			assert.Assert(cmd.Context(), false,
 				"Cluster upgrade isn't supported for the local provider. Recreate the dev environment instead",

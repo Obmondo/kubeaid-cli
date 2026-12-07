@@ -34,9 +34,15 @@ var SyncCmd = &cobra.Command{
 				Yes:            yes,
 			})
 
+		case constants.CloudProviderBYOH:
+			core.SyncClusterUsingBYOH(cmd.Context(), core.SyncBYOHClusterArgs{
+				SkipPRWorkflow: skipPRWorkflow,
+				Yes:            yes,
+			})
+
 		default:
 			assert.Assert(cmd.Context(), false, fmt.Sprintf(
-				"'cluster sync' is only needed for the Bare Metal (KubeOne) provider - on %s, merged kubeaid-config changes get reconciled by ArgoCD",
+				"'cluster sync' is only needed for the Bare Metal (KubeOne) and BYOH providers - on %s, merged kubeaid-config changes get reconciled by ArgoCD",
 				globals.CloudProviderName,
 			))
 		}

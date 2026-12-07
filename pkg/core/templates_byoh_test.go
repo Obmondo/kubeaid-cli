@@ -139,3 +139,25 @@ func TestCapiClusterValuesBYOHReplicasAndKubelet(t *testing.T) {
 		"evictionHard":   map[string]any{"memory.available": "200Mi"},
 	}, byoh["kubelet"])
 }
+
+func TestCheckBYOHControlPlaneSpare(t *testing.T) {
+	one := uint(1)
+	hosts := func(n int) []*config.BYOHHost {
+		list := make([]*config.BYOHHost, n)
+		for i := range list {
+			list[i] = &config.BYOHHost{}
+		}
+		return list
+	}
+
+	single := &config.BYOHConfig{ControlPlane: config.BYOHControlPlane{Hosts: hosts(1)}}
+	err := checkBYOHControlPlaneSpare(single)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "add a spare host")
+
+	withSpare := &config.BYOHConfig{ControlPlane: config.BYOHControlPlane{Hosts: hosts(2), Replicas: &one}}
+	require.NoError(t, checkBYOHControlPlaneSpare(withSpare))
+
+	ha := &config.BYOHConfig{ControlPlane: config.BYOHControlPlane{Hosts: hosts(3)}}
+	require.NoError(t, checkBYOHControlPlaneSpare(ha), "3 control-plane nodes are replaced in place")
+}
