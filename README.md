@@ -72,7 +72,7 @@ go install github.com/Obmondo/kubeaid-cli/cmd/kubeaid-cli@latest
 ## Prerequisites
 
 **Docker** — installed and running. The CLI uses it for the local K3D cluster; everything else (Helm, K3D,
-clusterctl, KubeOne) is embedded in the binary.
+clusterctl, KubeOne) is embedded in the binary (`cluster test` also requires `cilium-cli` in `PATH`).
 
 **SSH access to your Git repos** — the CLI pushes to your kubeaid-config repository over SSH. Pick one of two
 auth methods in `general.yaml`:
@@ -264,21 +264,47 @@ kubeaid-cli [command] [flags]
 | Command | Description |
 |---|---|
 | `config generate` | Interactively generate `general.yaml` and `secrets.yaml` via the config prompt |
-| `devenv create` | Create a local development environment |
-| `cluster bootstrap` | Bootstrap a new Kubernetes cluster |
-| `cluster upgrade <provider>` | Upgrade an existing cluster |
-| `cluster recover <provider>` | Recover a cluster |
-| `cluster test` | Run tests against a cluster |
-| `cluster delete` | Delete a provisioned cluster |
-| `version` | Print version, commit, and build date |
+| `devenv create` | Create a local K3D management cluster |
+| `cluster bootstrap` | Bootstrap a new Kubernetes cluster (from local configs or an Obmondo `--token` + `--certname`) |
+| `cluster upgrade` | Upgrade an existing cluster to `cluster.k8sVersion` and provider machine images in `general.yaml` (provider is auto-detected from `general.yaml`; takes no `<provider>` argument) |
+| `cluster sync` | Converge a Bare Metal (KubeOne) cluster onto `general.yaml` without changing the Kubernetes version |
+| `cluster recover` | Recover a cluster from a disaster recovery backup (provider is auto-detected from `general.yaml`; takes no `<provider>` argument) |
+| `cluster test` | Run Cilium connectivity tests against a cluster (requires `cilium-cli` in `PATH`) |
+| `cluster delete main` | Delete the main provisioned cluster (pass `--yes` / `-y` to skip confirmation) |
+| `cluster delete management` | Delete the local K3D management cluster (or a Local K3D cluster; pass `--yes` / `-y` to skip confirmation) |
+| `backup status` | Report CNPG and Velero backup health from `backup-exporter` (supports `-o json`; see [`docs/backup-status.md`](docs/backup-status.md)) |
+| `version` | Print version, commit, and build date (also `-v` / `--version`) |
 
 ### Global flags
 
 | Flag | Description |
 |---|---|
 | `--debug` | Enable debug logging |
-| `--cluster-name` | Cluster whose config to use, from `~/.config/kubeaid-cli/<name>/configs`; needed only when several clusters have a saved config |
+| `--cluster-name` | Cluster whose config to use, from `~/.config/kubeaid-cli/<name>/configs` (on macOS, `~/Library/Application Support/kubeaid-cli/<name>/configs`); needed only when several clusters have a saved config |
 | `--configs-directory` | Path to directory containing `general.yaml` and `secrets.yaml` (overrides `--cluster-name`) |
+
+### Bootstrapping from the Obmondo portal (`--token` / `--certname`)
+
+If you configured your cluster in the Obmondo portal instead of running `config generate`, `cluster bootstrap`
+accepts the portal's short-lived bootstrap token and certname:
+
+| Flag | Env var | Description |
+|---|---|---|
+| `--token` | `KUBEAID_CLI_TOKEN` | Fetch `general.yaml`, `secrets.yaml`, mTLS credentials, and portal-minted SSH keys from Obmondo (requires `--certname`) |
+| `--certname` | `KUBEAID_CLI_CERTNAME` | Cluster certname (`<cluster>.<customer-id>`) issued with the token; when passed without `--token`, reuses the configuration already downloaded on disk for that certname |
+| `--obmondo-api-url` | — | Override the Obmondo API base URL (defaults to `https://api.obmondo.com/api`) |
+
+Prefer setting `KUBEAID_CLI_TOKEN` and `KUBEAID_CLI_CERTNAME` in the environment so the token does not appear in
+process listings:
+
+```sh
+export KUBEAID_CLI_TOKEN='<bootstrap-token>'
+export KUBEAID_CLI_CERTNAME='<cluster>.<customer-id>'
+kubeaid-cli cluster bootstrap
+
+# Subsequent run reusing the already-downloaded config on disk (no token needed):
+kubeaid-cli cluster bootstrap --certname '<cluster>.<customer-id>'
+```
 
 ## Cloud providers
 
@@ -292,7 +318,7 @@ kubeaid-cli [command] [flags]
 | Hetzner Bare Metal | Yes | WIP | WIP | Yes |
 | Hetzner Hybrid | Yes | WIP | WIP | Yes |
 | Bare Metal (deprecated) | Yes | Yes | — | Yes |
-| Local (K3D) | Yes | — | — | — |
+| Local (K3D) | Yes | — | — | Yes³ |
 
 `WIP` — work in progress; landing soon, not yet generally available.
 
@@ -301,6 +327,8 @@ kubeaid-config repo instead — CAPA/CAPZ then upgrades the control plane and ro
 
 ² `cluster recover` isn't wired for managed control planes yet — re-bootstrap and restore from the Velero backup
 manually.
+
+³ Local K3D is deleted via `cluster delete management` (`cluster delete main` does not apply to Local K3D).
 
 ## Kubernetes version support
 
