@@ -34,7 +34,7 @@
         # is updated past 2026-03-18.
         betterleaks = pkgs.buildGo126Module rec {
           pname = "betterleaks";
-          version = "0.33.1";
+          version = "1.10.1";
 
           src = pkgs.fetchFromGitHub {
             owner = "betterleaks";
