@@ -6,6 +6,7 @@ package progress
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,4 +65,44 @@ func TestSubstepTracksLastForTreeRedraw(t *testing.T) {
 
 	bar.Substep("Created NAT Gateway")
 	assert.Equal(t, "Created NAT Gateway", bar.lastSubstep)
+}
+
+func TestStepHeadersAreNumberedOnlyWhenTheTotalIsKnown(t *testing.T) {
+	unnumbered := &Bar{}
+	assert.Equal(t, "● Creating cluster", unnumbered.nextStepHeader("Creating cluster"))
+
+	numbered := &Bar{}
+	numbered.SetTotalSteps(2)
+	assert.Equal(t, "● [1/2] Creating cluster", numbered.nextStepHeader("Creating cluster"))
+	assert.Equal(t, "● [2/2] Syncing apps", numbered.nextStepHeader("Syncing apps"))
+
+	// An unplanned step grows the total instead of printing [3/2].
+	assert.Equal(t, "● [3/3] Backing up", numbered.nextStepHeader("Backing up"))
+}
+
+func TestSubstepsShowHowLongTheyTookOnlyWhenSlow(t *testing.T) {
+	assert.Equal(t, "Synced root ArgoCD app", withDuration("Synced root ArgoCD app", 9*time.Second))
+	assert.Equal(t, "Installed ArgoCD (4m 12s)", withDuration("Installed ArgoCD", 4*time.Minute+12*time.Second))
+}
+
+func TestFormatDuration(t *testing.T) {
+	assert.Equal(t, "0s", FormatDuration(0))
+	assert.Equal(t, "45s", FormatDuration(45*time.Second))
+	assert.Equal(t, "2m 0s", FormatDuration(2*time.Minute))
+	assert.Equal(t, "1h 0m 5s", FormatDuration(time.Hour+5*time.Second))
+}
+
+// Bootstrap finishes the bar before its last prompts, and anything after that
+// can still print substeps. They must not restart the finished spinner.
+func TestSubstepAfterFinishIsSafe(t *testing.T) {
+	bar := New("header")
+	bar.SetTotalSteps(1)
+	bar.Describe("Step")
+	bar.Finish()
+
+	require.NotPanics(t, func() {
+		bar.Substep("after finish")
+		bar.InProgress("waiting")()
+	})
+	assert.True(t, bar.bar.IsFinished())
 }

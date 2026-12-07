@@ -77,11 +77,12 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 	assert.AssertErrNil(ctx, err, "Failed getting management cluster kubeconfig path")
 	utils.MustSetEnv(constants.EnvNameKubeconfig, managementClusterKubeconfigPath)
 
-	// Ensure that the K3D management cluster is created.
+	// Ensure that the K3D management cluster is created. For the Local
+	// provider, this is the user's cluster. It keeps the management name
+	// and paths, so existing clusters keep working.
 	clusterName := resolveManagementClusterName(args.ManagementClusterName)
 	err = k3d.CreateK3DCluster(ctx, clusterName)
 	assert.AssertErrNil(ctx, err, "Failed creating K3D cluster")
-	bar.Substep("Created k3d management cluster")
 
 	managementClusterClient, err := kubernetes.CreateKubernetesClient(ctx, managementClusterKubeconfigPath)
 	assert.AssertErrNil(ctx, err, "Failed constructing Kubernetes cluster client")

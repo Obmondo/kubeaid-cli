@@ -34,6 +34,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
 )
 
@@ -326,17 +327,24 @@ func createK3DCluster(ctx context.Context, name, configPath string, rt K3DRuntim
 		return fmt.Errorf("checking if k3d cluster exists: %w", err)
 	}
 
+	bar := progress.FromCtx(ctx)
+
 	if exists {
-		slog.InfoContext(ctx, "Skipped creating the K3D management cluster")
+		slog.InfoContext(ctx, "Skipped creating the K3D cluster, since it exists")
+		bar.Substep("Using the existing k3d cluster " + name)
 		return nil
 	}
 
-	slog.InfoContext(ctx, "Creating the K3D management cluster")
+	slog.InfoContext(ctx, "Creating the K3D cluster")
 
-	if err := rt.ClusterCreate(configPath); err != nil {
+	release := bar.InProgress("Creating k3d cluster " + name + " (the first run downloads its images)")
+	err = rt.ClusterCreate(configPath)
+	release()
+	if err != nil {
 		return fmt.Errorf("creating k3d cluster: %w", err)
 	}
 
+	bar.Substep("Created k3d cluster " + name)
 	return nil
 }
 
@@ -471,6 +479,7 @@ func localK3sVersion(ctx context.Context, k8sVersion string) (string, error) {
 	if newestPatch != wantedPatch {
 		slog.WarnContext(ctx, "K3s has no image for this K8s version yet, so the local cluster uses an older patch",
 			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", newestTag))
+		progress.FromCtx(ctx).Substep(fmt.Sprintf("K3s has no image for %s yet, so using %s", k8sVersion, newestTag))
 	}
 	return newestTag, nil
 }
