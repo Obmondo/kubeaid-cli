@@ -6,7 +6,7 @@ Status: Approved → implementing
 ## Problem
 
 Since the 2026-06-13 NetBird DNS-zone change
-(`docs/specs/2026-06-13-netbird-dns-zone-cert-sans.md`), `config generate`
+(`docs/development/specs/2026-06-13-netbird-dns-zone-cert-sans.md`), `config generate`
 forces the mesh DNS zone (`cluster.netbird.dnsZone`) on **every** cluster — the
 prompt is required for both `vpn` and `workload` types. But a workload cluster
 does not have to join a NetBird mesh. Today:
@@ -158,7 +158,7 @@ default convention used elsewhere (e.g. `runVPNKeycloakForm`).
 Stale doc-comments in that area are corrected: `prompt.go` NetBird field
 comments, and the `general.go` `DNSZone` "`<cluster>.local` default" claim
 (`hydrateNetBirdDefaults` never defaulted it) — the latter regenerated into
-`docs/config-reference.md` via `make run-generators`.
+`docs/reference/config-reference.md` via `make run-generators`.
 
 ## Testing
 

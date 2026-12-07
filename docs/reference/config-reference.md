@@ -428,7 +428,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 |-------|------|---------|-------------|
 | type | `string` | workload |  |
 | name | `string` |  | Name of the Kubernetes cluster.<br><br>We don't allow using dots in the cluster name, since it can cause issues with tools like<br>ClusterAPI and Cilium : which use the cluster name to generate other configurations.<br> |
-| k8sVersion | `string` |  | Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses<br>end-of-life versions. The supported range is in docs/kubernetes-version-support.md.<br> |
+| k8sVersion | `string` |  | Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses<br>end-of-life versions. The supported range is in docs/reference/kubernetes-version-support.md.<br> |
 | enableAuditLogging | `bool` | True | Whether you would like to enable Kubernetes Audit Logging out of the box.<br>Suitable Kubernetes API configurations will be done for you automatically. And they can be<br>changed using the apiSever struct field.<br> |
 | acmeEmail | `string` |  | ACMEEmail is the contact email used to register with the ACME<br>CA (Let's Encrypt) when cert-manager's ClusterIssuer is<br>rendered. Required when cluster.keycloak.mode=managed (the<br>keycloakx and netbird-mgmt Ingresses both need TLS certs);<br>optional otherwise. Used as Issuer.spec.acme.email.<br> |
 | acmeDNS01 | [`ACMEDNS01Config`](#acmedns01config) |  | ACMEDNS01 switches the rendered ClusterIssuer's solver from<br>the HTTP-01 default to DNS-01. Required for the split-horizon<br>mesh pattern: NetBird-exposed services use real public DNS<br>names (e.g. argocd.staging.acme.com) that only resolve inside<br>the mesh — Let's Encrypt can never reach them over HTTP, but<br>proves ownership via a TXT record on the public zone instead.<br>Requires cluster.acmeEmail plus the provider credential in<br>secrets.yaml (acme.cloudflareApiToken).<br> |
@@ -472,7 +472,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 <p>FirewallConfig drives the Cilium host-firewall policy rendered by kubeaid-cli
 for Hetzner bare-metal clusters. The resulting CiliumClusterwideNetworkPolicy
 selects every node and locks down the public NIC via eBPF host-endpoint rules.
-See docs/hetzner-bare-metal-network-surface.md.</p>
+See docs/architecture/hetzner-bare-metal-network-surface.md.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -588,7 +588,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 |-------|------|---------|-------------|
 | wipeDisks | `bool` | false |  |
 | installImage | [`InstallImageConfig`](#installimageconfig) |  |  |
-| firewall | [`FirewallConfig`](#firewallconfig) |  | Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)<br>that locks down each bare-metal node's public NIC. Enabled controls whether<br>kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress<br>rule. See docs/hetzner-bare-metal-network-surface.md.<br> |
+| firewall | [`FirewallConfig`](#firewallconfig) |  | Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)<br>that locks down each bare-metal node's public NIC. Enabled controls whether<br>kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress<br>rule. See docs/architecture/hetzner-bare-metal-network-surface.md.<br> |
 | zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool is a 2-disk mirror, which means it can survive single disk failure.<br>Its size is the default for control-plane / node-group entries that don't set their own.<br> |
 | vSwitch | [`VSwitchConfig`](#vswitchconfig) |  | Details about the VSwitch which'll be used to connect the Hetzner Bare Metal servers with<br>the Hetzner Network.<br> |
 

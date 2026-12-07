@@ -56,16 +56,47 @@ func RemovedHosts(ctx context.Context, target Target, inventory Inventory) ([]Re
 		if _, listed := inventory[hostName]; listed {
 			continue
 		}
+		machine, err := machineOf(ctx, target, byoHost)
+		if err != nil {
+			return nil, err
+		}
 		removed = append(removed, RemovedHost{
 			ByoHost:  byoHost.GetName(),
 			HostName: hostName,
 			Pool:     pool,
-			Machine:  byoHost.GetLabels()[byoMachineNameLabel],
+			Machine:  machine,
 			Address:  defaultIP(byoHost),
 		})
 	}
 	sort.Slice(removed, func(i, j int) bool { return removed[i].ByoHost < removed[j].ByoHost })
 	return removed, nil
+}
+
+// machineOf returns the Machine a ByoHost runs, if any. BYOH labels the ByoHost with its ByoMachine
+// as <namespace>.<name>, and the ByoMachine is owned by the Machine. Cluster API names the two the
+// same, which is the fallback when the ByoMachine is already gone.
+func machineOf(ctx context.Context, target Target, byoHost unstructured.Unstructured) (string, error) {
+	label := byoHost.GetLabels()[byoMachineNameLabel]
+	if label == "" {
+		return "", nil
+	}
+	byoMachineName := strings.TrimPrefix(label, byoHost.GetNamespace()+".")
+
+	byoMachine := &unstructured.Unstructured{}
+	byoMachine.SetGroupVersionKind(byoMachineGVK)
+	key := client.ObjectKey{Namespace: target.Namespace, Name: byoMachineName}
+	if err := target.Client.Get(ctx, key, byoMachine); err != nil {
+		if apierrors.IsNotFound(err) {
+			return byoMachineName, nil
+		}
+		return "", fmt.Errorf("reading ByoMachine %s of ByoHost %s: %w", byoMachineName, byoHost.GetName(), err)
+	}
+	for _, owner := range byoMachine.GetOwnerReferences() {
+		if owner.Kind == machineGVK.Kind {
+			return owner.Name, nil
+		}
+	}
+	return byoMachineName, nil
 }
 
 // hostNameOf strips the 5 character suffix the agent adds to a ByoHost name, unless the name is a

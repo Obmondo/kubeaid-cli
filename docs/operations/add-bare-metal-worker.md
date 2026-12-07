@@ -4,7 +4,7 @@
 > For the emergency / no-CLI path, see
 > [`add-bare-metal-worker-manual.md`](./add-bare-metal-worker-manual.md).
 > Background on how a node gets provisioned end-to-end:
-> [`bare-metal-provisioning.md`](./bare-metal-provisioning.md).
+> [`bare-metal-provisioning.md`](../architecture/bare-metal-provisioning.md).
 
 Adding a worker is purely additive: the chart renders one
 `HetznerBareMetalHost` + `HetznerBareMetalMachine` + `Machine` +

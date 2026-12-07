@@ -20,7 +20,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 )
 
-// The BYOH host lifecycle (onboard, move, rehome, reset) is described in docs/byoh-provisioning.md.
+// The BYOH host lifecycle (onboard, move, rehome, reset) is described in docs/architecture/byoh-provisioning.md.
 
 // byohProvider is the BYOH cloud provider, or nil when another provider is in use.
 func byohProvider() *byoh.BYOH {

@@ -53,7 +53,7 @@ cluster:
   # ClusterAPI and Cilium : which use the cluster name to generate other configurations.
   name:
   # Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses
-  # end-of-life versions. The supported range is in docs/kubernetes-version-support.md.
+  # end-of-life versions. The supported range is in docs/reference/kubernetes-version-support.md.
   k8sVersion:
   # Whether you would like to enable Kubernetes Audit Logging out of the box.
   # Suitable Kubernetes API configurations will be done for you automatically. And they can be
@@ -345,7 +345,7 @@ cloud:
       # Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)
       # that locks down each bare-metal node's public NIC. Enabled controls whether
       # kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress
-      # rule. See docs/hetzner-bare-metal-network-surface.md.
+      # rule. See docs/architecture/hetzner-bare-metal-network-surface.md.
       firewall:
         # Enabled gates whether kubeaid-cli renders the Cilium host-firewall
         # CiliumClusterwideNetworkPolicy at all. Defaults to true; set false to

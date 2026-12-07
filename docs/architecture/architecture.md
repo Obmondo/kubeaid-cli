@@ -15,13 +15,13 @@ This document is the single entry point for understanding how KubeAid CLI is put
 - **Contributors** who need to find the right file to edit for a given feature.
 - **Integrators** who are adding a new cloud provider, template, or addon.
 
-If you only want to *use* the CLI, start at the [README](../README.md). This doc assumes you already understand Kubernetes, ClusterAPI, and GitOps at a conceptual level.
+If you only want to *use* the CLI, start at the [README](../../README.md). This doc assumes you already understand Kubernetes, ClusterAPI, and GitOps at a conceptual level.
 
 ## Table of contents
 
 1. [Introduction](#1-introduction)
 2. [Architecture at a glance](#2-architecture-at-a-glance)
-3. [Two-binary model](#3-two-binary-model)
+3. [Binary model](#3-binary-model)
 4. [Bootstrap flow](#4-bootstrap-flow)
 5. [Cloud providers](#5-cloud-providers)
 6. [Configuration system](#6-configuration-system)
@@ -217,7 +217,7 @@ Operators install only `kubeaid-cli`. Go, the CAPI providers, `kubectl`, `cluste
 
 ## 4. Bootstrap flow
 
-`kubeaid-core cluster bootstrap` is the most important code path. It runs four phases sequentially. Entry point: [pkg/core/bootstrap_cluster.go](../pkg/core/bootstrap_cluster.go).
+`kubeaid-core cluster bootstrap` is the most important code path. It runs four phases sequentially. Entry point: [pkg/core/bootstrap_cluster.go](../../pkg/core/bootstrap_cluster.go).
 
 ```mermaid
 %%{init: {'flowchart': {'htmlLabels': false}}}%%
@@ -321,7 +321,7 @@ flowchart LR
 
 ## 5. Cloud providers
 
-Every provider implements the [`CloudProvider`](../pkg/cloud/cloud_provider.go) interface. The interface is deliberately small - it only covers operations that differ meaningfully between clouds; provisioning is delegated to ClusterAPI/KubeOne, and addons to ArgoCD.
+Every provider implements the [`CloudProvider`](../../pkg/cloud/cloud_provider.go) interface. The interface is deliberately small - it only covers operations that differ meaningfully between clouds; provisioning is delegated to ClusterAPI/KubeOne, and addons to ArgoCD.
 
 ```mermaid
 classDiagram
@@ -346,22 +346,22 @@ classDiagram
   CloudProvider <|.. Hetzner
 ```
 
-Only `aws`, `azure`, `hetzner` and `byoh` (under [`pkg/cloud`](../pkg/cloud)) implement `CloudProvider`. BareMetal (KubeOne, no CAPI) and Local (the K3D management cluster *is* the main cluster) don't - see their rows in the table below.
+Only `aws`, `azure`, `hetzner` and `byoh` (under [`pkg/cloud`](../../pkg/cloud)) implement `CloudProvider`. BareMetal (KubeOne, no CAPI) and Local (the K3D management cluster *is* the main cluster) don't - see their rows in the table below.
 
 | Provider  | Package                                 | Distinctive work                                           |
 | --------- | --------------------------------------- | ---------------------------------------------------------- |
-| AWS       | [`pkg/cloud/aws`](../pkg/cloud/aws)     | CloudFormation IAM stack; CAPA provider. `cloud.aws.eks: true` swaps in `AWSManagedControlPlane` - see [§5.1](#51-managed-control-planes-eks--aks) |
-| Azure     | [`pkg/cloud/azure`](../pkg/cloud/azure) | CrossPlane provisions resource group, VNet, OIDC blob; Workload Identity. `cloud.azure.aks: true` swaps in a CAPZ managed control plane - see [§5.1](#51-managed-control-planes-eks--aks) |
-| Hetzner   | [`pkg/cloud/hetzner`](../pkg/cloud/hetzner) | Network, VSwitch, NAT GW, failover IP; Robot API for bare-metal OS install and storage plans |
-| BareMetal | embedded in core (KubeOne, deprecated)  | No CAPI; `kubeone apply` runs directly against target hosts, for both bootstrap and Kubernetes version upgrades (see [`upgrade-bare-metal.md`](./upgrade-bare-metal.md)) |
-| BYOH      | [`pkg/cloud/byoh`](../pkg/cloud/byoh)   | Checks the hosts, installs Platform9's BYOH agent on them over SSH (one `BootstrapKubeconfig` per host), kube-vip VIP; after `clusterctl move`, rehomes every agent to the new cluster (`byohctl rehome`). `cluster sync` adds and removes hosts. See [`byoh-provisioning.md`](./byoh-provisioning.md) |
+| AWS       | [`pkg/cloud/aws`](../../pkg/cloud/aws)     | CloudFormation IAM stack; CAPA provider. `cloud.aws.eks: true` swaps in `AWSManagedControlPlane` - see [§5.1](#51-managed-control-planes-eks--aks) |
+| Azure     | [`pkg/cloud/azure`](../../pkg/cloud/azure) | CrossPlane provisions resource group, VNet, OIDC blob; Workload Identity. `cloud.azure.aks: true` swaps in a CAPZ managed control plane - see [§5.1](#51-managed-control-planes-eks--aks) |
+| Hetzner   | [`pkg/cloud/hetzner`](../../pkg/cloud/hetzner) | Network, VSwitch, NAT GW, failover IP; Robot API for bare-metal OS install and storage plans |
+| BareMetal | embedded in core (KubeOne, deprecated)  | No CAPI; `kubeone apply` runs directly against target hosts, for both bootstrap and Kubernetes version upgrades (see [`upgrade-bare-metal.md`](../operations/upgrade-bare-metal.md)) |
+| BYOH      | [`pkg/cloud/byoh`](../../pkg/cloud/byoh)   | Checks the hosts, installs Platform9's BYOH agent on them over SSH (one `BootstrapKubeconfig` per host), kube-vip VIP; after `clusterctl move`, rehomes every agent to the new cluster (`byohctl rehome`). `cluster sync` adds and removes hosts. See [`byoh-provisioning.md`](./byoh-provisioning.md) |
 | Local     | not applicable                          | The K3D management cluster *is* the main cluster            |
 
 ### 5.1 Managed control planes (EKS / AKS)
 
 Setting `cloud.aws.eks: true` or `cloud.azure.aks: true` in `general.yaml` swaps the self-managed `KubeadmControlPlane` for the cloud's managed control plane - CAPA's `AWSManagedControlPlane` (EKS) or CAPZ's managed control plane (AKS). Workers stay self-managed MachineDeployments on AWS, and become `AzureManagedMachinePool` agent pools on AKS. Both flavours are guarded by `config.ManagedControlPlaneEnabled()` and cross-field validation in `pkg/config/parser/validate.go` (`validateAWSConfig` / `validateAzureConfig`).
 
-Managed clusters have no control-plane Nodes and no `KubeadmControlPlane` postKubeadm hook, so the cloud's default CNI is disabled (EKS: `AWSManagedControlPlane.spec.vpcCni.disable`; AKS: `networkPlugin: "none"`) and `installCiliumOnManagedCluster` (in [`pkg/core/bootstrap_cluster.go`](../pkg/core/bootstrap_cluster.go)) Helm-installs Cilium directly against the just-provisioned cluster - the `cilium` ArgoCD App adopts the same manifests once the main cluster's ArgoCD is up.
+Managed clusters have no control-plane Nodes and no `KubeadmControlPlane` postKubeadm hook, so the cloud's default CNI is disabled (EKS: `AWSManagedControlPlane.spec.vpcCni.disable`; AKS: `networkPlugin: "none"`) and `installCiliumOnManagedCluster` (in [`pkg/core/bootstrap_cluster.go`](../../pkg/core/bootstrap_cluster.go)) Helm-installs Cilium directly against the just-provisioned cluster - the `cilium` ArgoCD App adopts the same manifests once the main cluster's ArgoCD is up.
 
 `cluster bootstrap` and `cluster delete` are fully supported on managed control planes. `cluster upgrade` and `cluster recover` are guarded off: on a managed cluster, "upgrade" is just a GitOps bump of `global.kubernetes.version` (the cloud manages the control-plane version), not the `KubeadmControlPlane`/MachineTemplate recreate-and-replace `cluster upgrade` performs for self-managed clusters.
 
@@ -392,9 +392,9 @@ flowchart TD
 
 **Key files:**
 
-- [pkg/config/general.go](../pkg/config/general.go) - `GeneralConfig` struct tree.
-- [pkg/config/secrets.go](../pkg/config/secrets.go) - `SecretsConfig` struct tree.
-- [pkg/config/parser/](../pkg/config/parser) - orchestrates parse → defaults → validate → hydrate (`parse.go`, `validate.go`, …).
+- [pkg/config/general.go](../../pkg/config/general.go) - `GeneralConfig` struct tree.
+- [pkg/config/secrets.go](../../pkg/config/secrets.go) - `SecretsConfig` struct tree.
+- [pkg/config/parser/](../../pkg/config/parser) - orchestrates parse → defaults → validate → hydrate (`parse.go`, `validate.go`, …).
 
 ### 6.1 AWS credential resolution
 
@@ -405,7 +405,7 @@ aws:
   profile: acme-prod
 ```
 
-Resolution order, in `hydrateAWSCredentials` ([`pkg/config/parser/parse.go`](../pkg/config/parser/parse.go)):
+Resolution order, in `hydrateAWSCredentials` ([`pkg/config/parser/parse.go`](../../pkg/config/parser/parse.go)):
 
 1. `accessKeyID` / `secretAccessKey` / `sessionToken` spelled out in `secrets.yaml` win outright.
 2. Otherwise the credentials are read from `aws.profile` in `~/.aws`.
@@ -415,7 +415,7 @@ Resolution order, in `hydrateAWSCredentials` ([`pkg/config/parser/parse.go`](../
 
 When there is no profile to use — no `~/.aws`, or the operator chose to type keys in — the credential inputs are seeded from `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN`, blanks only, so values recovered from an existing `secrets.yaml` still win. They are prefilled rather than accepted silently because environment variables last one shell session while `cluster bootstrap` needs the credentials on every later run, so they have to be confirmed into `secrets.yaml`. A config never ends up carrying both a profile and keys: the keys would win at bootstrap, making the profile a lie.
 
-Every AWS SDK client is built through `awsCloudProvider.LoadSDKConfig` ([`pkg/cloud/aws/aws.go`](../pkg/cloud/aws/aws.go)), which pins the selected profile via `WithSharedConfigProfile`. `SetAWSSpecificEnvs` also exports `AWS_PROFILE`, so the embedded `clusterawsadm` commands — which build their own SDK config — read the same profile's shared config as the rest of the run, and a stale profile inherited from the operator's shell is cleared.
+Every AWS SDK client is built through `awsCloudProvider.LoadSDKConfig` ([`pkg/cloud/aws/aws.go`](../../pkg/cloud/aws/aws.go)), which pins the selected profile via `WithSharedConfigProfile`. `SetAWSSpecificEnvs` also exports `AWS_PROFILE`, so the embedded `clusterawsadm` commands — which build their own SDK config — read the same profile's shared config as the rest of the run, and a stale profile inherited from the operator's shell is cleared.
 
 Their *credentials* come from the static keys exported alongside it. Worth knowing when reasoning about this: an `AWS_PROFILE` env var does **not** outrank `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`. `resolveCredentialChain` only takes the profile branch when the profile was set programmatically (it inspects the `LoadOptions`, not the `EnvConfig`), so env-var credentials win over an env-var profile — but lose to `WithSharedConfigProfile`.
 
@@ -438,7 +438,7 @@ Their *credentials* come from the static keys exported alongside it. Worth knowi
 
 ## 7. Template engine
 
-Go templates live in two trees. [`pkg/core/templates`](../pkg/core/templates) embeds every KubeAid Config manifest (CAPI cluster, ArgoCD apps, Sealed Secrets, KubeOne) - rendered with `ParsedGeneralConfig` as their data context and written into the local clone of the KubeAid Config repo (under `/tmp/kubeaid-core/`), from where they are committed and pushed. [`pkg/render/templates`](../pkg/render/templates) embeds just `general.yaml.tmpl` and `secrets.yaml.tmpl` - rendered by `config generate` from the interactive prompt's answers.
+Go templates live in two trees. [`pkg/core/templates`](../../pkg/core/templates) embeds every KubeAid Config manifest (CAPI cluster, ArgoCD apps, Sealed Secrets, KubeOne) - rendered with `ParsedGeneralConfig` as their data context and written into the local clone of the KubeAid Config repo (under `/tmp/kubeaid-core/`), from where they are committed and pushed. [`pkg/render/templates`](../../pkg/render/templates) embeds just `general.yaml.tmpl` and `secrets.yaml.tmpl` - rendered by `config generate` from the interactive prompt's answers.
 
 ```mermaid
 %%{init: {'flowchart': {'htmlLabels': false}}}%%
@@ -502,9 +502,9 @@ flowchart TD
 
 **Related code:**
 
-- [pkg/utils/kubernetes/argo.go](../pkg/utils/kubernetes/argo.go) - ArgoCD install, client, sync helpers.
-- [pkg/constants/constants.go](../pkg/constants/constants.go) - `ArgoCDApp*` names.
-- [pkg/core/setup_cluster.go](../pkg/core/setup_cluster.go) - the sync orchestration.
+- [pkg/utils/kubernetes/argo.go](../../pkg/utils/kubernetes/argo.go) - ArgoCD install, client, sync helpers.
+- [pkg/constants/constants.go](../../pkg/constants/constants.go) - `ArgoCDApp*` names.
+- [pkg/core/setup_cluster.go](../../pkg/core/setup_cluster.go) - the sync orchestration.
 
 ---
 
@@ -570,17 +570,17 @@ flowchart LR
 
 ## 10. Cluster lifecycle
 
-Every lifecycle command has its own entry point under [pkg/core](../pkg/core). The commands share configuration parsing, template rendering, and ArgoCD sync; they differ in which subset of phases they run.
+Every lifecycle command has its own entry point under [pkg/core](../../pkg/core). The commands share configuration parsing, template rendering, and ArgoCD sync; they differ in which subset of phases they run.
 
 | Command                  | Entry point                                                     | What it does                                         |
 | ------------------------ | --------------------------------------------------------------- | ---------------------------------------------------- |
-| `cluster bootstrap`      | [bootstrap_cluster.go](../pkg/core/bootstrap_cluster.go)        | Four-phase provision (see §4)                        |
-| `cluster upgrade`        | [upgrade_cluster.go](../pkg/core/upgrade_cluster.go)            | Bump K8s version: update values file, recreate MachineTemplates, rolling replace. Refused on EKS/AKS - see [§5.1](#51-managed-control-planes-eks--aks) |
-| `cluster test`           | [test_cluster.go](../pkg/core/test_cluster.go)                  | Smoke-test a provisioned cluster (Cilium, DNS, storage) |
-| `cluster delete`         | [delete_cluster.go](../pkg/core/delete_cluster.go)              | Delete Cluster CR, wait for CAPI cleanup, tear down infra |
-| `cluster recover`        | [recover_cluster.go](../pkg/core/recover_cluster.go)            | Restore from Velero backup onto a fresh cluster. Not yet supported on EKS/AKS |
+| `cluster bootstrap`      | [bootstrap_cluster.go](../../pkg/core/bootstrap_cluster.go)        | Four-phase provision (see §4)                        |
+| `cluster upgrade`        | [upgrade_cluster.go](../../pkg/core/upgrade_cluster.go)            | Bump K8s version: update values file, recreate MachineTemplates, rolling replace. Refused on EKS/AKS - see [§5.1](#51-managed-control-planes-eks--aks) |
+| `cluster test`           | [test_cluster.go](../../pkg/core/test_cluster.go)                  | Smoke-test a provisioned cluster (Cilium, DNS, storage) |
+| `cluster delete`         | [delete_cluster.go](../../pkg/core/delete_cluster.go)              | Delete Cluster CR, wait for CAPI cleanup, tear down infra |
+| `cluster recover`        | [recover_cluster.go](../../pkg/core/recover_cluster.go)            | Restore from Velero backup onto a fresh cluster. Not yet supported on EKS/AKS |
 
-The shared primitives - create dev env, setup cluster, setup KubeAid Config - live alongside them ([create_dev_env.go](../pkg/core/create_dev_env.go), [setup_cluster.go](../pkg/core/setup_cluster.go), [setup_kubeaid_config.go](../pkg/core/setup_kubeaid_config.go)).
+The shared primitives - create dev env, setup cluster, setup KubeAid Config - live alongside them ([create_dev_env.go](../../pkg/core/create_dev_env.go), [setup_cluster.go](../../pkg/core/setup_cluster.go), [setup_kubeaid_config.go](../../pkg/core/setup_kubeaid_config.go)).
 
 ---
 
@@ -619,9 +619,9 @@ kubeaid-cli/
 └── Makefile                 # Build, lint, image, run targets
 ```
 
-**Global state** lives in [pkg/globals/globals.go](../pkg/globals/globals.go) - intentionally small: the cloud provider instance, parsed configs, the ArgoCD client, and a handful of cloud-specific handles. New state should have a strong reason before going here.
+**Global state** lives in [pkg/globals/globals.go](../../pkg/globals/globals.go) - intentionally small: the cloud provider instance, parsed configs, the ArgoCD client, and a handful of cloud-specific handles. New state should have a strong reason before going here.
 
-**Error handling** is fail-fast. [pkg/utils/assert](../pkg/utils/assert) wraps `assert.AssertErrNil` / `assert.Assert` and exits the process with a structured log line on any unexpected failure. This keeps call sites free of repetitive error-plumbing while still producing readable incident logs.
+**Error handling** is fail-fast. [pkg/utils/assert](../../pkg/utils/assert) wraps `assert.AssertErrNil` / `assert.Assert` and exits the process with a structured log line on any unexpected failure. This keeps call sites free of repetitive error-plumbing while still producing readable incident logs.
 
 ---
 
@@ -629,7 +629,7 @@ kubeaid-cli/
 
 ### 12.1 Build
 
-All build targets live in the [Makefile](../Makefile). Version, commit, and build date are injected into the binary via `-ldflags -X`.
+All build targets live in the [Makefile](../../Makefile). Version, commit, and build date are injected into the binary via `-ldflags -X`.
 
 | Target                     | Output                                                   |
 | -------------------------- | -------------------------------------------------------- |
@@ -663,7 +663,7 @@ make management-cluster-delete
 
 - Follow Google's [Go style decisions](https://google.github.io/styleguide/go/decisions) and [best practices](https://google.github.io/styleguide/go/best-practices).
 - Run `make lint` and `make format` before pushing; CI is strict.
-- Fail fast via [pkg/utils/assert](../pkg/utils/assert) instead of bubbling errors up through every caller.
+- Fail fast via [pkg/utils/assert](../../pkg/utils/assert) instead of bubbling errors up through every caller.
 - Use `log/slog` everywhere; attach per-entity attrs with `logger.AppendSlogAttributesToCtx` so parallel flows remain filterable.
 
 ### 12.4 Contributing
@@ -672,7 +672,7 @@ make management-cluster-delete
 2. Fork the repo and create a topic branch.
 3. Run `make lint` and any relevant tests (`go test ./...`).
 4. Open a PR that references the issue; describe the why in the body, not just the what.
-5. For multi-step features, include a short architecture note in [docs/](.)
+5. For multi-step features, include a short architecture note in [docs/](..)
 
 ### 12.5 External references
 

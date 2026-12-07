@@ -635,7 +635,7 @@ func getEmbeddedNonSecretTemplateNames() []string {
 	//     operator can drive CRs against the in-cluster API).
 	// Values overlay is intentionally empty for now; managementURL /
 	// netbirdAPI.keyFromSecret wiring lands in a follow-up (see
-	// docs/TODO.md "Wire netbird-operator on both workload and VPN
+	// docs/development/TODO.md "Wire netbird-operator on both workload and VPN
 	// clusters"). Until then the operator pod runs with chart
 	// defaults; CRDs are registered and an operator can apply
 	// hand-rolled CRs.

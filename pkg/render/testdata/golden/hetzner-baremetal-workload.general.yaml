@@ -51,7 +51,7 @@ cloud:
       # world-public; 6443 is reachable only from the node public IPs, not the
       # world. allowPublic is a legacy no-op (ignored, warns if set) — set extra
       # world ports via the cilium chart's hostNetworkPolicy.publicPorts. See
-      # docs/hetzner-bare-metal-network-surface.md.
+      # docs/architecture/hetzner-bare-metal-network-surface.md.
       firewall:
         enabled: true
         allowSshFrom: []

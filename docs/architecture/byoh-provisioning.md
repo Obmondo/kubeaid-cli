@@ -40,7 +40,7 @@ then keep talking to it, so this machine has to stay up and reachable from the h
 - The hosts reach this machine on the management API port, and the internet (apt, quay.io, GitHub).
 - A free IP on the hosts' subnet, outside any DHCP range, for the control-plane virtual IP.
 - `cluster.k8sVersion` must be a version Platform9 publishes a bundle for, for your Ubuntu release
-  (see [Kubernetes version support](./kubernetes-version-support.md)).
+  (see [Kubernetes version support](../reference/kubernetes-version-support.md)).
 
 ## Example
 
@@ -74,7 +74,7 @@ cloud:
             privateAddress: 10.97.0.21     # node IP, for hosts with several networks
 ```
 
-Every field is described in the [config reference](./config-reference.md).
+Every field is described in the [config reference](../reference/config-reference.md).
 
 ## Day 2
 

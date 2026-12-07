@@ -17,8 +17,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -273,8 +275,9 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	withBYOHConfig(t, labCluster())
 	ctx := context.Background()
 
+	// BYOH labels the ByoHost with <namespace>.<ByoMachine name>, not the Machine name.
 	removedByoHost := newByoHost("w2-ccccc", "workers", func(u *unstructured.Unstructured) {
-		attachedTo("byoh-lab-workers-x", true)(u)
+		attachedTo("capi-cluster.byoh-lab-workers-x", true)(u)
 		_ = unstructured.SetNestedSlice(u.Object, []any{
 			map[string]any{"isDefault": false, "ipAddrs": []any{"192.168.9.9/24"}},
 			map[string]any{"isDefault": true, "ipAddrs": []any{"fe80::1/64", "10.97.0.22/24"}},
@@ -284,6 +287,7 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	machine.SetGroupVersionKind(machineGVK)
 	machine.SetNamespace("capi-cluster")
 	machine.SetName("byoh-lab-workers-x")
+	byoMachine := newByoMachine("byoh-lab-workers-x", "byoh-lab-workers-x")
 	bootstrapKubeconfig := &unstructured.Unstructured{}
 	bootstrapKubeconfig.SetGroupVersionKind(bootstrapKubeconfigGVK)
 	bootstrapKubeconfig.SetNamespace("capi-cluster")
@@ -293,7 +297,7 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	c := fakeClientWith(t,
 		newByoHost("cp1-aaaaa", "control-plane", nil),
 		newByoHost("w1-bbbbb", "workers", nil),
-		removedByoHost, machine, bootstrapKubeconfig, unmanaged,
+		removedByoHost, byoMachine, machine, bootstrapKubeconfig, unmanaged,
 	)
 	target := Target{Client: c, Namespace: "capi-cluster"}
 
@@ -340,6 +344,46 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	assert.ElementsMatch(t, []string{"cp1-aaaaa", "w1-bbbbb", "other-ddddd"}, names)
 	err = c.Get(ctx, client.ObjectKeyFromObject(bootstrapKubeconfig), bootstrapKubeconfig)
 	assert.True(t, client.IgnoreNotFound(err) == nil && err != nil, "the BootstrapKubeconfig is deleted")
+}
+
+func newByoMachine(name, owner string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(byoMachineGVK)
+	u.SetNamespace("capi-cluster")
+	u.SetName(name)
+	if owner != "" {
+		u.SetOwnerReferences([]metav1.OwnerReference{{
+			APIVersion: machineGVK.GroupVersion().String(), Kind: machineGVK.Kind, Name: owner, UID: types.UID("uid-" + owner),
+		}})
+	}
+	return u
+}
+
+// The ByoHost label names the ByoMachine as <namespace>.<name> : the Machine is the ByoMachine's owner.
+func TestMachineOf(t *testing.T) {
+	ctx := context.Background()
+	attached := *newByoHost("w2-ccccc", "workers", attachedTo("capi-cluster.byoh-lab-workers-x", true))
+
+	for name, test := range map[string]struct {
+		objects []client.Object
+		want    string
+	}{
+		"owner Machine":            {[]client.Object{newByoMachine("byoh-lab-workers-x", "byoh-lab-workers-y")}, "byoh-lab-workers-y"},
+		"ByoMachine without owner": {[]client.Object{newByoMachine("byoh-lab-workers-x", "")}, "byoh-lab-workers-x"},
+		"ByoMachine already gone":  {nil, "byoh-lab-workers-x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := Target{Client: fakeClientWith(t, test.objects...), Namespace: "capi-cluster"}
+			machine, err := machineOf(ctx, target, attached)
+			require.NoError(t, err)
+			assert.Equal(t, test.want, machine)
+		})
+	}
+
+	free := *newByoHost("w3-ddddd", "workers", nil)
+	machine, err := machineOf(ctx, Target{Client: fakeClientWith(t), Namespace: "capi-cluster"}, free)
+	require.NoError(t, err)
+	assert.Empty(t, machine, "a free host runs no Machine")
 }
 
 func TestWaitUntilReleasedLetsGoOfDeadHosts(t *testing.T) {
