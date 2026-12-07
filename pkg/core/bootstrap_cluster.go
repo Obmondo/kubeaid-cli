@@ -295,7 +295,16 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	// assert.AssertErrNil bail-out short-circuits before this call,
 	// so the "Bootstrap complete in …" header never lies about a
 	// run that didn't actually complete.
-	printPostBootstrapNextSteps(keycloakAdminPassword, time.Since(bootstrapStarted))
+	printPostBootstrapNextSteps(ctx, keycloakAdminPassword, time.Since(bootstrapStarted))
+}
+
+// absolutePath makes a path copy-pasteable from any directory, or returns
+// it as it is when it can't.
+func absolutePath(filePath string) string {
+	if absolute, err := utils.ToAbsolutePath(filePath); err == nil {
+		return absolute
+	}
+	return filePath
 }
 
 // readKeycloakAdminPasswordForPanel reads the Keycloak admin password

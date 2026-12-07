@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"time"
 
 	caphV1Beta1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta1"
 	veleroV1 "github.com/vmware-tanzu/velero/pkg/apis/velero/v1"
@@ -131,6 +132,31 @@ func CreateClientset(ctx context.Context) (k8sclientset.Interface, error) {
 		return nil, fmt.Errorf("failed creating kubernetes clientset from kubeconfig: %w", err)
 	}
 	return clientset, nil
+}
+
+// CheckClusterReachable lists one Node with the kubeconfig at kubeconfigPath,
+// as `kubectl get nodes` would. It gives up after timeout, even when the API
+// server's address drops packets: the typed clientset does no discovery, and
+// the timeout covers dialing too.
+func CheckClusterReachable(ctx context.Context, kubeconfigPath string, timeout time.Duration) error {
+	config, err := clientcmd.BuildConfigFromFlags("", kubeconfigPath)
+	if err != nil {
+		return fmt.Errorf("loading kubeconfig %s: %w", kubeconfigPath, err)
+	}
+	config.Timeout = timeout
+
+	clientset, err := k8sclientset.NewForConfig(config)
+	if err != nil {
+		return fmt.Errorf("creating kubernetes clientset: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	if _, err := clientset.CoreV1().Nodes().List(ctx, metaV1.ListOptions{Limit: 1}); err != nil {
+		return fmt.Errorf("listing nodes: %w", err)
+	}
+	return nil
 }
 
 // CreateUnstructuredClient creates a Kubernetes client suitable for working with
