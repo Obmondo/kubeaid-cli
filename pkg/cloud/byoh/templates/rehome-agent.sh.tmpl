@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Points the BYOH agent at another management cluster, keeping the host's identity : what BYOH's
+# docs/byohctl.md calls rehoming. Rendered by kubeaid-cli (pkg/cloud/byoh) and piped to `bash -s`
+# as root over SSH.
+set -Eeuo pipefail
+
+conf="{{ .Path }}"
+trap 'rm -f "${conf}"' EXIT
+(
+  umask 077
+  echo "{{ .BootstrapKubeconfigBase64 }}" | base64 -d > "${conf}"
+)
+
+if ! byohctl rehome --bootstrap-kubeconfig "${conf}"; then
+  # byohctl stops the agent before it swaps the config. Start it again so the host keeps working
+  # (under its old cluster) and the run can be retried.
+  systemctl start pf9-byohost-agent || true
+  echo "kubeaid-cli: byohctl rehome failed, see /var/log/pf9/byoh/byoh-agent.log" >&2
+  exit 1
+fi
+echo "kubeaid-cli: BYOH agent rehomed"

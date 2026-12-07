@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Checks a host before kubeaid-cli puts the BYOH agent on it. Prints one "PROBLEM: ..." line per
+# failed check and always exits 0, so every problem is reported in one go.
+# Rendered by kubeaid-cli (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
+set -u
+
+problem() { echo "PROBLEM: $*"; }
+
+. /etc/os-release
+if [ "${ID}" != "ubuntu" ]; then
+  problem "runs ${ID}, but BYOH only supports Ubuntu"
+elif [ "${VERSION_ID}" != "{{ .OSVersion }}" ]; then
+  problem "runs Ubuntu ${VERSION_ID}, but cloud.byoh.os.version is {{ .OSVersion }}"
+fi
+
+arch=$(dpkg --print-architecture)
+[ "${arch}" = "{{ .Arch }}" ] || problem "is ${arch}, but cloud.byoh.os.arch is {{ .Arch }}"
+
+# kubelet v1.35 and newer won't start on cgroup v1.
+[ "$(stat -fc %T /sys/fs/cgroup)" = "cgroup2fs" ] || problem "uses cgroup v1 : Kubernetes v1.35 and newer need cgroup v2"
+
+{{- if .NodeIP }}
+ip -o addr show | grep -qw "{{ .NodeIP }}" || problem "{{ .NodeIP }} (privateAddress) isn't an address of this host"
+{{- end }}
+
+# curl prints 000 when it can't connect at all. Any HTTP status means the endpoint answered.
+reach() {
+  code=$(curl -sk -o /dev/null -m 10 -w '%{http_code}' "$1" 2>/dev/null || true)
+  [ -n "${code}" ] && [ "${code}" != "000" ]
+}
+command -v curl >/dev/null || { apt-get install -y -q curl >/dev/null 2>&1 || problem "has no curl and can't install it"; }
+
+{{- if .APIServer }}
+reach "{{ .APIServer }}/version" ||
+  problem "can't reach {{ .APIServer }}, the Kubernetes API its BYOH agent has to talk to (check the address and the firewall)"
+{{- end }}
+
+{{- if .BundleRegistry }}
+reach "{{ .BundleRegistry }}" ||
+  problem "can't reach {{ .BundleRegistry }}, where it pulls the Kubernetes bundle from"
+{{- end }}
+
+{{- if .CheckVIPIsUnused }}
+# The control-plane virtual IP has to be free until kube-vip takes it.
+if ping -c 1 -W 1 "{{ .ControlPlaneVIP }}" >/dev/null 2>&1; then
+  problem "something already answers on the control-plane virtual IP {{ .ControlPlaneVIP }} : it must be a free address"
+fi
+{{- end }}
+exit 0
