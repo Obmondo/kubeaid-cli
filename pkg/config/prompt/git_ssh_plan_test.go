@@ -182,3 +182,20 @@ func TestRunGitSSHFormFailsBeforeOpeningTheFormOnABrokenKey(t *testing.T) {
 	assert.Contains(t, err.Error(), "cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath")
 	assert.NotContains(t, err.Error(), "TTY")
 }
+
+// The deploy key is sealed into the cluster, so the operator's personal key is
+// only ever suggested for pushing, never as the deploy key.
+func TestPrefillGitSSHKeysNeverSuggestsAPersonalDeployKey(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SSH_AUTH_SOCK", "")
+
+	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0o700))
+	require.NoError(t, os.Rename(writeSSHKey(t, "id_ed25519"), filepath.Join(home, ".ssh", "id_ed25519")))
+
+	cfg := &PromptedConfig{}
+	prefillGitSSHKeys(cfg, gitSSHFormPlan{deployKey: true, gitKey: true})
+
+	assert.Equal(t, "~/.ssh/id_ed25519", cfg.SSHKeyPath)
+	assert.Empty(t, cfg.KubeaidConfigDeployKeyPath)
+}

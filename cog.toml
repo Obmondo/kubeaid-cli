@@ -9,7 +9,8 @@ branch_whitelist = ["main"]
 pre_bump_hooks = [
   "make run-generators",
 
-  "sed -i 's/version = \".*\";/version = \"{{version}}\";/' flake.nix",
+  # Only kubeaid-cli's version: flake.nix pins other packages' versions too.
+  "sed -i '/pname = \"kubeaid-cli\";/,/version = /s/version = \".*\";/version = \"{{version}}\";/' flake.nix",
   # Updates the vendor hash for the KubeAid CLI package in the flake.nix file.
   #
   # This takes a few minutes to run, which might irritate other team members while trying to create

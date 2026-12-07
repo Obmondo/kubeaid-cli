@@ -16,6 +16,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
@@ -319,7 +320,7 @@ func cantTellReport(ctx context.Context, pivot kubernetes.Pivot, what string) st
 	if unreachable(pivot.Main) {
 		fmt.Fprintf(report, "\n  If %s is really gone, remove its kubeconfig so that kubeaid-cli treats it as never created, then run `%s` again:",
 			clusterName(), rerunCommand())
-		report.WriteString(commandLine("rm " + shellQuote(mainKubeconfig)))
+		report.WriteString(commandLine("rm " + utils.ShellQuote(mainKubeconfig)))
 	}
 	if unreachable(pivot.Management) {
 		report.WriteString(k3dDeletedLine(pivot))
@@ -432,23 +433,7 @@ func eitherSideIncompleteSentence() string {
 
 func patchPausedCommand(kubeconfigPath string, paused bool) string {
 	return fmt.Sprintf(`kubectl --kubeconfig %s -n %s patch clusters.cluster.x-k8s.io %s --type merge -p '{"spec":{"paused":%t}}'`,
-		shellQuote(kubeconfigPath), kubernetes.GetCapiClusterNamespace(), clusterName(), paused)
-}
-
-// Quotes s for a POSIX shell when it needs it, such as a path under macOS's "Application Support".
-func shellQuote(s string) string {
-	if s != "" && !strings.ContainsFunc(s, needsShellQuoting) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-func needsShellQuoting(r rune) bool {
-	switch {
-	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		return false
-	}
-	return !strings.ContainsRune("@%+=:,./_-", r)
+		utils.ShellQuote(kubeconfigPath), kubernetes.GetCapiClusterNamespace(), clusterName(), paused)
 }
 
 // One "  <label> : <text>" report line, the labels aligned and the text's own lines indented.
