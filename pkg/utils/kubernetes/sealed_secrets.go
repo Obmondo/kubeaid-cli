@@ -71,7 +71,7 @@ func InstallSealedSecrets(ctx context.Context) error {
 		settings.RESTClientGetter(),
 		settings.Namespace(),
 		os.Getenv("HELM_DRIVER"),
-		func(_ string, _ ...any) {},
+		logHelmSDK,
 	)
 	if err != nil {
 		return fmt.Errorf("failed initializing helm action config: %w", err)
@@ -102,7 +102,7 @@ func ReinstallSealedSecrets(ctx context.Context) error {
 		settings.RESTClientGetter(),
 		settings.Namespace(),
 		os.Getenv("HELM_DRIVER"),
-		func(_ string, _ ...any) {},
+		logHelmSDK,
 	)
 	if err != nil {
 		return fmt.Errorf("failed initializing helm action config: %w", err)

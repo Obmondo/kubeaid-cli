@@ -254,7 +254,8 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
 
 ## BareMetalConfig
 
-<p></p>
+<p>BareMetalConfig configures the deprecated Bare Metal (KubeOne) provider. It stays on
+K8s v1.35 - v1.36.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -342,7 +343,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 | aws | [`AWSConfig`](#awsconfig) |  |  |
 | azure | [`AzureConfig`](#azureconfig) |  |  |
 | hetzner | [`HetznerConfig`](#hetznerconfig) |  |  |
-| bare-metal | [`BareMetalConfig`](#baremetalconfig) |  |  |
+| bare-metal | [`BareMetalConfig`](#baremetalconfig) |  | The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.35 - v1.36.<br> |
 | local | [`LocalConfig`](#localconfig) |  |  |
 | disasterRecovery | [`DisasterRecoveryConfig`](#disasterrecoveryconfig) |  |  |
 
@@ -354,7 +355,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 |-------|------|---------|-------------|
 | type | `string` | workload |  |
 | name | `string` |  | Name of the Kubernetes cluster.<br><br>We don't allow using dots in the cluster name, since it can cause issues with tools like<br>ClusterAPI and Cilium : which use the cluster name to generate other configurations.<br> |
-| k8sVersion | `string` |  | Kubernetes version (>= 1.30.0).<br> |
+| k8sVersion | `string` |  | Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses<br>end-of-life versions. The supported range is in docs/reference/kubernetes-version-support.md.<br> |
 | enableAuditLogging | `bool` | True | Whether you would like to enable Kubernetes Audit Logging out of the box.<br>Suitable Kubernetes API configurations will be done for you automatically. And they can be<br>changed using the apiSever struct field.<br> |
 | acmeEmail | `string` |  | ACMEEmail is the contact email used to register with the ACME<br>CA (Let's Encrypt) when cert-manager's ClusterIssuer is<br>rendered. Required when cluster.keycloak.mode=managed (the<br>keycloakx and netbird-mgmt Ingresses both need TLS certs);<br>optional otherwise. Used as Issuer.spec.acme.email.<br> |
 | acmeDNS01 | [`ACMEDNS01Config`](#acmedns01config) |  | ACMEDNS01 switches the rendered ClusterIssuer's solver from<br>the HTTP-01 default to DNS-01. Required for the split-horizon<br>mesh pattern: NetBird-exposed services use real public DNS<br>names (e.g. argocd.staging.acme.com) that only resolve inside<br>the mesh — Let's Encrypt can never reach them over HTTP, but<br>proves ownership via a TXT record on the public zone instead.<br>Requires cluster.acmeEmail plus the provider credential in<br>secrets.yaml (acme.cloudflareApiToken).<br> |
@@ -515,7 +516,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | wipeDisks | `bool` | false |  |
 | installImage | [`InstallImageConfig`](#installimageconfig) |  |  |
 | firewall | [`FirewallConfig`](#firewallconfig) |  | Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)<br>that locks down each bare-metal node's public NIC. Enabled controls whether<br>kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress<br>rule. See docs/architecture/hetzner-bare-metal-network-surface.md.<br> |
-| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.<br> |
+| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool is a 2-disk mirror, which means it can survive single disk failure.<br>Its size is the default for control-plane / node-group entries that don't set their own.<br> |
 | vSwitch | [`VSwitchConfig`](#vswitchconfig) |  | Details about the VSwitch which'll be used to connect the Hetzner Bare Metal servers with<br>the Hetzner Network.<br> |
 
 ## HetznerBareMetalControlPlane
@@ -526,7 +527,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 |-------|------|---------|-------------|
 | endpoint | [`HetznerBareMetalControlPlaneEndpoint`](#hetznerbaremetalcontrolplaneendpoint) |  |  |
 | bareMetalHosts | [][`HetznerBareMetalHost`](#hetznerbaremetalhost) |  |  |
-| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS pool size on each control-plane node. See ZFSConfig.Size for sizing rules.<br> |
+| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS pool size on each control-plane node. See ZFSConfig.Size for sizing rules.<br>Unset, it inherits cloud.hetzner.bareMetal.zfs.size.<br> |
 
 ## HetznerBareMetalControlPlaneEndpoint
 
@@ -553,7 +554,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | bareMetalHosts | [][`HetznerBareMetalHost`](#hetznerbaremetalhost) |  |  |
-| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.<br> |
+| zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS pool size on each node in this node-group. See ZFSConfig.Size for sizing rules.<br>Unset, it inherits cloud.hetzner.bareMetal.zfs.size.<br> |
 | name | `string` |  | Nodegroup name.<br> |
 | labels | `map[string]string` | [] | Labels that you want to be propagated to each node in the nodegroup.<br><br>Each label should meet one of the following criterias to propagate to each of the nodes :<br><br>  1. Has node-role.kubernetes.io as prefix.<br>  2. Belongs to node-restriction.kubernetes.io domain.<br>  3. Belongs to node.cluster.x-k8s.io domain.<br><br>REFER : https://cluster-api.sigs.k8s.io/developer/architecture/controllers/metadata-propagation#machine.<br> |
 | taints | []`Taint` | [] | Taints that you want to be propagated to each node in the nodegroup.<br> |
@@ -874,4 +875,4 @@ until its config opts in.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| size | `int` | 220 | ZFS pool size (in GB), on each node in the corresponding node-group.<br>Must be >= 200 GB : reserving 100 GB for container images, 50 GB for pod logs and 50 GB for<br>pod ephemeral volumes.<br>On top of that, if you want x GB of node-local storage for your workloads (like Redis),<br>the ZFS pool size will be (200 + 2x) GB, keeping in mind that RAIDZ-1 is enabled.<br> |
+| size | `int` | 220 | ZFS pool size (in GB), on each node in the corresponding node-group.<br>Any positive size is accepted; the storage planner checks that it fits on the disks.<br>Recommended >= 200 GB : 100 GB for container images, 50 GB for pod logs and 50 GB for<br>pod ephemeral volumes, plus the node-local storage your workloads (like Redis) need.<br> |

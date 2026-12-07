@@ -91,6 +91,41 @@ func TestVSwitchVLANIDRangeEnforcedAtParseTime(t *testing.T) {
 	}
 }
 
+// TestZFSPoolSizeValidatedAtParseTime pins that any positive zfs.size in
+// general.yaml passes validateConfigStructTags: there is no 200 GB floor,
+// whether it fits on the disks is the storage planner's check.
+func TestZFSPoolSizeValidatedAtParseTime(t *testing.T) {
+	tests := []struct {
+		name    string
+		size    int
+		wantErr bool
+	}{
+		{name: "below the old 200 GB floor", size: 150, wantErr: false},
+		{name: "exactly 200 GB", size: 200, wantErr: false},
+		{name: "default", size: constants.ZFSPoolDefaultSize, wantErr: false},
+		{name: "zero value (unset)", size: 0, wantErr: true},
+		{name: "negative", size: -1, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			hetznerConfig := hetznerBareMetalConfigWithVLANID(4000)
+			hetznerConfig.BareMetal.ZFS.Size = tc.size
+
+			general := minimalLocalConfig("bm-test")
+			general.Cloud = config.CloudConfig{Hetzner: hetznerConfig}
+
+			err := validateConfigStructTags(general, &config.SecretsConfig{})
+			if tc.wantErr {
+				assert.Error(t, err, "zfs.size %d should be rejected", tc.size)
+				assert.Contains(t, err.Error(), "BareMetal.ZFS")
+				return
+			}
+			assert.NoError(t, err, "zfs.size %d should be accepted", tc.size)
+		})
+	}
+}
+
 func stubK8sVersionDeps(t *testing.T) {
 	t.Helper()
 	resetNowFn(t)
@@ -150,7 +185,7 @@ func minimalLocalConfig(clusterName string) *config.GeneralConfig {
 		Cluster: config.ClusterConfig{
 			Name:       clusterName,
 			Type:       "workload",
-			K8sVersion: "v1.31.0",
+			K8sVersion: "v1.35.0",
 			ArgoCD: config.ArgoCDConfig{
 				DeployKeys: config.DeployKeysConfig{
 					Kubeaid: &config.SSHKeyPairConfig{
@@ -505,13 +540,75 @@ func TestValidateKnownHostsEntries(t *testing.T) {
 	}
 }
 
+// The deprecation notice is logged and printed even when validation fails, e.g. on a K8s
+// version past what KubeOne supports.
+func TestValidateConfigsWarnsBareMetalDeprecated(t *testing.T) {
+	tests := []struct {
+		provider string
+		wantWarn bool
+	}{
+		{provider: constants.CloudProviderBareMetal, wantWarn: true},
+		{provider: constants.CloudProviderHetzner, wantWarn: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.provider, func(t *testing.T) {
+			originalGeneral := config.ParsedGeneralConfig
+			originalSecrets := config.ParsedSecretsConfig
+			originalProvider := globals.CloudProviderName
+			t.Cleanup(func() {
+				config.ParsedGeneralConfig = originalGeneral
+				config.ParsedSecretsConfig = originalSecrets
+				globals.CloudProviderName = originalProvider
+			})
+
+			// Fails the very first field check (no dots in the cluster name).
+			config.ParsedGeneralConfig = &config.GeneralConfig{
+				Cluster: config.ClusterConfig{Name: "acme.com"},
+			}
+			config.ParsedSecretsConfig = &config.SecretsConfig{}
+			globals.CloudProviderName = tc.provider
+			out := captureSlog(t)
+			printed := captureOperatorOutput(t)
+
+			require.Error(t, validateConfigs(context.Background()))
+			if !tc.wantWarn {
+				assert.NotContains(t, out.String(), "deprecated")
+				assert.Empty(t, printed.String())
+				return
+			}
+			assert.Contains(t, out.String(), "The Bare Metal (KubeOne) provider is deprecated")
+			assert.Contains(t, out.String(), constants.MaxKubeOneSupportedK8sVersion)
+			assert.Contains(t, printed.String(), "The Bare Metal (KubeOne) provider is deprecated")
+		})
+	}
+}
+
 func TestValidateK8sVersion(t *testing.T) {
 	tests := []struct {
 		name       string
+		provider   string // Bare Metal when empty.
 		k8sVersion string
 		wantErr    bool
 		wantErrSub string
 	}{
+		{
+			name:       "min supported passes on a Cluster API cloud",
+			provider:   constants.CloudProviderHetzner,
+			k8sVersion: constants.MinSupportedK8sVersion + ".0",
+		},
+		{
+			name:       "v1.37 passes on a Cluster API cloud",
+			provider:   constants.CloudProviderHetzner,
+			k8sVersion: "v1.37.0",
+		},
+		{
+			name:       "v1.34 is rejected on a Cluster API cloud: below the minimum",
+			provider:   constants.CloudProviderHetzner,
+			k8sVersion: "v1.34.9",
+			wantErr:    true,
+			wantErrSub: "K8s version must be v1.35 or newer, not v1.34.9",
+		},
 		{
 			name:       "min supported (KubeOne) passes",
 			k8sVersion: constants.MinKubeOneSupportedK8sVersion + ".0",
@@ -537,16 +634,22 @@ func TestValidateK8sVersion(t *testing.T) {
 			wantErrSub: "parsing K8s semantic version",
 		},
 		{
+			name:       "v1.37 is rejected for bare-metal: KubeOne is frozen at v1.36",
+			k8sVersion: "v1.37.0",
+			wantErr:    true,
+			wantErrSub: "K8s version must be in the range",
+		},
+		{
 			name:       "above max bare-metal is rejected",
 			k8sVersion: "v1.99.0",
 			wantErr:    true,
 			wantErrSub: "K8s version must be in the range",
 		},
 		{
-			name:       "below min bare-metal is rejected",
+			name:       "below the minimum is rejected on bare metal",
 			k8sVersion: "v1.0.0",
 			wantErr:    true,
-			wantErrSub: "K8s version must be in the range",
+			wantErrSub: "K8s version must be v1.35 or newer",
 		},
 	}
 
@@ -555,6 +658,9 @@ func TestValidateK8sVersion(t *testing.T) {
 			originalProvider := globals.CloudProviderName
 			t.Cleanup(func() { globals.CloudProviderName = originalProvider })
 			globals.CloudProviderName = constants.CloudProviderBareMetal
+			if tc.provider != "" {
+				globals.CloudProviderName = tc.provider
+			}
 			stubK8sVersionDeps(t)
 
 			err := validateK8sVersion(context.Background(), tc.k8sVersion)
@@ -629,7 +735,7 @@ func TestValidateAWSConfig(t *testing.T) {
 			name:    "EKS with a node-group passes",
 			secrets: &config.SecretsConfig{AWS: &config.AWSCredentials{}},
 			general: &config.GeneralConfig{
-				Cluster: config.ClusterConfig{K8sVersion: "v1.34.0"},
+				Cluster: config.ClusterConfig{K8sVersion: "v1.35.0"},
 				Cloud: config.CloudConfig{AWS: &config.AWSConfig{
 					EKS: true,
 					NodeGroups: []config.AWSAutoScalableNodeGroup{
@@ -642,7 +748,7 @@ func TestValidateAWSConfig(t *testing.T) {
 			name:    "EKS with controlPlane set is rejected",
 			secrets: &config.SecretsConfig{AWS: &config.AWSCredentials{}},
 			general: &config.GeneralConfig{
-				Cluster: config.ClusterConfig{K8sVersion: "v1.34.0"},
+				Cluster: config.ClusterConfig{K8sVersion: "v1.35.0"},
 				Cloud: config.CloudConfig{AWS: &config.AWSConfig{
 					EKS:          true,
 					ControlPlane: &config.AWSControlPlane{},
@@ -655,7 +761,7 @@ func TestValidateAWSConfig(t *testing.T) {
 			name:    "EKS with a node-group AMI is rejected",
 			secrets: &config.SecretsConfig{AWS: &config.AWSCredentials{}},
 			general: &config.GeneralConfig{
-				Cluster: config.ClusterConfig{K8sVersion: "v1.34.0"},
+				Cluster: config.ClusterConfig{K8sVersion: "v1.35.0"},
 				Cloud: config.CloudConfig{AWS: &config.AWSConfig{
 					EKS: true,
 					NodeGroups: []config.AWSAutoScalableNodeGroup{
@@ -670,26 +776,11 @@ func TestValidateAWSConfig(t *testing.T) {
 			name:    "EKS without node-groups is rejected",
 			secrets: &config.SecretsConfig{AWS: &config.AWSCredentials{}},
 			general: &config.GeneralConfig{
-				Cluster: config.ClusterConfig{K8sVersion: "v1.34.0"},
+				Cluster: config.ClusterConfig{K8sVersion: "v1.35.0"},
 				Cloud:   config.CloudConfig{AWS: &config.AWSConfig{EKS: true}},
 			},
 			wantErr:    true,
 			wantErrSub: "at least one node-group is required",
-		},
-		{
-			name:    "EKS below v1.33 is rejected",
-			secrets: &config.SecretsConfig{AWS: &config.AWSCredentials{}},
-			general: &config.GeneralConfig{
-				Cluster: config.ClusterConfig{K8sVersion: "v1.32.0"},
-				Cloud: config.CloudConfig{AWS: &config.AWSConfig{
-					EKS: true,
-					NodeGroups: []config.AWSAutoScalableNodeGroup{
-						{InstanceType: "m5.large"},
-					},
-				}},
-			},
-			wantErr:    true,
-			wantErrSub: "K8s version must be >= v1.33 for EKS",
 		},
 	}, validateAWSConfig)
 }

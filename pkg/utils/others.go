@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 )
 
 // Returns value of the given environment variable.
@@ -22,7 +23,7 @@ func MustGetEnv(name string) string {
 	value, found := os.LookupEnv(name)
 	if !found || len(value) == 0 {
 		slog.Error("Env not found", slog.String("name", name))
-		os.Exit(1)
+		failure.Exit()
 	}
 
 	return value

@@ -18,6 +18,7 @@ import (
 	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 )
 
 var (
@@ -82,7 +83,7 @@ func exitCleanlyOnAbort(
 	save, err := askSaveInterruptedConfig(directory)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed reading save choice: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if !save {
 		fmt.Fprintln(os.Stderr, "  Cancelled - partial config not saved.")
@@ -95,15 +96,15 @@ func exitCleanlyOnAbort(
 	// lands here, and a newly named cluster's directory will not exist yet.
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed creating %s: %v\n", directory, err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if err := writeConfigFiles(directory, cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed saving partial config: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if err := writePromptState(directory, state); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed saving prompt state: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 
 	fmt.Fprintf(os.Stderr, "  Saved partial config to %s. Run the command again to continue.\n", directory)
@@ -162,7 +163,10 @@ func resolveWriteTarget(configsDirectory, pickedClusterName, finalClusterName st
 //     Step 4 — Git/SSH (deploy key, config repo, optional Git SSH key)
 //   - Phase 3: Print summary; "Looks good?" confirm. Loop back to Phase 2 on No.
 //   - Phase 4: Collect optional Obmondo support details after the summary is accepted.
-func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult, returnErr error) {
+//
+// dockerErr is what CheckRequirements returned. When it isn't nil, providers
+// that need Docker stop right after the provider question.
+func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (result PromptResult, returnErr error) {
 	detected := autoDetect()
 	cfg := defaultPromptedConfig(detected)
 	cfg.ConfigsDirectory = configsDirectory
@@ -181,6 +185,7 @@ func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult
 		detected:         detected,
 		cfg:              cfg,
 		state:            state,
+		dockerErr:        dockerErr,
 	}
 
 	// Catch huh's user-abort sentinel at the single ConfigFromPrompt
@@ -253,6 +258,7 @@ type promptSession struct {
 	detected         *autoDetectedConfig
 	cfg              *PromptedConfig
 	state            *promptState
+	dockerErr        error
 }
 
 func (s *promptSession) loadExistingConfigIfRequested() error {
@@ -338,6 +344,9 @@ func (s *promptSession) runPromptLoop() error {
 
 func (s *promptSession) runPromptSteps() error {
 	if err := s.collectBasicsIfNeeded(); err != nil {
+		return err
+	}
+	if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
 		return err
 	}
 	if err := s.collectClusterAuthIfNeeded(); err != nil {
@@ -703,7 +712,7 @@ func runBasicsForm(cfg *PromptedConfig) error {
 					huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
 					huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
 					huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
-					huh.NewOption(constants.CloudProviderBareMetal, constants.CloudProviderBareMetal),
+					huh.NewOption(constants.CloudProviderBareMetal+" (deprecated)", constants.CloudProviderBareMetal),
 					huh.NewOption(constants.CloudProviderLocal, constants.CloudProviderLocal),
 				).
 				Value(&cfg.CloudProvider),

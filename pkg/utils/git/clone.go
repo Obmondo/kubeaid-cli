@@ -17,6 +17,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 )
 
@@ -98,7 +99,6 @@ func CloneRepo(ctx context.Context, url string, authMethod transport.AuthMethod,
 	slog.InfoContext(ctx, "Cloning repo")
 
 	releaseTouch := requestTouchIfAuth(ctx, "clone "+parsed.Owner+"/"+parsed.Repository, authMethod)
-	defer releaseTouch()
 
 	var repo *goGit.Repository
 	if cloneOpts.PinnedRef != "" {
@@ -120,6 +120,9 @@ func CloneRepo(ctx context.Context, url string, authMethod transport.AuthMethod,
 			})
 		})
 	}
+	// Released before any exit below, which would skip a deferred release
+	// and leave the touch prompt on screen.
+	releaseTouch()
 
 	if repourl.UsingHTTPBasedProtocol(url) &&
 		(errors.Is(err, transport.ErrAuthenticationRequired) || errors.Is(err, transport.ErrAuthorizationFailed)) {
@@ -127,10 +130,7 @@ func CloneRepo(ctx context.Context, url string, authMethod transport.AuthMethod,
 			"HTTPS clone failed: private repo detected, switch to SSH URL",
 			slog.String("url", url),
 		)
-		// os.Exit skips the deferred releaseTouch, so erase the
-		// YubiKey-touch line explicitly before exiting.
-		releaseTouch()
-		os.Exit(1) //nolint:gocritic // exitAfterDefer: releaseTouch (the only defer) is invoked above; os.Exit matches this package's fatal-exit style.
+		failure.Exit()
 	}
 
 	if errors.Is(err, transport.ErrEmptyRemoteRepository) &&

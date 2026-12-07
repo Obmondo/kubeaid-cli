@@ -389,7 +389,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	// resources are already there) and on bare-metal (no CAPI).
 	if args.ClusterType == constants.ClusterTypeManagement &&
 		kubernetes.UsingClusterAPI() &&
-		!kubernetes.IsClusterctlMoveExecuted(ctx) {
+		!isClusterPivoted(ctx) {
 		releaseSync := bar.InProgress("Syncing capi-cluster ArgoCD app")
 		err := kubernetes.SyncArgoCDApp(
 			ctx, constants.ArgoCDAppCapiCluster,

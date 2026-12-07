@@ -1,0 +1,4 @@
+# Known vulnerabilities the code reaches that can't be fixed yet. One ID per line, with the reason.
+GO-2025-3521  # k8s.io/kubernetes GitRepo volume (kubelet), no fix; only admission type registration is reached
+GO-2025-3547  # k8s.io/kubernetes kube-apiserver race, no fix; only admission type registration is reached
+GO-2026-6253  # moby/go-archive tar extraction; k3d v5.9.0 keeps Docker v28, so go-archive < v0.3.0; only package init runs

@@ -56,7 +56,7 @@ KubeAid CLI provisions, upgrades, tests, and recovers production Kubernetes clus
 | Hetzner HCloud      | ClusterAPI (CAPH)      | K3D (local)          |
 | Hetzner bare metal  | ClusterAPI (CAPH) + Robot API | K3D (local)   |
 | Hetzner hybrid      | ClusterAPI (CAPH)      | K3D (local)          |
-| Generic bare metal  | KubeOne                | None (direct)        |
+| Generic bare metal  | KubeOne (deprecated)   | None (direct)        |
 
 ---
 
@@ -352,7 +352,7 @@ Only `aws`, `azure`, and `hetzner` (under [`pkg/cloud`](../../pkg/cloud)) implem
 | AWS       | [`pkg/cloud/aws`](../../pkg/cloud/aws)     | CloudFormation IAM stack; CAPA provider. `cloud.aws.eks: true` swaps in `AWSManagedControlPlane` - see [§5.1](#51-managed-control-planes-eks--aks) |
 | Azure     | [`pkg/cloud/azure`](../../pkg/cloud/azure) | CrossPlane provisions resource group, VNet, OIDC blob; Workload Identity. `cloud.azure.aks: true` swaps in a CAPZ managed control plane - see [§5.1](#51-managed-control-planes-eks--aks) |
 | Hetzner   | [`pkg/cloud/hetzner`](../../pkg/cloud/hetzner) | Network, VSwitch, NAT GW, failover IP; Robot API for bare-metal OS install and storage plans |
-| BareMetal | embedded in core (KubeOne)              | No CAPI; `kubeone apply` runs directly against target hosts, for both bootstrap and Kubernetes version upgrades (see [`upgrade-bare-metal.md`](../operations/upgrade-bare-metal.md)) |
+| BareMetal | embedded in core (KubeOne, deprecated)  | No CAPI; `kubeone apply` runs directly against target hosts, for both bootstrap and Kubernetes version upgrades (see [`upgrade-bare-metal.md`](../operations/upgrade-bare-metal.md)) |
 | Local     | not applicable                          | The K3D management cluster *is* the main cluster            |
 
 ### 5.1 Managed control planes (EKS / AKS)

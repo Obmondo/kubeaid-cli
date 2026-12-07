@@ -4,12 +4,14 @@
 package core
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
 )
 
 // withFreshGeneralConfig swaps ParsedGeneralConfig for the duration of fn
@@ -172,6 +174,35 @@ func TestStoragectlVersion(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, storagectlVersion(tc.operatorOverride, tc.cliVersion))
+		})
+	}
+}
+
+func TestGeneralConfigCopyTemplate(t *testing.T) {
+	const generalYAML = "cluster:\n  name: demo\n\ncloud:\n  hetzner: {}\n"
+
+	cases := []struct {
+		name     string
+		contents string
+	}{
+		{
+			name:     "file ending in one newline copies byte-for-byte",
+			contents: generalYAML,
+		},
+		{
+			name:     "leading and trailing blank lines are dropped, one final newline kept",
+			contents: "\n\n" + generalYAML + "\n\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rendered := string(templates.ParseAndExecuteTemplate(
+				context.Background(), &KubeaidConfigFileTemplates,
+				"templates/kubeaid-cli.general.yaml.tmpl",
+				&TemplateValues{GeneralConfigFileContents: tc.contents},
+			))
+			assertNoBlankEdgeLines(t, rendered)
+			assert.Equal(t, generalYAML, rendered)
 		})
 	}
 }

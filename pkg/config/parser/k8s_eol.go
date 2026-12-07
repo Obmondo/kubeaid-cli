@@ -34,6 +34,11 @@ var (
 	latestStableK8sReleaseFn = latestStableK8sRelease
 )
 
+// RejectEOLK8sVersion makes an end-of-life K8s version fail validation. Only `cluster bootstrap`
+// sets it : the other commands warn, so a cluster that fell behind can still be upgraded,
+// recovered or deleted.
+var RejectEOLK8sVersion bool
+
 type k8sLifecycle struct {
 	Cycle       string    `json:"cycle"`
 	ReleaseDate string    `json:"releaseDate"`
@@ -158,8 +163,16 @@ func checkK8sLifecycle(ctx context.Context, k8sVersion string) error {
 		return fmt.Errorf("parsing EOL date %q for K8s %s: %w", entry.EOL, cycle, err)
 	}
 
-	if now.After(eol) {
+	if now.After(eol) && RejectEOLK8sVersion {
 		return fmt.Errorf("K8s %s reached EOL on %s — pick a supported version", cycle, entry.EOL)
+	}
+
+	if now.After(eol) {
+		warnOperator(ctx, fmt.Sprintf(
+			"K8s %s reached EOL on %s — proceeding, but upgrade the cluster : `cluster bootstrap` refuses end-of-life versions",
+			cycle, entry.EOL,
+		))
+		return nil
 	}
 
 	if entry.Support != "" {

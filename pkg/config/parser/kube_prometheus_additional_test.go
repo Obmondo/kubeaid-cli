@@ -28,6 +28,12 @@ func TestValidateKubePrometheusVersion_Errors(t *testing.T) {
 			wantErrSub: "aren't officially compatible",
 		},
 		{
+			name:       "v1.37 needs KubePrometheus v0.19",
+			kpVersion:  "v0.18.0",
+			k8sVersion: "v1.37.0",
+			wantErrSub: "aren't officially compatible",
+		},
+		{
 			name:       "missing v prefix",
 			kpVersion:  "0.16.0",
 			k8sVersion: "v1.34.0",
@@ -59,7 +65,7 @@ func TestHydrateKubePrometheusVersion_Errors(t *testing.T) {
 	}{
 		{
 			name:       "K8s version outside compatibility matrix",
-			k8sVersion: "v1.37.0",
+			k8sVersion: "v1.38.0",
 			wantErrSub: "unsupported Kubernetes version",
 		},
 		{

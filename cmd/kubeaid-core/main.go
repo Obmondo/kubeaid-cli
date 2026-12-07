@@ -5,11 +5,11 @@ package main
 
 import (
 	"log/slog"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 )
 
 func main() {
@@ -22,6 +22,6 @@ func main() {
 	err := root.RootCmd.Execute()
 	if err != nil {
 		slog.Error(err.Error())
-		os.Exit(1)
+		failure.Exit()
 	}
 }

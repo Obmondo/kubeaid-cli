@@ -52,7 +52,8 @@ cluster:
   # We don't allow using dots in the cluster name, since it can cause issues with tools like
   # ClusterAPI and Cilium : which use the cluster name to generate other configurations.
   name:
-  # Kubernetes version (>= 1.30.0).
+  # Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses
+  # end-of-life versions. The supported range is in docs/reference/kubernetes-version-support.md.
   k8sVersion:
   # Whether you would like to enable Kubernetes Audit Logging out of the box.
   # Suitable Kubernetes API configurations will be done for you automatically. And they can be
@@ -371,13 +372,13 @@ cloud:
       # ZFS specific configuration.
       # Every node runs a ZFS pool, named primary. We carve out storage for container images, pod
       # logs and pod ephemeral volumes from that ZFS pool, as required.
-      # The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.
+      # The ZFS pool is a 2-disk mirror, which means it can survive single disk failure.
+      # Its size is the default for control-plane / node-group entries that don't set their own.
       zfs:
         # ZFS pool size (in GB), on each node in the corresponding node-group.
-        # Must be >= 200 GB : reserving 100 GB for container images, 50 GB for pod logs and 50 GB for
-        # pod ephemeral volumes.
-        # On top of that, if you want x GB of node-local storage for your workloads (like Redis),
-        # the ZFS pool size will be (200 + 2x) GB, keeping in mind that RAIDZ-1 is enabled.
+        # Any positive size is accepted; the storage planner checks that it fits on the disks.
+        # Recommended >= 200 GB : 100 GB for container images, 50 GB for pod logs and 50 GB for
+        # pod ephemeral volumes, plus the node-local storage your workloads (like Redis) need.
         size: 220
       # Details about the VSwitch which'll be used to connect the Hetzner Bare Metal servers with
       # the Hetzner Network.
@@ -418,12 +419,12 @@ cloud:
           host:
         bareMetalHosts:
         # ZFS pool size on each control-plane node. See ZFSConfig.Size for sizing rules.
+        # Unset, it inherits cloud.hetzner.bareMetal.zfs.size.
         zfs:
           # ZFS pool size (in GB), on each node in the corresponding node-group.
-          # Must be >= 200 GB : reserving 100 GB for container images, 50 GB for pod logs and 50 GB for
-          # pod ephemeral volumes.
-          # On top of that, if you want x GB of node-local storage for your workloads (like Redis),
-          # the ZFS pool size will be (200 + 2x) GB, keeping in mind that RAIDZ-1 is enabled.
+          # Any positive size is accepted; the storage planner checks that it fits on the disks.
+          # Recommended >= 200 GB : 100 GB for container images, 50 GB for pod logs and 50 GB for
+          # pod ephemeral volumes, plus the node-local storage your workloads (like Redis) need.
           size: 220
       # Regions is the list of Hetzner regions (lower-case IDs: "fsn1", "hel1", "ash", ...)
       # the CAPH chart constrains control-plane placement to. At least one is required.
@@ -440,6 +441,7 @@ cloud:
       hcloud:
       # Details about node-groups in Hetzner Bare Metal.
       bareMetal:
+  # The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.35 - v1.36.
   bare-metal:
     ssh:
       port: 22

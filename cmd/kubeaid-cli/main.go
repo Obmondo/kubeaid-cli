@@ -5,12 +5,12 @@ package main
 
 import (
 	"log/slog"
-	"os"
 
 	"github.com/spf13/cobra"
 
 	kubeaidCoreRoot "github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root"
 	_ "github.com/Obmondo/kubeaid-cli/internal/termsetup"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 )
 
 // buildRootCmd assembles the kubeaid-cli command tree: the shared
@@ -32,6 +32,6 @@ func main() {
 	err := buildRootCmd().Execute()
 	if err != nil {
 		slog.Error(err.Error())
-		os.Exit(1)
+		failure.Exit()
 	}
 }

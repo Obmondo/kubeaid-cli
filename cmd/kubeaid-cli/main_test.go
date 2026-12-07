@@ -4,12 +4,15 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,14 +22,14 @@ import (
 const (
 	// runMainEnv makes this test binary behave as the CLI instead of running
 	// tests, which is the only way to drive a command whose failure path is
-	// os.Exit(1) — both PrepareClusterCommand and assert.AssertErrNil end
-	// there, so an in-process call would take the test runner down with it.
+	// os.Exit(1) — every failure ends in failure.Exit, so an in-process call
+	// would take the test runner down with it.
 	runMainEnv = "KUBEAID_CLI_TEST_RUN_MAIN"
 
 	// The child goes through main() rather than a hand-assembled command
 	// tree because main() is where cobra.EnableTraverseRunHooks is set, and
 	// that flag is half the behaviour under test: with it, ClusterCmd's
-	// PersistentPreRun runs before BootstrapCmd's own.
+	// PersistentPreRunE runs before BootstrapCmd's own.
 	//
 	// certname and token are shaped like the real thing but name nothing:
 	// no request that reaches a real API can be authorised by them.
@@ -37,8 +40,8 @@ const (
 	// asking Obmondo for the config; prepareFailure and configFilesNotFound
 	// are the regression — the shared prepare step running first and exiting
 	// on the missing config source a --token run always starts from.
-	fetchFailure        = "Failed fetching cluster configuration from Obmondo"
-	prepareFailure      = "Failed preparing config files"
+	fetchFailure        = "fetching cluster configuration from Obmondo"
+	prepareFailure      = "preparing config files"
 	configFilesNotFound = "no config source"
 )
 
@@ -198,6 +201,25 @@ func TestOtherClusterSubcommandsStillFailOnAnEmptyConfigsDirectory(t *testing.T)
 	assert.Contains(t, output, prepareFailure)
 }
 
+// A failure prints what a bug report needs, once, after the error.
+func TestFailurePrintsVersionPlatformAndLogFile(t *testing.T) {
+	output, exitCode := runCLI(t, "cluster", "test")
+
+	assert.Equal(t, 1, exitCode, output)
+	// Not anchored to the end: with coverage on, Go prints a warning after it.
+	assert.Regexp(t, fmt.Sprintf(`\nkubeaid-cli \S+, %s/%s\nLog file: \S+\.log\n`, runtime.GOOS, runtime.GOARCH), output)
+	assert.Equal(t, 1, strings.Count(output, configFilesNotFound), "the error must be printed once: %s", output)
+	assert.NotContains(t, output, "Usage:", "usage text buries the error")
+}
+
+// Exit 0 when nothing failed, and no failure details.
+func TestSuccessPrintsNoFailureDetails(t *testing.T) {
+	output, exitCode := runCLI(t, "version")
+
+	assert.Equal(t, 0, exitCode, output)
+	assert.NotContains(t, output, "Log file:")
+}
+
 // A token names no cluster on its own, so this is refused before any request.
 // It shares the guarded hook with the cases above, and would be reported as
 // the missing config files if the parent prepared first.
@@ -226,6 +248,9 @@ func TestBootstrapWithATokenWritesTheFetchedConfig(t *testing.T) {
 	)
 
 	assert.Equal(t, 1, exitCode, output)
+	// This run fails deep in config parsing, which exits without returning to
+	// main, so it checks that those exits print the details too.
+	assert.Contains(t, output, "Log file:")
 	assert.NotContains(t, output, configFilesNotFound,
 		"the shared prepare step ran before the config was fetched")
 	assert.NotContains(t, output, fetchFailure,
@@ -234,4 +259,23 @@ func TestBootstrapWithATokenWritesTheFetchedConfig(t *testing.T) {
 	written, err := filepath.Glob(filepath.Join(home, ".config", "kubeaid-cli", "*", "configs", "general.yaml"))
 	require.NoError(t, err)
 	assert.NotEmpty(t, written, "the fetched general.yaml never reached disk: %s", output)
+}
+
+// -v and --version print exactly what the version command prints, exit 0,
+// and leave no log file behind.
+func TestVersionFlagsMatchTheVersionCommand(t *testing.T) {
+	want, exitCode := runCLI(t, "version")
+	require.Equal(t, 0, exitCode, want)
+	require.Contains(t, want, "version: ")
+
+	for _, flag := range []string{"-v", "--version"} {
+		home, output, exitCode := runCLIInHome(t, flag)
+
+		assert.Equal(t, 0, exitCode, flag)
+		assert.Equal(t, want, output, flag)
+
+		logs, err := filepath.Glob(filepath.Join(home, ".config", "kubeaid-cli", "logs", "*.log"))
+		require.NoError(t, err)
+		assert.Empty(t, logs, "%s must not create a log file", flag)
+	}
 }

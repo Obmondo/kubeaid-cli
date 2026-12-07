@@ -43,7 +43,7 @@ func UpgradeCluster(ctx context.Context, args UpgradeClusterArgs) {
 	//
 	// If 'clusterctl move' wasn't executed, then we need to communicate with the management
 	// cluster instead.
-	if !kubernetes.IsClusterctlMoveExecuted(ctx) {
+	if !isClusterPivoted(ctx) {
 		mgmtKubeconfig, mgmtErr := kubernetes.GetManagementClusterKubeconfigPath(ctx)
 		assert.AssertErrNil(ctx, mgmtErr, "Failed getting management cluster kubeconfig path")
 		utils.MustSetEnv(constants.EnvNameKubeconfig, mgmtKubeconfig)

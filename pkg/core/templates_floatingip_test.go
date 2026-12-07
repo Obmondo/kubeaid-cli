@@ -5,6 +5,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"testing"
 	"text/template"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
 )
 
 // renderEmbeddedTemplate executes an embedded kubeaid-config template
@@ -46,9 +48,12 @@ func TestHCloudFIPControllerValuesOverlay(t *testing.T) {
 	const tmplPath = "templates/argocd-apps/values-hcloud-fip-controller.yaml.tmpl"
 
 	t.Run("renders floatingIPs and existingSecretName when a Floating IP is set", func(t *testing.T) {
-		out := renderEmbeddedTemplate(t, tmplPath, TemplateValues{
-			CoturnFloatingIPs: []string{"203.0.113.10"},
-		})
+		out := string(templates.ParseAndExecuteTemplate(
+			context.Background(), &KubeaidConfigFileTemplates, tmplPath, &TemplateValues{
+				CoturnFloatingIPs: []string{"203.0.113.10"},
+			},
+		))
+		assertNoBlankEdgeLines(t, out)
 		assert.Contains(t, out, "hcloud-fip-controller:")
 		assert.Contains(t, out, "- 203.0.113.10")
 		assert.Contains(t, out, "existingSecretName: hcloud-fip-controller-token")

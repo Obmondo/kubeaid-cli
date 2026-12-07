@@ -1449,20 +1449,3 @@ func mainClusterKubeconfigPath() string {
 	}
 	return constants.OutputPathMainClusterKubeconfig
 }
-
-// Returns whether the 'clusterctl move' command has already been executed or not.
-func IsClusterctlMoveExecuted(ctx context.Context) bool {
-	mainClusterClient, err := createKubernetesClientFn(ctx,
-		mainClusterKubeconfigPath(),
-	)
-	// Main cluster isn't reachable,
-	// which means 'clusterctl move' hasn't been executed.
-	if err != nil {
-		return false
-	}
-
-	// If the Cluster resource is found in the main cluster,
-	// that means 'clusterctl move' has been executed.
-	_, err = GetClusterResource(ctx, mainClusterClient)
-	return err == nil
-}

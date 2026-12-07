@@ -210,10 +210,13 @@ connectivity tests against a provisioned main cluster.
 kubeaid-cli cluster delete management --configs-directory "$DEMO_DIR"
 ```
 
-This deletes the K3D cluster. `$DEMO_DIR` keeps the configuration, logs and
-kubeconfig until you remove it. The branch and files the bootstrap pushed
-to your fork stay there too; delete the fork, or the `k8s/<cluster>`
-directory in it, when you are done.
+`kubeaid-cli` asks before it deletes the K3D cluster, then asks again before
+it deletes the K3D cluster's kubeconfigs and config. Add `--yes` to delete
+both without asking.
+
+`$DEMO_DIR` keeps the configuration and logs until you remove it. The branch
+and files the bootstrap pushed to your fork stay there too; delete the fork,
+or the `k8s/<cluster>` directory in it, when you are done.
 
 ## If something goes wrong
 

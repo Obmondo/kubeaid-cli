@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 
 	coreV1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -17,6 +16,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/commandexecutor"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 )
 
@@ -24,7 +24,7 @@ func TestCluster(ctx context.Context) {
 	// Ensure that required runtime dependencies are installed.
 	if err := utils.EnsureRuntimeDependencyInstalled(ctx, "cilium-cli"); err != nil {
 		slog.ErrorContext(ctx, "Runtime dependency unavailable", slog.String("error", err.Error()))
-		os.Exit(1)
+		failure.Exit()
 	}
 
 	// Set the KUBECONFIG environment variable to the main cluster's kubeconfig.

@@ -1,4 +1,45 @@
 - - -
+## v0.33.1 - 2026-12-04
+#### Features
+- (**cli**) add -v and --version, only `kubeaid-cli version` worked and the usual flags failed - (23b6e63) - Shivam
+- (**cli**) print the version, platform and log file when the CLI fails, so failure reports have what we need to debug them - (0481e9c) - Shivam
+- (**docker**) say how to fix Docker and check for cgroup v2, k3s failed at bootstrap with no clear reason on cgroup v1 hosts - (a1d41e7) - Shivam
+- (**k8s**) require Kubernetes 1.35 or newer, and drop what only older versions needed - (d2a6182) - Ashish Jaiswal
+- (**k8s**) support Kubernetes 1.37, and make an end-of-life version block only cluster bootstrap - (5722595) - Ashish Jaiswal
+- (**prompt**) check Docker before the config questions, users answered everything only to find out at bootstrap it couldn't be used - (6727d5b) - Shivam
+#### Bug Fixes
+- (**delete**) actually unpause the Cluster, a paused one never got deleted and the move retries couldn't recover - (bba7682) - Ashish Jaiswal
+- (**deps**) build with Go 1.26.11 and bump x/net, x/crypto, klauspost/compress and Helm, govulncheck found 25 fixable vulnerabilities the code calls - (f70efe3) - Ashish Jaiswal
+- (**deps**) bump argo-cd, grpc, go-jose, containerd and OpenTelemetry, 16 Dependabot alerts were open on them including a critical one - (2edf491) - Ashish Jaiswal
+- (**git**) clear the YubiKey touch line before a failed clone exits, it stayed on screen above the error - (324863a) - Shivam
+- (**k3d**) run the management cluster on k3s v1.37.3, KubeAid now ships Cluster API v1.13 - (0b519cd) - Ashish Jaiswal
+- (**k3d**) pin the management cluster to k3s v1.34.13, the latest k3s is newer than Cluster API supports - (1dc1c06) - Ashish Jaiswal
+- (**k3d**) use k3s images that exist for local installs and time out k3s lookups, a new k8s patch broke local bootstrap until k3s caught up - (271c379) - Shivam
+- (**templates**) drop blank first and last lines that fail yamllint - (4f147b2) - iminfinity
+#### Continuous Integration
+- scan every release build with govulncheck, one CI job per platform - (7460f16) - Ashish Jaiswal
+- scan the release binaries with govulncheck, the source scan runs the CI runner out of memory - (81e0cc8) - Ashish Jaiswal
+- run govulncheck on pull requests, Dependabot misses Go standard library bugs and can't tell whether vulnerable code is called - (2825f99) - Ashish Jaiswal
+- switch secret scanning from gitleaks to betterleaks - (630256b) - Divyam Azad
+- scan pull requests for secrets with gitleaks - (75bdb64) - Divyam Azad
+#### Refactoring
+- (**cli**) return errors from command hooks to main instead of exiting, so each error prints once without usage text - (23c9961) - Shivam
+
+- - -
+
+## v0.33.0 - 2026-12-03
+#### Features
+- (**helm**) show what is blocking a failed Helm install - (0a029b7) - Shivam
+- (**render**) add default labels to generated node-groups - (332475c) - kaffie-1517
+#### Bug Fixes
+- (**hetzner**) take ZFS pool sizes from general.yaml, drop 200 GB floor - (a332037) - Ashish Jaiswal
+- (**k3d**) use registry proxy v0.10 and bind it to localhost - (fe079de) - Shivam
+- (**netbird**) enable PKCE login for the NetBird mobile apps - (b32ddc2) - Ashish Jaiswal
+#### Miscellaneous Chores
+- (**config**) refresh the embedded K8s EOL snapshot - (2775c39) - Ashish Jaiswal
+
+- - -
+
 ## v0.32.0 - 2026-11-24
 #### Features
 - (**snapshot-controller**) replace external-snapshotter with KubeAid's chart - (20457d3) - Ashish Jaiswal
