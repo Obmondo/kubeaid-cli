@@ -5,7 +5,6 @@ package kubernetes
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,7 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 	caphV1Beta1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta1"
 	coreV1 "k8s.io/api/core/v1"
-	k8sAPIErrors "k8s.io/apimachinery/pkg/api/errors"
 	metaV1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	kubeadmConstants "k8s.io/kubernetes/cmd/kubeadm/app/constants"
@@ -189,111 +187,6 @@ func TestGetClusterResource(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantPhase, got.Status.Phase)
-		})
-	}
-}
-
-func TestUnpauseCluster(t *testing.T) {
-	// Mutates ParsedGeneralConfig.Cluster.Name and Obmondo — sequential only.
-	scheme := newClusterAPITestScheme(t)
-
-	newCluster := func(paused bool, annotations map[string]string) *clusterAPIV1Beta1.Cluster {
-		return &clusterAPIV1Beta1.Cluster{
-			ObjectMeta: metaV1.ObjectMeta{
-				Name:        testClusterName,
-				Namespace:   testCapiClusterNamespace,
-				Annotations: annotations,
-			},
-			Spec: clusterAPIV1Beta1.ClusterSpec{Paused: paused},
-		}
-	}
-
-	tests := []struct {
-		name            string
-		cluster         *clusterAPIV1Beta1.Cluster
-		patchErr        error
-		wantPatched     bool
-		wantErr         bool
-		wantNotFound    bool
-		wantAnnotations map[string]string
-	}{
-		{
-			name:        "clears spec.paused",
-			cluster:     newCluster(true, nil),
-			wantPatched: true,
-		},
-		{
-			name: "removes the paused annotation and keeps the others",
-			cluster: newCluster(false, map[string]string{
-				clusterAPIV1Beta1.PausedAnnotation: "",
-				"acme.com/team":                    "platform",
-			}),
-			wantPatched:     true,
-			wantAnnotations: map[string]string{"acme.com/team": "platform"},
-		},
-		{
-			name:    "leaves an unpaused Cluster alone",
-			cluster: newCluster(false, nil),
-		},
-		{
-			name:         "returns a not found error when the Cluster is missing",
-			wantErr:      true,
-			wantNotFound: true,
-		},
-		{
-			name:        "returns the patch error",
-			cluster:     newCluster(true, nil),
-			patchErr:    errors.New("failed calling webhook"),
-			wantPatched: true,
-			wantErr:     true,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			origName := config.ParsedGeneralConfig.Cluster.Name
-			origObmondo := config.ParsedGeneralConfig.Obmondo
-			t.Cleanup(func() {
-				config.ParsedGeneralConfig.Cluster.Name = origName
-				config.ParsedGeneralConfig.Obmondo = origObmondo
-			})
-			config.ParsedGeneralConfig.Cluster.Name = testClusterName
-			config.ParsedGeneralConfig.Obmondo = nil
-
-			builder := crFake.NewClientBuilder().WithScheme(scheme)
-			if tc.cluster != nil {
-				builder = builder.WithObjects(tc.cluster)
-			}
-
-			patched := false
-			fakeClient := builder.WithInterceptorFuncs(interceptor.Funcs{
-				Patch: func(ctx context.Context, c client.WithWatch, obj client.Object,
-					patch client.Patch, opts ...client.PatchOption,
-				) error {
-					patched = true
-					if tc.patchErr != nil {
-						return tc.patchErr
-					}
-					return c.Patch(ctx, obj, patch, opts...)
-				},
-			}).Build()
-
-			err := UnpauseCluster(context.Background(), fakeClient)
-			assert.Equal(t, tc.wantPatched, patched)
-
-			if tc.wantErr {
-				require.Error(t, err)
-				assert.Equal(t, tc.wantNotFound, k8sAPIErrors.IsNotFound(err))
-				return
-			}
-			require.NoError(t, err)
-
-			got := &clusterAPIV1Beta1.Cluster{}
-			require.NoError(t, fakeClient.Get(context.Background(),
-				client.ObjectKey{Name: testClusterName, Namespace: testCapiClusterNamespace}, got,
-			))
-			assert.False(t, got.Spec.Paused)
-			assert.Equal(t, tc.wantAnnotations, got.Annotations)
 		})
 	}
 }
@@ -1558,73 +1451,6 @@ func TestSaveProvisionedClusterKubeconfig(t *testing.T) {
 				require.NoError(t, readErr)
 				assert.Equal(t, tc.wantContent, got)
 			}
-		})
-	}
-}
-
-func TestIsClusterctlMoveExecuted(t *testing.T) {
-	scheme := newClusterAPITestScheme(t)
-
-	tests := []struct {
-		name           string
-		createClientFn func(ctx context.Context, kubeconfigPath string) (client.Client, error)
-		want           bool
-	}{
-		{
-			name: "returns false when client creation fails",
-			createClientFn: func(_ context.Context, _ string) (client.Client, error) {
-				return nil, fmt.Errorf("kubeconfig not found")
-			},
-			want: false,
-		},
-		{
-			name: "returns false when cluster resource does not exist",
-			createClientFn: func(_ context.Context, _ string) (client.Client, error) {
-				return crFake.NewClientBuilder().
-					WithScheme(scheme).
-					Build(), nil
-			},
-			want: false,
-		},
-		{
-			name: "returns true when cluster resource exists",
-			createClientFn: func(_ context.Context, _ string) (client.Client, error) {
-				return crFake.NewClientBuilder().
-					WithScheme(scheme).
-					WithObjects(&clusterAPIV1Beta1.Cluster{
-						ObjectMeta: metaV1.ObjectMeta{
-							Name:      testClusterName,
-							Namespace: testCapiClusterNamespace,
-						},
-					}).
-					Build(), nil
-			},
-			want: true,
-		},
-	}
-
-	// Mutates createKubernetesClientFn, outputPathMainClusterKubeconfig,
-	// and config.ParsedGeneralConfig — sequential only.
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			origFn := createKubernetesClientFn
-			origPath := outputPathMainClusterKubeconfig
-			origName := config.ParsedGeneralConfig.Cluster.Name
-			origObmondo := config.ParsedGeneralConfig.Obmondo
-			t.Cleanup(func() {
-				createKubernetesClientFn = origFn
-				outputPathMainClusterKubeconfig = origPath
-				config.ParsedGeneralConfig.Cluster.Name = origName
-				config.ParsedGeneralConfig.Obmondo = origObmondo
-			})
-
-			createKubernetesClientFn = tc.createClientFn
-			outputPathMainClusterKubeconfig = filepath.Join(t.TempDir(), "kubeconfig.yaml")
-			config.ParsedGeneralConfig.Cluster.Name = testClusterName
-			config.ParsedGeneralConfig.Obmondo = nil
-
-			got := IsClusterctlMoveExecuted(context.Background())
-			assert.Equal(t, tc.want, got)
 		})
 	}
 }

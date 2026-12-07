@@ -59,6 +59,9 @@ var (
 	// descriptor on the same path would overwrite it.
 	LogFile     io.Writer
 	LogFilePath string
+
+	// CommandPath is the running command, e.g. "kubeaid-cli cluster bootstrap".
+	CommandPath string
 )
 
 // GeneralConfigFilePath is where general.yaml lives for this run.

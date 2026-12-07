@@ -10,6 +10,7 @@ import (
 	"github.com/go-logr/logr"
 	k3dLogger "github.com/k3d-io/k3d/v5/pkg/logger"
 	"k8s.io/klog/v2"
+	clusterctlLogger "sigs.k8s.io/cluster-api/cmd/clusterctl/log"
 	controllerRuntimeLogger "sigs.k8s.io/controller-runtime/pkg/log"
 )
 
@@ -39,6 +40,9 @@ func CreateLogger(isDebugModeEnabled bool, writers []io.Writer) {
 	// Route logrus output (used by k3d) to the log file.
 	// configure both the global logger and k3d's private logger.
 	k3dLogger.Log().SetOutput(writers[0])
+
+	// Route clusterctl's logs to the log file: they say how far a failed 'clusterctl move' got.
+	clusterctlLogger.SetLogger(logr.FromSlogHandler(fileHandler))
 
 	// Initialize controller-runtime's (or kubebuilder's) base logger. Otherwise, it'll complain with
 	// some error message.

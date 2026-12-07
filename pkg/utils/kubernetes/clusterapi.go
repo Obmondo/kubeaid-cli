@@ -1438,31 +1438,6 @@ func GetClusterResource(ctx context.Context,
 	return cluster, nil
 }
 
-// UnpauseCluster clears the Cluster's spec.paused and paused annotation. Cluster API doesn't
-// reconcile a paused Cluster, so it won't delete one, and 'clusterctl move' won't start on one.
-func UnpauseCluster(ctx context.Context, clusterClient client.Client) error {
-	cluster, err := GetClusterResource(ctx, clusterClient)
-	if err != nil {
-		return err
-	}
-
-	_, hasPausedAnnotation := cluster.Annotations[clusterAPIV1Beta1.PausedAnnotation]
-	if !cluster.Spec.Paused && !hasPausedAnnotation {
-		return nil
-	}
-
-	patch := client.MergeFrom(cluster.DeepCopy())
-	cluster.Spec.Paused = false
-	delete(cluster.Annotations, clusterAPIV1Beta1.PausedAnnotation)
-
-	if err := clusterClient.Patch(ctx, cluster, patch); err != nil {
-		return utils.WrapError("Failed unpausing Cluster resource", err)
-	}
-
-	slog.InfoContext(ctx, "Unpaused Cluster resource", slog.String("cluster", cluster.Name))
-	return nil
-}
-
 // mainClusterKubeconfigPath is the one way to read where the main cluster's
 // kubeconfig lives: the test override when set, else the constant at call
 // time (re-rooted after config parse, so never copied at init). The raw
@@ -1473,21 +1448,4 @@ func mainClusterKubeconfigPath() string {
 		return outputPathMainClusterKubeconfig
 	}
 	return constants.OutputPathMainClusterKubeconfig
-}
-
-// Returns whether the 'clusterctl move' command has already been executed or not.
-func IsClusterctlMoveExecuted(ctx context.Context) bool {
-	mainClusterClient, err := createKubernetesClientFn(ctx,
-		mainClusterKubeconfigPath(),
-	)
-	// Main cluster isn't reachable,
-	// which means 'clusterctl move' hasn't been executed.
-	if err != nil {
-		return false
-	}
-
-	// If the Cluster resource is found in the main cluster,
-	// that means 'clusterctl move' has been executed.
-	_, err = GetClusterResource(ctx, mainClusterClient)
-	return err == nil
 }

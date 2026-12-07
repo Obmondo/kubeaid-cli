@@ -7,6 +7,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
@@ -61,7 +63,7 @@ type (
 type K3DRuntime interface {
 	ClusterList(ctx context.Context) ([]*k3dTypes.Cluster, error)
 	ClusterCreate(configPath string) error
-	ClusterDelete(configPath string) error
+	ClusterDelete(ctx context.Context, name string) error
 	WriteKubeconfig(ctx context.Context, clusterName, outputPath string) error
 }
 
@@ -85,10 +87,26 @@ func (dockerK3DRuntime) ClusterCreate(configPath string) error {
 	return err
 }
 
-func (dockerK3DRuntime) ClusterDelete(configPath string) error {
-	cmd := cluster.NewCmdClusterDelete()
-	cmd.SetArgs([]string{"--config", configPath})
-	return cmd.Execute()
+// Through k3d's library: its delete command exits the process on any error.
+func (dockerK3DRuntime) ClusterDelete(ctx context.Context, name string) error {
+	k3dCluster, err := k3dClient.ClusterGet(ctx, runtimes.Docker, &k3dTypes.Cluster{Name: name})
+	if errors.Is(err, k3dClient.ClusterGetNoNodesFoundError) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	err = k3dClient.ClusterDelete(ctx, runtimes.Docker, k3dCluster, k3dTypes.ClusterDeleteOpts{SkipRegistryCheck: false})
+	if err != nil {
+		return err
+	}
+
+	// Creating it added it to the default kubeconfig, as k3d does unless told not to.
+	if err := k3dClient.KubeconfigRemoveClusterFromDefaultConfig(ctx, k3dCluster); err != nil {
+		slog.WarnContext(ctx, "Failed removing the k3d cluster from the default kubeconfig", logger.Error(err))
+	}
+	return nil
 }
 
 func (dockerK3DRuntime) WriteKubeconfig(ctx context.Context, clusterName, outputPath string) error {
@@ -337,16 +355,46 @@ func doesK3dClusterExist(ctx context.Context, name string, rt K3DRuntime) (bool,
 	return false, nil
 }
 
-// DeleteK3DCluster deletes the K3D management cluster.
-func DeleteK3DCluster(ctx context.Context) error {
-	return deleteK3DClusterWithRuntime(ctx, constants.OutputPathManagementClusterK3DConfig, DockerRuntime)
+// K3DClusterExists returns whether the named K3D cluster exists.
+func K3DClusterExists(ctx context.Context, name string) (bool, error) {
+	return doesK3dClusterExist(ctx, name, DockerRuntime)
 }
 
-func deleteK3DClusterWithRuntime(ctx context.Context, configPath string, rt K3DRuntime) error {
-	slog.InfoContext(ctx, "Deleting the K3D management cluster")
+// DeleteK3DCluster deletes the named K3D management cluster.
+func DeleteK3DCluster(ctx context.Context, name string) error {
+	return deleteK3DClusterWithRuntime(ctx, name, DockerRuntime)
+}
 
-	if err := rt.ClusterDelete(configPath); err != nil {
-		return fmt.Errorf("deleting k3d cluster: %w", err)
+// ConfiguredClusterName returns the k3d cluster's name in the k3d config file at configPath, or ""
+// when there's no such file.
+func ConfiguredClusterName(configPath string) (string, error) {
+	content, err := os.ReadFile(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading k3d config %s: %w", configPath, err)
+	}
+
+	var k3dConfig struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal(content, &k3dConfig); err != nil {
+		return "", fmt.Errorf("parsing k3d config %s: %w", configPath, err)
+	}
+	if k3dConfig.Metadata.Name == "" {
+		return "", fmt.Errorf("k3d config %s has no metadata.name", configPath)
+	}
+	return k3dConfig.Metadata.Name, nil
+}
+
+func deleteK3DClusterWithRuntime(ctx context.Context, name string, rt K3DRuntime) error {
+	slog.InfoContext(ctx, "Deleting the K3D management cluster", slog.String("name", name))
+
+	if err := rt.ClusterDelete(ctx, name); err != nil {
+		return fmt.Errorf("deleting k3d cluster %s: %w", name, err)
 	}
 
 	return nil
