@@ -19,6 +19,7 @@ import (
 
 	awsCloudProvider "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
+	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
@@ -244,6 +245,9 @@ func detectCloudProviderName() {
 	case config.ParsedGeneralConfig.Cloud.BareMetal != nil:
 		globals.CloudProviderName = constants.CloudProviderBareMetal
 
+	case config.ParsedGeneralConfig.Cloud.BYOH != nil:
+		globals.CloudProviderName = constants.CloudProviderBYOH
+
 	case config.ParsedGeneralConfig.Cloud.Local != nil:
 		globals.CloudProviderName = constants.CloudProviderLocal
 
@@ -268,6 +272,9 @@ func setCloudProvider(ctx context.Context) {
 
 	case constants.CloudProviderHetzner:
 		globals.CloudProvider = hetzner.NewHetznerCloudProvider()
+
+	case constants.CloudProviderBYOH:
+		globals.CloudProvider = byoh.NewBYOHCloudProvider()
 	}
 }
 
@@ -405,8 +412,7 @@ func hydrateVMSpecs(ctx context.Context) {
 			hetznerConfig.NodeGroups.HCloud[i].RootVolumeSize = *machineSpecs.RootVolumeSize
 		}
 
-	case constants.CloudProviderBareMetal:
-	case constants.CloudProviderLocal:
+	case constants.CloudProviderBareMetal, constants.CloudProviderBYOH, constants.CloudProviderLocal:
 		return
 
 	default:

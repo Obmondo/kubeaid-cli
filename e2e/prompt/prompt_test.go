@@ -705,3 +705,108 @@ func parseSecretsConfig(t *testing.T, secrets string) configpkg.SecretsConfig {
 	require.NoError(t, yaml.Unmarshal([]byte(secrets), &cfg))
 	return cfg
 }
+
+// TestBYOH_PromptFlow tests the BYOH provider prompt flow : the BYOH form, then hosts collected
+// with the generic bare-metal flow, then the kube-vip virtual IP.
+func TestBYOH_PromptFlow(t *testing.T) {
+	binary := buildTestBinary(t)
+	sshKeyPath := setupDummySSHKey(t)
+	outputDir := t.TempDir()
+	c, cmd := newConsole(t, binary, outputDir)
+
+	// Step 1 — Cluster basics. BYOH is the last option (index 5) in the provider select.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
+	c.expectString("Cloud provider:")
+	c.selectOption(5)
+
+	c.expectString("Cluster name:")
+	c.sendLine("e2e-byoh")
+
+	c.expectString("joining a NetBird mesh")
+	c.send("n\r")
+
+	// Step 3 — BYOH form : Ubuntu release (default 24.04), then this machine's address.
+	c.expectString("Ubuntu release on the hosts:")
+	c.acceptDefault()
+
+	c.expectString("This machine's address")
+	c.sendLine("192.0.2.1")
+
+	// With the registry reachable, the Kubernetes version is narrowed to the versions Platform9
+	// publishes a bundle for; offline, that question is skipped.
+	if c.expectAnyString("Kubernetes version:", "Control-plane host #1") == "Kubernetes version:" {
+		c.acceptDefault()
+		c.expectString("Control-plane host #1")
+	}
+
+	// Hosts : one control-plane host, one worker in the default "workers" group.
+	c.sendLine("192.0.2.10")
+
+	c.expectString("Add another control-plane host?")
+	c.acceptDefault()
+
+	c.expectString("Control plane configured")
+	c.acceptDefault()
+
+	c.expectString("Add a worker host?")
+	c.send("y\r")
+
+	c.expectString("Worker host #1")
+	c.sendLine("192.0.2.20")
+
+	c.expectString("Add another worker host?")
+	c.acceptDefault()
+
+	c.expectString("Worker node-group name:")
+	c.acceptDefault()
+
+	c.expectString("Workers configured")
+	c.acceptDefault()
+
+	// The virtual IP has no default : it must be a free address, not a host.
+	c.expectString("Control-plane virtual IP:")
+	c.sendLine("192.0.2.100")
+
+	c.expectString("Enable risk exposure monitoring?")
+	c.acceptDefault()
+
+	c.expectString("Enable runtime detection?")
+	c.acceptDefault()
+
+	c.expectString("ArgoCD deploy key")
+	c.sendLine(sshKeyPath)
+
+	c.expectString("KubeAid Config fork URL:")
+	c.acceptDefault()
+
+	c.expectString("Your SSH private key")
+	c.sendLine(sshKeyPath)
+
+	c.expectString("Looks good?")
+	c.acceptDefault()
+
+	c.expectString("Do you want Obmondo support?")
+	c.acceptDefault()
+
+	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
+
+	general := readGeneratedFile(t, outputDir, "general.yaml")
+
+	var generalConfig configpkg.GeneralConfig
+	//nolint:musttag // same as ParseConfigFiles.
+	require.NoError(t, yaml.Unmarshal([]byte(general), &generalConfig), general)
+
+	byohConfig := generalConfig.Cloud.BYOH
+	require.NotNil(t, byohConfig, general)
+	assert.Equal(t, "192.0.2.1", byohConfig.ManagementCluster.APIServerHost)
+	assert.Equal(t, "24.04", byohConfig.OS.Version)
+	assert.Equal(t, "192.0.2.100", byohConfig.ControlPlane.Endpoint.Host)
+	require.Len(t, byohConfig.ControlPlane.Hosts, 1)
+	assert.Equal(t, "192.0.2.10", byohConfig.ControlPlane.Hosts[0].Address)
+	require.Len(t, byohConfig.NodeGroups, 1)
+	assert.Equal(t, "workers", byohConfig.NodeGroups[0].Name)
+	require.Len(t, byohConfig.NodeGroups[0].Hosts, 1)
+	assert.Equal(t, "192.0.2.20", byohConfig.NodeGroups[0].Hosts[0].Address)
+}

@@ -76,6 +76,9 @@ func hydrateSSHKeyPairConfigs() {
 	case constants.CloudProviderHetzner:
 		hydrateSSHKeyPairConfig(&generalConfig.Cloud.Hetzner.SSHKeyPair.SSHKeyPairConfig)
 
+	case constants.CloudProviderBYOH:
+		hydrateBYOHSSHKeyPairConfigs(generalConfig.Cloud.BYOH)
+
 	case constants.CloudProviderBareMetal:
 		bareMetalConfig := generalConfig.Cloud.BareMetal
 
@@ -325,4 +328,21 @@ func publicKeyFileMatchesFingerprint(authorizedKeyFilePath, fingerprint string) 
 	}
 
 	return ssh.FingerprintLegacyMD5(parsedPublicKey) == fingerprint, nil
+}
+
+// hydrateBYOHSSHKeyPairConfigs hydrates the top-level BYOH SSH key and every host's override.
+func hydrateBYOHSSHKeyPairConfigs(byohConfig *config.BYOHConfig) {
+	if byohConfig.SSH.SSHKeyPairConfig != nil {
+		hydrateSSHKeyPairConfig(byohConfig.SSH.SSHKeyPairConfig)
+	}
+
+	byohHosts := append([]*config.BYOHHost{}, byohConfig.ControlPlane.Hosts...)
+	for _, nodeGroup := range byohConfig.NodeGroups {
+		byohHosts = append(byohHosts, nodeGroup.Hosts...)
+	}
+	for _, host := range byohHosts {
+		if (host.SSH != nil) && (host.SSH.SSHKeyPairConfig != nil) {
+			hydrateSSHKeyPairConfig(host.SSH.SSHKeyPairConfig)
+		}
+	}
 }

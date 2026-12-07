@@ -66,6 +66,13 @@ func missingProviderPromptConfig(cfg *PromptedConfig) bool {
 			cfg.BareMetalEndpointHost == "" ||
 			cfg.BareMetalEndpointPort == "" ||
 			len(cfg.BareMetalControlPlaneHosts) == 0
+	case constants.CloudProviderBYOH:
+		return cfg.BareMetalSSHPort == "" ||
+			cfg.BareMetalEndpointHost == "" ||
+			cfg.BareMetalEndpointPort == "" ||
+			len(cfg.BareMetalControlPlaneHosts) == 0 ||
+			cfg.BYOHManagementAPIHost == "" ||
+			cfg.BYOHOSVersion == ""
 	case constants.CloudProviderLocal:
 		return false
 	default:

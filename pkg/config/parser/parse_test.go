@@ -132,6 +132,11 @@ func TestDetectCloudProviderName(t *testing.T) {
 			want: constants.CloudProviderBareMetal,
 		},
 		{
+			name: "BYOH",
+			cfg:  config.CloudConfig{BYOH: &config.BYOHConfig{}},
+			want: constants.CloudProviderBYOH,
+		},
+		{
 			name: "Local",
 			cfg:  config.CloudConfig{Local: &config.LocalConfig{}},
 			want: constants.CloudProviderLocal,
