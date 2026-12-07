@@ -6,7 +6,6 @@ package byoh
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -35,13 +34,10 @@ func agentVersion(sess session) (string, error) {
 // one kubeaid-cli pins, so it matches the BYOH controller. `byohctl rehome` refuses to run when
 // they differ, and an older agent would ignore the host's saved identity. Hosts without the agent
 // are skipped : onboarding installs the right version.
-//
-// Upgrading keeps the host's identity and registration : the package's remove script only cleans
-// up on a real removal.
 func (b *BYOH) EnsureAgentVersions(ctx context.Context) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return errors.New("cloud.byoh is not set in general.yaml")
+		return errNoBYOHConfig
 	}
 	want := AgentVersion(byohConfig)
 	if want == "" {
@@ -64,8 +60,8 @@ func (b *BYOH) ensureAgentVersion(ctx context.Context, h host, want, bundle stri
 	}
 	defer sess.Close()
 
-	if _, err := sess.run("systemctl is-active --quiet " + agentServiceName); err != nil {
-		return nil // Not onboarded yet.
+	if !agentRunning(sess) {
+		return nil // Onboarding installs the right version.
 	}
 
 	have, err := agentVersion(sess)
@@ -100,18 +96,26 @@ func (b *BYOH) ensureAgentVersion(ctx context.Context, h host, want, bundle stri
 func (b *BYOH) NodeRunningOnAnyHost(ctx context.Context) (bool, error) {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return false, errors.New("cloud.byoh is not set in general.yaml")
+		return false, errNoBYOHConfig
 	}
+	running, _ := b.hostsRunningNode(ctx, byohConfig) // CheckHosts reports unreachable hosts.
+	return len(running) > 0, nil
+}
+
+// hostsRunningNode returns the addresses of the hosts that run a Kubernetes node, and of those it
+// couldn't reach.
+func (b *BYOH) hostsRunningNode(ctx context.Context, byohConfig *config.BYOHConfig) (running, unreachable []string) {
 	for _, h := range hosts(byohConfig) {
 		sess, err := b.dial(ctx, h)
 		if err != nil {
-			continue // CheckHosts reports unreachable hosts.
+			unreachable = append(unreachable, h.address)
+			continue
 		}
 		_, err = sess.run(runsNodeQuery)
 		_ = sess.Close()
 		if err == nil {
-			return true, nil
+			running = append(running, h.address)
 		}
 	}
-	return false, nil
+	return running, unreachable
 }

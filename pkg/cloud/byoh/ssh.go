@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"k8c.io/kubeone/pkg/executor"
@@ -29,8 +30,6 @@ type dialFunc func(ctx context.Context, h host) (session, error)
 
 const sshTimeout = 10 * time.Second
 
-// dialSSH logs into the host as root, with the host's private key or, when there's none, the SSH
-// agent.
 func dialSSH(ctx context.Context, h host) (session, error) {
 	opts := kubeonessh.Opts{
 		Context:    ctx,
@@ -68,7 +67,7 @@ func (s *sshSession) run(cmd string) (string, error) {
 
 func (s *sshSession) runScript(script string) (string, error) {
 	output := &limitedBuffer{limit: maxScriptOutput}
-	exitCode, err := s.connection.POpen("bash -s", stringReader(script), output, output)
+	exitCode, err := s.connection.POpen("bash -s", strings.NewReader(script), output, output)
 	if err != nil {
 		return output.String(), fmt.Errorf("running script: %w", err)
 	}

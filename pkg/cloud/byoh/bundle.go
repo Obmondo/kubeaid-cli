@@ -11,9 +11,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 // ErrBundleNotFound means the registry answered, and has no Kubernetes bundle for the requested
@@ -39,29 +41,16 @@ func CheckKubernetesBundle(ctx context.Context, httpClient *http.Client, ref str
 	if !ok {
 		return fmt.Errorf("bundle reference %q has no registry", ref)
 	}
-	cut := strings.LastIndex(repoAndTag, ":")
-	if cut < 0 {
+	repo, tag, ok := cutLast(repoAndTag, ":")
+	if !ok {
 		return fmt.Errorf("bundle reference %q has no tag", ref)
 	}
-	repo, tag := repoAndTag[:cut], repoAndTag[cut+1:]
 
 	manifestURL := fmt.Sprintf("https://%s/v2/%s/manifests/%s", registry, repo, tag)
-	status, challenge, err := headManifest(ctx, httpClient, manifestURL, "")
+	status, _, err := registryRequest(ctx, httpClient, http.MethodHead, manifestURL, repo)
 	if err != nil {
 		return err
 	}
-
-	if status == http.StatusUnauthorized && challenge != "" {
-		token, err := anonymousToken(ctx, httpClient, challenge, repo)
-		if err != nil {
-			return err
-		}
-		status, _, err = headManifest(ctx, httpClient, manifestURL, token)
-		if err != nil {
-			return err
-		}
-	}
-
 	switch {
 	case status == http.StatusOK:
 		return nil
@@ -78,25 +67,55 @@ func deniedMeansMissing(registry string, status int) bool {
 	return registry == "quay.io" && (status == http.StatusUnauthorized || status == http.StatusForbidden)
 }
 
+func cutLast(s, sep string) (before, after string, found bool) {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+len(sep):], true
+}
+
 const manifestAccept = "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, " +
 	"application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json"
 
-func headManifest(ctx context.Context, httpClient *http.Client, manifestURL, token string) (int, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, manifestURL, http.NoBody)
-	if err != nil {
-		return 0, "", err
-	}
-	req.Header.Set("Accept", manifestAccept)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+// registryRequest sends a request to the registry, with an anonymous pull token for repo when the
+// registry asks for one. It returns the status and (up to 1 MiB of) the body.
+func registryRequest(ctx context.Context, httpClient *http.Client, method, url, repo string) (int, []byte, error) {
+	send := func(token string) (*http.Response, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, method, url, http.NoBody)
+		if err != nil {
+			return nil, nil, err
+		}
+		req.Header.Set("Accept", manifestAccept)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			return nil, nil, fmt.Errorf("reaching %s: %w", url, err)
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return resp, body, err
 	}
 
-	resp, err := httpClient.Do(req)
+	resp, body, err := send("")
 	if err != nil {
-		return 0, "", fmt.Errorf("reaching %s: %w", manifestURL, err)
+		return 0, nil, err
 	}
-	defer resp.Body.Close()
-	return resp.StatusCode, resp.Header.Get("WWW-Authenticate"), nil
+	challenge := resp.Header.Get("WWW-Authenticate")
+	if resp.StatusCode != http.StatusUnauthorized || challenge == "" {
+		return resp.StatusCode, body, nil
+	}
+
+	token, err := anonymousToken(ctx, httpClient, challenge, repo)
+	if err != nil {
+		return 0, nil, err
+	}
+	if resp, body, err = send(token); err != nil {
+		return 0, nil, err
+	}
+	return resp.StatusCode, body, nil
 }
 
 // anonymousToken follows a `Bearer realm=...,service=...` challenge for pull access to repo.
@@ -158,26 +177,18 @@ func parseChallenge(challenge string) map[string]string {
 // DefaultBundleCheckClient is used by config validation.
 var DefaultBundleCheckClient = &http.Client{Timeout: 15 * time.Second}
 
-// KubernetesBundleVersions lists the Kubernetes versions the registry has a BYOH bundle for, for
-// the Ubuntu release and architecture, newest first. Only vMAJOR.MINOR.PATCH tags count.
-func KubernetesBundleVersions(ctx context.Context, httpClient *http.Client, registry, osVersion, arch string) ([]string, error) {
-	ref := KubernetesBundleRef(registry, osVersion, arch, "x")
-	host, repoAndTag, _ := strings.Cut(ref, "/")
-	repo := repoAndTag[:strings.LastIndex(repoAndTag, ":")]
+// SupportedKubernetesBundleVersions lists the Kubernetes versions the registry has a BYOH bundle
+// for, for the Ubuntu release and architecture, newest first, from minimum (vMAJOR.MINOR) on.
+func SupportedKubernetesBundleVersions(ctx context.Context, httpClient *http.Client,
+	registry, osVersion, arch, minimum string,
+) ([]string, error) {
+	host, repoAndTag, _ := strings.Cut(KubernetesBundleRef(registry, osVersion, arch, "x"), "/")
+	repo, _, _ := cutLast(repoAndTag, ":")
 
 	tagsURL := fmt.Sprintf("https://%s/v2/%s/tags/list", host, repo)
-	body, status, challenge, err := getJSON(ctx, httpClient, tagsURL, "")
+	status, body, err := registryRequest(ctx, httpClient, http.MethodGet, tagsURL, repo)
 	if err != nil {
 		return nil, err
-	}
-	if status == http.StatusUnauthorized && challenge != "" {
-		token, err := anonymousToken(ctx, httpClient, challenge, repo)
-		if err != nil {
-			return nil, err
-		}
-		if body, status, _, err = getJSON(ctx, httpClient, tagsURL, token); err != nil {
-			return nil, err
-		}
 	}
 	switch {
 	case status == http.StatusOK:
@@ -193,85 +204,19 @@ func KubernetesBundleVersions(ctx context.Context, httpClient *http.Client, regi
 	if err := json.Unmarshal(body, &tags); err != nil {
 		return nil, fmt.Errorf("decoding the tags of %s: %w", repo, err)
 	}
+	return supportedVersions(tags.Tags, minimum), nil
+}
 
-	versions := []*semver{}
-	for _, tag := range tags.Tags {
-		if v, ok := parseSemver(tag); ok {
-			versions = append(versions, v)
+// supportedVersions keeps the vMAJOR.MINOR.PATCH tags (no test or pre-release builds) from
+// minimum on, newest first.
+func supportedVersions(tags []string, minimum string) []string {
+	versions := []string{}
+	for _, tag := range tags {
+		if semver.IsValid(tag) && semver.Canonical(tag) == tag && semver.Prerelease(tag) == "" &&
+			semver.Compare(tag, minimum) >= 0 {
+			versions = append(versions, tag)
 		}
 	}
-	sort.Slice(versions, func(i, j int) bool { return versions[j].less(versions[i]) })
-
-	names := make([]string, 0, len(versions))
-	for _, v := range versions {
-		names = append(names, v.tag)
-	}
-	return names, nil
-}
-
-func getJSON(ctx context.Context, httpClient *http.Client, url, token string) ([]byte, int, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-	if err != nil {
-		return nil, 0, "", err
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return nil, 0, "", fmt.Errorf("reaching %s: %w", url, err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return body, resp.StatusCode, resp.Header.Get("WWW-Authenticate"), err
-}
-
-type semver struct {
-	tag                 string
-	major, minor, patch int
-}
-
-func (v *semver) less(other *semver) bool {
-	if v.major != other.major {
-		return v.major < other.major
-	}
-	if v.minor != other.minor {
-		return v.minor < other.minor
-	}
-	return v.patch < other.patch
-}
-
-// parseSemver accepts vMAJOR.MINOR.PATCH only, so test or pre-release tags don't count as versions.
-func parseSemver(tag string) (*semver, bool) {
-	var v semver
-	if n, err := fmt.Sscanf(tag, "v%d.%d.%d", &v.major, &v.minor, &v.patch); err != nil || n != 3 {
-		return nil, false
-	}
-	if fmt.Sprintf("v%d.%d.%d", v.major, v.minor, v.patch) != tag {
-		return nil, false
-	}
-	v.tag = tag
-	return &v, true
-}
-
-// SupportedKubernetesBundleVersions is KubernetesBundleVersions without the versions older than
-// minimum (vMAJOR.MINOR), which kubeaid-cli no longer bootstraps.
-func SupportedKubernetesBundleVersions(ctx context.Context, httpClient *http.Client,
-	registry, osVersion, arch, minimum string,
-) ([]string, error) {
-	versions, err := KubernetesBundleVersions(ctx, httpClient, registry, osVersion, arch)
-	if err != nil {
-		return nil, err
-	}
-	floor, ok := parseSemver(minimum + ".0")
-	if !ok {
-		return versions, nil
-	}
-	supported := []string{}
-	for _, version := range versions {
-		if v, _ := parseSemver(version); !v.less(floor) {
-			supported = append(supported, version)
-		}
-	}
-	return supported, nil
+	slices.SortFunc(versions, func(a, b string) int { return semver.Compare(b, a) })
+	return versions
 }

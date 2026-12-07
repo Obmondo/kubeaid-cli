@@ -8,8 +8,6 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"fmt"
-	"io"
-	"strings"
 	"text/template"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
@@ -25,15 +23,12 @@ type installAgentParams struct {
 	OSVersion string
 	Arch      string
 
-	// Namespace the agent registers its ByoHost in.
 	Namespace string
 	// Labels for the ByoHost, as comma-separated key=value pairs.
 	Labels string
 	// NodeIP pins kubelet's --node-ip. Empty leaves kubelet's default.
-	NodeIP string
-	// APIServer is the Kubernetes API the agent will talk to.
-	APIServer string
-	// Base64 of the bootstrap kubeconfig BYOH issued for this host.
+	NodeIP                    string
+	APIServer                 string
 	BootstrapKubeconfigBase64 string
 
 	AgentBundle   string
@@ -86,8 +81,4 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 
 func (b *limitedBuffer) String() string {
 	return string(b.buf)
-}
-
-func stringReader(s string) io.Reader {
-	return strings.NewReader(s)
 }

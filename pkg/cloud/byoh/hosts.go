@@ -5,7 +5,6 @@ package byoh
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -89,7 +88,7 @@ func normalizeHostName(name string) (string, error) {
 func (b *BYOH) Inventory(ctx context.Context) (Inventory, error) {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return nil, errors.New("cloud.byoh is not set in general.yaml")
+		return nil, errNoBYOHConfig
 	}
 
 	inventory := Inventory{}
@@ -98,12 +97,8 @@ func (b *BYOH) Inventory(ctx context.Context) (Inventory, error) {
 		if err != nil {
 			return nil, err
 		}
-		rawHostName, err := sess.run("hostname")
+		hostName, err := readHostName(sess)
 		_ = sess.Close()
-		if err != nil {
-			return nil, fmt.Errorf("reading the host name of %s: %w", h.address, err)
-		}
-		hostName, err := normalizeHostName(rawHostName)
 		if err != nil {
 			return nil, fmt.Errorf("host %s: %w", h.address, err)
 		}
@@ -115,14 +110,13 @@ func (b *BYOH) Inventory(ctx context.Context) (Inventory, error) {
 // UnregisteredHosts lists the hosts of the inventory with no ByoHost on the target cluster yet,
 // as "<host name> (<pool>)".
 func UnregisteredHosts(ctx context.Context, target Target, inventory Inventory) ([]string, error) {
-	byoHosts := &unstructured.UnstructuredList{}
-	byoHosts.SetGroupVersionKind(byoHostListGVK)
-	if err := target.Client.List(ctx, byoHosts, client.InNamespace(target.Namespace)); err != nil {
-		return nil, fmt.Errorf("listing ByoHosts: %w", err)
+	byoHosts, err := listByoHosts(ctx, target.Client, target.Namespace)
+	if err != nil {
+		return nil, err
 	}
 	// A moved host is registered already, in its old pool : onboarding relabels it.
 	moved := map[string]bool{}
-	for _, move := range poolMoves(byoHosts.Items, inventory) {
+	for _, move := range poolMoves(byoHosts, inventory) {
 		moved[move.HostName] = true
 	}
 	unregistered := Inventory{}
@@ -131,7 +125,7 @@ func UnregisteredHosts(ctx context.Context, target Target, inventory Inventory) 
 			unregistered[hostName] = pool
 		}
 	}
-	return missingByoHosts(byoHosts.Items, unregistered), nil
+	return missingByoHosts(byoHosts, unregistered), nil
 }
 
 // PoolMove is a registered host that general.yaml now lists in another pool.
@@ -145,12 +139,11 @@ type PoolMove struct {
 // moved host still runs a node of its old pool : relabeling it would leave that node in the wrong
 // pool.
 func PoolMoves(ctx context.Context, target Target, inventory Inventory) ([]PoolMove, error) {
-	byoHosts := &unstructured.UnstructuredList{}
-	byoHosts.SetGroupVersionKind(byoHostListGVK)
-	if err := target.Client.List(ctx, byoHosts, client.InNamespace(target.Namespace)); err != nil {
-		return nil, fmt.Errorf("listing ByoHosts: %w", err)
+	byoHosts, err := listByoHosts(ctx, target.Client, target.Namespace)
+	if err != nil {
+		return nil, err
 	}
-	moves := poolMoves(byoHosts.Items, inventory)
+	moves := poolMoves(byoHosts, inventory)
 
 	var attached []string
 	for _, move := range moves {
@@ -197,7 +190,7 @@ func relabelMovedHosts(ctx context.Context, target Target, inventory Inventory) 
 	}
 	for _, move := range moves {
 		byoHost := &unstructured.Unstructured{}
-		byoHost.SetGroupVersionKind(byoHostListGVK.GroupVersion().WithKind("ByoHost"))
+		byoHost.SetGroupVersionKind(byoHostGVK)
 		byoHost.SetNamespace(target.Namespace)
 		byoHost.SetName(move.ByoHost)
 		patch := fmt.Appendf(nil, `{"metadata":{"labels":{%q:%q}}}`, constants.BYOHPoolLabel, move.To)

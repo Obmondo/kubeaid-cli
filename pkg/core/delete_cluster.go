@@ -89,9 +89,7 @@ func deleteCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 		moveClusterAPIObjects(ctx, reversePivotMove())
 	}
 
-	// BYOH : after clusterctl move, the agents talk to the main cluster, which is about to go. Point
-	// them back at the management cluster, so BYOH can reset each host as it releases it. Hosts
-	// already pointing there are skipped, so this also covers clusters that were never moved.
+	// The main cluster is about to go : BYOH resets each host from the management cluster.
 	if provider := byohProvider(); provider != nil {
 		bar.Describe("Pointing the BYOH agents back at k3d")
 		rehomeBYOHHosts(ctx, provider, byohManagementTarget(ctx), "management cluster")
@@ -236,11 +234,7 @@ func deleteMainCluster(ctx context.Context) {
 		slog.InfoContext(ctx, "Deleted HetznerBareMetalHosts")
 	}
 
-	// BYOH resets every host (kubeadm reset, Kubernetes packages removed) as it releases it, but
-	// leaves the agent installed and registered, so the hosts can be reused. The reset runs on the
-	// hosts after Cluster API counts the Machines as deleted : wait for it while the management
-	// cluster is still up, since deleting k3d next would leave a host that hasn't finished with its
-	// node, and onboarding would refuse that host next time.
+	// Deleting k3d before the hosts are reset would leave them with a node.
 	if provider := byohProvider(); provider != nil {
 		release := bar.InProgress("Waiting for the BYOH hosts to be reset")
 		err := provider.WaitUntilHostsReset(ctx)

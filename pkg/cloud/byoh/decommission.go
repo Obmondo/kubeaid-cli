@@ -28,11 +28,9 @@ var machineGVK = schema.GroupVersionKind{Group: "cluster.x-k8s.io", Version: "v1
 
 // RemovedHost is a host registered with the cluster that general.yaml no longer lists.
 type RemovedHost struct {
-	// ByoHost name, and the host name it was registered under.
 	ByoHost, HostName string
 	Pool              string
-	// Machine the host is attached to, if any.
-	Machine string
+	Machine           string
 	// Address is where to SSH to : the IP the agent reported for the host's default interface.
 	Address string
 }
@@ -40,14 +38,13 @@ type RemovedHost struct {
 // RemovedHosts lists the ByoHosts on the target cluster that kubeaid-cli onboarded (they carry a
 // pool label) but whose host isn't in the inventory any more.
 func RemovedHosts(ctx context.Context, target Target, inventory Inventory) ([]RemovedHost, error) {
-	byoHosts := &unstructured.UnstructuredList{}
-	byoHosts.SetGroupVersionKind(byoHostListGVK)
-	if err := target.Client.List(ctx, byoHosts, client.InNamespace(target.Namespace)); err != nil {
-		return nil, fmt.Errorf("listing ByoHosts: %w", err)
+	byoHosts, err := listByoHosts(ctx, target.Client, target.Namespace)
+	if err != nil {
+		return nil, err
 	}
 
 	var removed []RemovedHost
-	for _, byoHost := range byoHosts.Items {
+	for _, byoHost := range byoHosts {
 		pool, ok := byoHost.GetLabels()[constants.BYOHPoolLabel]
 		if !ok {
 			continue // Not onboarded by kubeaid-cli.
@@ -129,10 +126,9 @@ func MarkForRemoval(ctx context.Context, target Target, removed []RemovedHost) e
 	return nil
 }
 
-// DeleteMachines deletes the Machines of the removed hosts. Run it once the new replica counts are
-// applied : a scale-down picks the marked Machines already, but when the replicas stay the same
-// (a spare host takes over) nothing else deletes them. Cluster API counts a deleting Machine as
-// a replica, so this never removes more nodes than the scale-down.
+// DeleteMachines runs after the new replica counts are applied : when the replicas stay the same
+// (a spare host takes over), no scale-down deletes the marked Machines. Cluster API counts a
+// deleting Machine as a replica, so this never removes more nodes than the scale-down.
 func DeleteMachines(ctx context.Context, target Target, removed []RemovedHost) error {
 	for _, host := range removed {
 		if host.Machine == "" {
@@ -157,7 +153,7 @@ func WaitUntilReleased(ctx context.Context, target Target, removed []RemovedHost
 		attached = attached[:0]
 		for _, host := range removed {
 			byoHost := &unstructured.Unstructured{}
-			byoHost.SetGroupVersionKind(byoHostListGVK.GroupVersion().WithKind("ByoHost"))
+			byoHost.SetGroupVersionKind(byoHostGVK)
 			err := target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: host.ByoHost}, byoHost)
 			switch {
 			case apierrors.IsNotFound(err):
@@ -183,7 +179,7 @@ func WaitUntilReleased(ctx context.Context, target Target, removed []RemovedHost
 func (b *BYOH) Decommission(ctx context.Context, target Target, removed []RemovedHost) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return errors.New("cloud.byoh is not set in general.yaml")
+		return errNoBYOHConfig
 	}
 
 	for _, host := range removed {
@@ -197,7 +193,7 @@ func (b *BYOH) Decommission(ctx context.Context, target Target, removed []Remove
 			kind schema.GroupVersionKind
 			name string
 		}{
-			{byoHostListGVK.GroupVersion().WithKind("ByoHost"), host.ByoHost},
+			{byoHostGVK, host.ByoHost},
 			{bootstrapKubeconfigGVK, "kubeaid-" + host.HostName},
 		} {
 			obj := &unstructured.Unstructured{}
@@ -228,13 +224,12 @@ func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, re
 	defer sess.Close()
 
 	// The address is the last one the agent reported : DHCP may have handed it to another host since.
-	rawHostName, err := sess.run("hostname")
+	hostName, err := readHostName(sess)
 	if err != nil {
-		return fmt.Errorf("reading the host name: %w", err)
+		return err
 	}
-	if hostName, err := normalizeHostName(rawHostName); err != nil || hostName != removed.HostName {
-		return fmt.Errorf("%s is now host %q, not %s : left it alone", removed.Address, strings.TrimSpace(rawHostName),
-			removed.HostName)
+	if hostName != removed.HostName {
+		return fmt.Errorf("%s is now host %s, not %s : left it alone", removed.Address, hostName, removed.HostName)
 	}
 
 	if _, err := sess.run("dpkg --purge pf9-byohost-agent"); err != nil {

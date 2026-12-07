@@ -91,7 +91,6 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	}
 	bar.Describe(devEnvPhaseTitle)
 
-	// BYOH : check the hosts before anything gets created, like the KubeOne provider does.
 	if provider := byohProvider(); provider != nil {
 		preflightBYOHHosts(ctx, provider)
 	}
@@ -481,16 +480,12 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 		)
 
 	case !args.SkipClusterctlMove && !isClusterPivoted(ctx):
-		// BYOH : every agent has to run the controller's version, and every host has to be movable,
-		// before anything moves.
 		if provider := byohProvider(); provider != nil {
 			prepareBYOHMove(ctx, provider, byohManagementTarget(ctx).Client)
 		}
 		pivotCluster(ctx, provisionedClusterClient)
 	}
 
-	// BYOH : after the move, point every agent at the main cluster (its virtual IP), keeping each
-	// host's identity. Hosts already rehomed by a previous run are skipped.
 	if provider := byohProvider(); provider != nil && isClusterPivoted(ctx) {
 		rehomeBYOHHosts(ctx, provider, byohWorkloadTarget(ctx), "main cluster")
 	}
@@ -560,8 +555,7 @@ func provisionMainClusterUsingClusterAPI(ctx context.Context) {
 		}
 	}
 
-	// BYOH : install the agent on the hosts, so they register as ByoHosts for the Machines to
-	// claim. The ByoMachineTemplates were synced with the capi-cluster app already.
+	// The hosts register as ByoHosts for the Machines to claim.
 	if provider := byohProvider(); provider != nil {
 		onboardBYOHHosts(ctx, provider, byohManagementTarget(ctx))
 	}

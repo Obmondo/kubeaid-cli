@@ -6,7 +6,6 @@ package byoh
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -25,8 +24,7 @@ var preflightScript = template.Must(template.New("preflight.sh").Parse(preflight
 type preflightParams struct {
 	OSVersion string
 	Arch      string
-	// NodeIP is the host's privateAddress, if any.
-	NodeIP string
+	NodeIP    string
 	// URLs the host must reach : the cluster running Cluster API (for the agent) and, when BYOH
 	// installs Kubernetes, the bundle registry.
 	APIServer        string
@@ -35,15 +33,12 @@ type preflightParams struct {
 	CheckVIPIsUnused bool
 }
 
-// CheckHosts verifies every host before anything is created on it, the way the KubeOne provider
-// checks its servers : SSH works, the OS and architecture match general.yaml, cgroup v2 is in use,
-// host names are valid and unique, the host reaches the cluster its agent will talk to and the
-// bundle registry, and (before the cluster exists) nothing answers on the control-plane virtual
-// IP. Every problem on every host is reported at once.
+// CheckHosts checks every host before anything is created on it (see templates/preflight.sh.tmpl),
+// and that host names are valid and unique. Every problem on every host is reported at once.
 func (b *BYOH) CheckHosts(ctx context.Context, apiServer string, checkVIPIsUnused bool) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return errors.New("cloud.byoh is not set in general.yaml")
+		return errNoBYOHConfig
 	}
 
 	bundleRegistry := ""
@@ -100,22 +95,15 @@ func (b *BYOH) checkHost(ctx context.Context, h host, params preflightParams) ([
 	defer sess.Close()
 
 	var problems []string
-	hostName := ""
-	rawHostName, err := sess.run("hostname")
-	switch {
-	case err != nil:
-		problems = append(problems, "reading the host name: "+err.Error())
-	default:
-		if hostName, err = normalizeHostName(rawHostName); err != nil {
-			problems = append(problems, err.Error())
-		}
+	hostName, err := readHostName(sess)
+	if err != nil {
+		problems = append(problems, err.Error())
 	}
 
 	var script strings.Builder
 	if err := preflightScript.Execute(&script, params); err != nil {
 		return append(problems, "rendering the checks: "+err.Error()), hostName
 	}
-	// The script prints one "PROBLEM: ..." line per failed check and always exits 0.
 	output, err := sess.runScript(script.String())
 	if err != nil {
 		return append(problems, "running the checks: "+err.Error()+"\n"+output), hostName

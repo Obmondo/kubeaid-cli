@@ -6,7 +6,6 @@ package byoh
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -32,11 +31,33 @@ var (
 	byoHostListGVK = schema.GroupVersionKind{
 		Group: "infrastructure.cluster.x-k8s.io", Version: "v1beta1", Kind: "ByoHostList",
 	}
+	byoHostGVK = byoHostListGVK.GroupVersion().WithKind("ByoHost")
 )
 
+func listByoHosts(ctx context.Context, c client.Client, namespace string) ([]unstructured.Unstructured, error) {
+	byoHosts := &unstructured.UnstructuredList{}
+	byoHosts.SetGroupVersionKind(byoHostListGVK)
+	if err := c.List(ctx, byoHosts, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("listing ByoHosts: %w", err)
+	}
+	return byoHosts.Items, nil
+}
+
+// readHostName returns the host's name as BYOH normalizes it.
+func readHostName(sess session) (string, error) {
+	rawHostName, err := sess.run("hostname")
+	if err != nil {
+		return "", fmt.Errorf("reading the host name: %w", err)
+	}
+	return normalizeHostName(rawHostName)
+}
+
+func agentRunning(sess session) bool {
+	_, err := sess.run("systemctl is-active --quiet " + agentServiceName)
+	return err == nil
+}
+
 const (
-	// The controller writes the bootstrap credential within seconds of the BootstrapKubeconfig
-	// being created.
 	credentialTimeout = 2 * time.Minute
 	// After the package is installed, the agent has to get its CSR approved and register.
 	registrationTimeout = 5 * time.Minute
@@ -56,13 +77,12 @@ var pollInterval = 3 * time.Second
 type Inventory map[string]string
 
 // OnboardHosts installs the BYOH agent on every host in general.yaml that doesn't run it yet, and
-// waits until each host is registered as a ByoHost in its pool on the target cluster. Hosts that
-// already run the agent are left alone, so running it again (e.g. after adding a host) only touches
-// the new ones. It returns the hosts general.yaml lists.
+// waits until each host is registered as a ByoHost in its pool on the target cluster. It returns
+// the hosts general.yaml lists.
 func (b *BYOH) OnboardHosts(ctx context.Context, target Target) (Inventory, error) {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return nil, errors.New("cloud.byoh is not set in general.yaml")
+		return nil, errNoBYOHConfig
 	}
 	if err := target.validate(); err != nil {
 		return nil, err
@@ -114,16 +134,12 @@ func (b *BYOH) onboardHost(ctx context.Context, h host, params onboardHostParams
 	}
 	defer sess.Close()
 
-	rawHostName, err := sess.run("hostname")
-	if err != nil {
-		return "", fmt.Errorf("reading the host name: %w", err)
-	}
-	hostName, err := normalizeHostName(rawHostName)
+	hostName, err := readHostName(sess)
 	if err != nil {
 		return "", err
 	}
 
-	if _, err := sess.run("systemctl is-active --quiet " + agentServiceName); err == nil {
+	if agentRunning(sess) {
 		return hostName, adoptRunningAgent(ctx, sess, params.Target, hostName)
 	}
 
@@ -255,18 +271,16 @@ func waitForCredentialSecretRef(ctx context.Context, c client.Client, key client
 	return secretName, err
 }
 
-// waitForByoHosts waits until every expected host has registered a ByoHost in its pool. The agent
-// names a ByoHost "<host name>-<random suffix>".
+// waitForByoHosts waits until every expected host has registered a ByoHost in its pool.
 func waitForByoHosts(ctx context.Context, c client.Client, namespace string, expected Inventory) error {
 	var missing []string
 	err := poll(ctx, registrationTimeout, func() (bool, error) {
-		byoHosts := &unstructured.UnstructuredList{}
-		byoHosts.SetGroupVersionKind(byoHostListGVK)
-		if err := c.List(ctx, byoHosts, client.InNamespace(namespace)); err != nil {
+		byoHosts, err := listByoHosts(ctx, c, namespace)
+		if err != nil {
 			return false, err
 		}
 
-		missing = missingByoHosts(byoHosts.Items, expected)
+		missing = missingByoHosts(byoHosts, expected)
 		return len(missing) == 0, nil
 	}, "the hosts to register as ByoHosts")
 	if err != nil && len(missing) > 0 {
@@ -279,24 +293,15 @@ func waitForByoHosts(ctx context.Context, c client.Client, namespace string, exp
 // missingByoHosts returns the expected hosts (as "<host name> (<pool>)") with no ByoHost in their
 // pool.
 func missingByoHosts(byoHosts []unstructured.Unstructured, expected Inventory) []string {
-	// pool -> ByoHost names in it.
-	byPool := map[string][]string{}
+	type hostInPool struct{ hostName, pool string }
+	registered := map[hostInPool]bool{}
 	for _, byoHost := range byoHosts {
-		pool := byoHost.GetLabels()[constants.BYOHPoolLabel]
-		byPool[pool] = append(byPool[pool], byoHost.GetName())
+		registered[hostInPool{hostNameOf(byoHost.GetName(), expected), byoHost.GetLabels()[constants.BYOHPoolLabel]}] = true
 	}
 
 	var missing []string
 	for hostName, pool := range expected {
-		found := false
-		for _, name := range byPool[pool] {
-			// Agents with a per-host identity add a suffix; older ones use the bare host name.
-			if name == hostName || strings.HasPrefix(name, hostName+"-") && len(name) == len(hostName)+6 {
-				found = true
-				break
-			}
-		}
-		if !found {
+		if !registered[hostInPool{hostName, pool}] {
 			missing = append(missing, fmt.Sprintf("%s (%s)", hostName, pool))
 		}
 	}

@@ -331,9 +331,7 @@ func RecreateArgoCDApplicationClient(ctx context.Context, clusterClient client.C
 		}
 	}
 
-	// The port-forward usually dies because argocd-server's Pod went away (its node is being
-	// drained or replaced, or the argocd App restarted it). Creating the client before a new Pod
-	// is up would exit the process : the ArgoCD client library is fatal there.
+	// The port-forward usually dies because argocd-server's Pod went away.
 	timeout := argoCDServerReconnectTimeout
 	if globals.CloudProviderName == constants.CloudProviderBYOH {
 		timeout = byohArgoCDServerReconnectTimeout
@@ -561,11 +559,9 @@ func (m *ArgoCDAppManager) syncAllArgoCDApps(ctx context.Context,
 	return nil
 }
 
-// skipOnMainCluster reports whether an ArgoCD App must not be synced by the sync-all pass, which
-// runs against the main cluster. When a BYOH cluster isn't moved (--skip-clusterctl-move), Cluster
-// API stays on the management cluster and the main cluster has none, so its copies of the
-// cluster-api-operator and capi-cluster Apps (both clusters read the same kubeaid-config) are left
-// alone.
+// skipOnMainCluster reports whether the sync-all pass on the main cluster must leave an App alone :
+// a BYOH cluster that wasn't moved keeps Cluster API on the management cluster, and both clusters
+// read the same kubeaid-config.
 func skipOnMainCluster(ctx context.Context, appName string) bool {
 	if globals.CloudProviderName != constants.CloudProviderBYOH {
 		return false

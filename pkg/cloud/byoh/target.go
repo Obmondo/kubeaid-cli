@@ -18,10 +18,8 @@ import (
 // Target is the cluster that runs Cluster API for the workload cluster, as the BYOH agents see
 // it : the K3D management cluster before clusterctl move, the workload cluster itself after.
 type Target struct {
-	// Client for the target cluster.
-	Client client.Client
-	// RestConfig of the target cluster, for its CA certificate.
-	RestConfig *rest.Config
+	Client     client.Client
+	RestConfig *rest.Config // For its CA certificate.
 	// Namespace the workload cluster's Cluster API objects live in.
 	Namespace string
 	// APIServer is the URL the hosts reach the target cluster's Kubernetes API on.
@@ -65,14 +63,10 @@ func AgentBundle(byohConfig *config.BYOHConfig) string {
 
 // AgentVersion is the agent version the hosts must run : the tag of AgentBundle.
 func AgentVersion(byohConfig *config.BYOHConfig) string {
-	bundle, _, _ := strings.Cut(AgentBundle(byohConfig), "@")
-	for i := len(bundle) - 1; i >= 0; i-- {
-		switch bundle[i] {
-		case ':':
-			return bundle[i+1:]
-		case '/':
-			return ""
-		}
+	ref, _, _ := strings.Cut(AgentBundle(byohConfig), "@")
+	colon := strings.LastIndex(ref, ":")
+	if colon < 0 || colon < strings.LastIndex(ref, "/") { // A registry port, not a tag.
+		return ""
 	}
-	return ""
+	return ref[colon+1:]
 }

@@ -132,6 +132,11 @@ func TestCheckKubernetesBundle(t *testing.T) {
 	require.NotErrorIs(t, err, ErrBundleNotFound)
 }
 
+func TestSupportedVersions(t *testing.T) {
+	tags := []string{"v1.34.9", "v1.35.6", "v1.36.1", "v1.35.10", "v1.36.0-rc.1", "v1.36", "latest", "v1.35.6+p9"}
+	assert.Equal(t, []string{"v1.36.1", "v1.35.10", "v1.35.6"}, supportedVersions(tags, "v1.35"))
+}
+
 func TestDeniedMeansMissing(t *testing.T) {
 	assert.True(t, deniedMeansMissing("quay.io", http.StatusUnauthorized))
 	assert.False(t, deniedMeansMissing("registry.lab:5001", http.StatusUnauthorized), "a private mirror may need a login")

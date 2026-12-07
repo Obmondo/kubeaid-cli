@@ -6,7 +6,6 @@ package core
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 	"path"
 	"reflect"
@@ -33,7 +32,7 @@ import (
 
 const capiClusterValuesTemplateName = "argocd-apps/values-capi-cluster.yaml.tmpl"
 
-// BYOH rollouts replace one host at a time, each reset and reinstalled from the bundle.
+// BYOH replaces one host at a time, each reset and reinstalled from the bundle.
 var (
 	byohRolloutTimeout      = 90 * time.Minute
 	byohRolloutPollInterval = 15 * time.Second
@@ -59,16 +58,14 @@ type SyncBYOHClusterArgs struct {
 // from it have exactly their node removed and are decommissioned, and replica counts and kubelet
 // tuning are applied. Kubernetes version changes are `cluster upgrade`'s job.
 func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
-	provider := byohProvider()
-	assert.Assert(ctx, provider != nil, "Implementation error : the BYOH cloud provider isn't set up")
+	provider := mustBYOHProvider(ctx)
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 
 	bar := progress.New("Syncing cluster with general.yaml")
 	defer bar.Finish()
 	ctx = progress.WithBar(ctx, bar)
-	bar.Describe("Syncing cluster with general.yaml")
 
-	moved := isClusterPivoted(ctx)
+	pivoted := isClusterPivoted(ctx)
 	target := byohCurrentTarget(ctx)
 
 	// (1) Pre-flight : no pending version bump, and the hosts are fit.
@@ -104,11 +101,7 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	// (3) Onboard new hosts, and the agent version everywhere.
 
 	onboardBYOHHosts(ctx, provider, target)
-
-	release = bar.InProgress("Checking the BYOH agent versions")
-	err = provider.EnsureAgentVersions(ctx)
-	release()
-	assert.AssertErrNil(ctx, err, "Failed bringing the BYOH agents to the controller's version")
+	ensureBYOHAgentVersions(ctx, provider)
 
 	// (4) Pick the Machines of the removed hosts, so the scale-down deletes exactly those.
 
@@ -118,7 +111,7 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	// (5) Push the re-rendered values-capi-cluster.yaml, then apply it.
 
 	pushBYOHCapiClusterValues(ctx, args.SkipPRWorkflow)
-	applyBYOHCapiClusterValues(ctx, target, moved, byohConfig)
+	applyBYOHCapiClusterValues(ctx, target, pivoted, byohConfig)
 
 	// (6) Retire the removed hosts once Cluster API has let go of them.
 
@@ -136,8 +129,7 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 		bar.Substep(fmt.Sprintf("Decommissioned %d host(s)", len(removed)))
 	}
 
-	// (7) Wait for the rollouts to finish : a kubelet change replaces nodes one host at a time,
-	// and Machines are Running long before the last old one is gone.
+	// (7) Wait for the rollouts : Machines are Running long before the last old one is gone.
 
 	release = bar.InProgress("Waiting for the control plane and node groups to finish rolling out")
 	err = waitForBYOHControlPlane(ctx, target.Client)
@@ -162,7 +154,7 @@ func byohControlPlaneVersion(ctx context.Context, c client.Client) string {
 	kcp.SetGroupVersionKind(kubeadmControlPlaneGVK)
 	err := c.Get(ctx, client.ObjectKey{
 		Namespace: kubernetes.GetCapiClusterNamespace(),
-		Name:      config.ParsedGeneralConfig.Cluster.Name + "-control-plane",
+		Name:      byohControlPlaneName(),
 	}, kcp)
 	assert.AssertErrNil(ctx, err, "Failed reading the KubeadmControlPlane")
 
@@ -310,13 +302,13 @@ func byohControlPlaneChanged(oldValues, newValues []byte) (bool, error) {
 // applyBYOHCapiClusterValues syncs the capi-cluster ArgoCD App on the cluster that runs Cluster
 // API, and sets each MachineDeployment's replicas : the App ignores those, so the autoscaler (on
 // other providers) can own them.
-func applyBYOHCapiClusterValues(ctx context.Context, target byoh.Target, moved bool,
+func applyBYOHCapiClusterValues(ctx context.Context, target byoh.Target, pivoted bool,
 	byohConfig *config.BYOHConfig,
 ) {
 	bar := progress.FromCtx(ctx)
 
 	kubeconfigPath := constants.OutputPathMainClusterKubeconfig
-	if !moved {
+	if !pivoted {
 		mgmtKubeconfig, err := kubernetes.GetManagementClusterKubeconfigPath(ctx)
 		assert.AssertErrNil(ctx, err, "Failed getting management cluster kubeconfig path")
 		kubeconfigPath = mgmtKubeconfig
@@ -334,7 +326,7 @@ func applyBYOHCapiClusterValues(ctx context.Context, target byoh.Target, moved b
 	assert.AssertErrNil(ctx, err, "Failed syncing the capi-cluster ArgoCD App")
 
 	for _, nodeGroup := range byohConfig.NodeGroups {
-		name := fmt.Sprintf("%s-%s", config.ParsedGeneralConfig.Cluster.Name, nodeGroup.Name)
+		name := byohMachineDeploymentName(nodeGroup.Name)
 		machineDeployment := &unstructured.Unstructured{}
 		machineDeployment.SetGroupVersionKind(machineDeploymentGVK)
 		err := target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: name}, machineDeployment)
@@ -349,14 +341,12 @@ func applyBYOHCapiClusterValues(ctx context.Context, target byoh.Target, moved b
 	bar.Substep("Applied values-capi-cluster.yaml")
 }
 
-// waitForBYOHMachineDeployments waits until every node group's MachineDeployment has rolled out :
-// all its Machines are on the latest template and available, and none are left over.
+// waitForBYOHMachineDeployments waits until every node group's MachineDeployment has rolled out.
 func waitForBYOHMachineDeployments(ctx context.Context, target byoh.Target, byohConfig *config.BYOHConfig) error {
-	deadline := time.Now().Add(byohRolloutTimeout)
-	for {
-		pending := []string{}
+	return waitForBYOHRollout(ctx, "node groups", func() []string {
+		var pending []string
 		for _, nodeGroup := range byohConfig.NodeGroups {
-			name := fmt.Sprintf("%s-%s", config.ParsedGeneralConfig.Cluster.Name, nodeGroup.Name)
+			name := byohMachineDeploymentName(nodeGroup.Name)
 			machineDeployment := &unstructured.Unstructured{}
 			machineDeployment.SetGroupVersionKind(machineDeploymentGVK)
 			err := target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: name}, machineDeployment)
@@ -368,19 +358,8 @@ func waitForBYOHMachineDeployments(ctx context.Context, target byoh.Target, byoh
 				pending = append(pending, name+" "+status)
 			}
 		}
-		if len(pending) == 0 {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("node groups still rolling out after %s: %s", byohRolloutTimeout, strings.Join(pending, ", "))
-		}
-		slog.InfoContext(ctx, "Waiting for node groups to roll out", slog.String("pending", strings.Join(pending, ", ")))
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(byohRolloutPollInterval):
-		}
-	}
+		return pending
+	})
 }
 
 // machineDeploymentRolledOut reports whether a v1beta2 MachineDeployment has caught up with its

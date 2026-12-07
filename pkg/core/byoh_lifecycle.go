@@ -20,26 +20,35 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 )
 
-/*
-The BYOH host lifecycle, around Cluster API.
-
-Every host runs Platform9's BYOH agent, which talks to whichever cluster runs Cluster API for the
-workload cluster :
-
-  - Before clusterctl move, the K3D management cluster, which K3D publishes on
-    cloud.byoh.managementCluster for the hosts to reach.
-  - After the move, the workload cluster itself, on its kube-vip virtual IP.
-
-Bootstrap onboards the hosts against the management cluster, moves Cluster API to the workload
-cluster and rehomes every agent there (`byohctl rehome`, which keeps the host's identity), so the
-management cluster can go away like for any other Cluster API provider. Deleting the cluster moves
-Cluster API back and rehomes the agents back, so BYOH can reset the hosts.
-*/
+// The BYOH host lifecycle (onboard, move, rehome, reset) is described in docs/byoh-provisioning.md.
 
 // byohProvider is the BYOH cloud provider, or nil when another provider is in use.
 func byohProvider() *byoh.BYOH {
 	provider, _ := globals.CloudProvider.(*byoh.BYOH)
 	return provider
+}
+
+func mustBYOHProvider(ctx context.Context) *byoh.BYOH {
+	provider := byohProvider()
+	assert.Assert(ctx, provider != nil, "Implementation error : the BYOH cloud provider isn't set up")
+	return provider
+}
+
+func byohControlPlaneName() string {
+	return config.ParsedGeneralConfig.Cluster.Name + "-control-plane"
+}
+
+func byohMachineDeploymentName(nodeGroupName string) string {
+	return config.ParsedGeneralConfig.Cluster.Name + "-" + nodeGroupName
+}
+
+// ensureBYOHAgentVersions brings every agent to the BYOH controller's version : `byohctl rehome`
+// refuses to run otherwise.
+func ensureBYOHAgentVersions(ctx context.Context, provider *byoh.BYOH) {
+	release := progress.FromCtx(ctx).InProgress("Checking the BYOH agent versions")
+	err := provider.EnsureAgentVersions(ctx)
+	release()
+	assert.AssertErrNil(ctx, err, "Failed bringing the BYOH agents to the controller's version")
 }
 
 func newBYOHTarget(ctx context.Context, kubeconfigPath, apiServer string) (byoh.Target, error) {
@@ -86,10 +95,9 @@ func byohCurrentTarget(ctx context.Context) byoh.Target {
 	return byohManagementTarget(ctx)
 }
 
-// preflightBYOHHosts checks every host before bootstrap creates anything, like the KubeOne
-// provider checks its servers. The control-plane virtual IP must be free, unless a previous run
-// already got a host running a node : then the cluster holds it. Not the main cluster's kubeconfig
-// or a running agent : both outlive `cluster delete`, when the virtual IP must be free again.
+// preflightBYOHHosts checks every host before bootstrap creates anything. The control-plane virtual
+// IP must be free, unless a host already runs a node (a previous run got that far). A running agent
+// or the main cluster's kubeconfig doesn't count : both outlive `cluster delete`.
 func preflightBYOHHosts(ctx context.Context, provider *byoh.BYOH) {
 	bar := progress.FromCtx(ctx)
 
@@ -115,20 +123,14 @@ func onboardBYOHHosts(ctx context.Context, provider *byoh.BYOH, target byoh.Targ
 	return inventory
 }
 
-// prepareBYOHMove gets the hosts ready for clusterctl move : every agent at the version the BYOH
-// controller runs (`byohctl rehome` refuses otherwise), and every ByoHost movable.
+// prepareBYOHMove gets the hosts ready for clusterctl move.
 func prepareBYOHMove(ctx context.Context, provider *byoh.BYOH, managementClusterClient client.Client) {
-	bar := progress.FromCtx(ctx)
+	ensureBYOHAgentVersions(ctx, provider)
 
-	release := bar.InProgress("Checking the BYOH agent versions")
-	err := provider.EnsureAgentVersions(ctx)
-	release()
-	assert.AssertErrNil(ctx, err, "Failed bringing the BYOH agents to the controller's version")
-
-	err = byoh.PrepareMove(ctx, managementClusterClient, kubernetes.GetCapiClusterNamespace(),
+	err := byoh.PrepareMove(ctx, managementClusterClient, kubernetes.GetCapiClusterNamespace(),
 		config.ParsedGeneralConfig.Cloud.BYOH.InstallsKubernetes())
 	assert.AssertErrNil(ctx, err, "The BYOH hosts can't be moved")
-	bar.Substep("BYOH hosts ready to move")
+	progress.FromCtx(ctx).Substep("BYOH hosts ready to move")
 }
 
 // rehomeBYOHHosts points every agent at the target cluster. Hosts already pointing there are

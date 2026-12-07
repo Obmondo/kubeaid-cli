@@ -5,9 +5,9 @@ package core
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -30,8 +30,7 @@ const minRollingControlPlane = 3
 // every node : it resets the host and installs the new version's Kubernetes bundle on it, one host
 // at a time. Config validation has already checked that Platform9 publishes that bundle.
 func UpgradeBYOHCluster(ctx context.Context, skipPRWorkflow bool) {
-	provider := byohProvider()
-	assert.Assert(ctx, provider != nil, "Implementation error : the BYOH cloud provider isn't set up")
+	provider := mustBYOHProvider(ctx)
 
 	bar := progress.New("Upgrading cluster")
 	defer bar.Finish()
@@ -44,11 +43,7 @@ func UpgradeBYOHCluster(ctx context.Context, skipPRWorkflow bool) {
 	// for Cluster API to place replacement nodes on them.
 	target := byohCurrentTarget(ctx)
 	onboardBYOHHosts(ctx, provider, target)
-
-	release := bar.InProgress("Checking the BYOH agent versions")
-	err := provider.EnsureAgentVersions(ctx)
-	release()
-	assert.AssertErrNil(ctx, err, "Failed bringing the BYOH agents to the controller's version")
+	ensureBYOHAgentVersions(ctx, provider)
 
 	bar.Describe("Rolling out the new Kubernetes version")
 	UpgradeCluster(ctx, UpgradeClusterArgs{
@@ -109,27 +104,33 @@ func upgradeBYOHNodeGroups(ctx context.Context, clusterClient client.Client,
 // date" as settled so the first bring-up isn't blocked : an in-place rollout (maxSurge 0) looks
 // exactly like that between removing an old node and adding its replacement.
 func waitForBYOHControlPlane(ctx context.Context, clusterClient client.Client) error {
-	deadline := time.Now().Add(byohRolloutTimeout)
-	name := config.ParsedGeneralConfig.Cluster.Name + "-control-plane"
-	for {
+	key := client.ObjectKey{Namespace: kubernetes.GetCapiClusterNamespace(), Name: byohControlPlaneName()}
+	return waitForBYOHRollout(ctx, "control plane", func() []string {
 		kcp := &unstructured.Unstructured{}
 		kcp.SetGroupVersionKind(kubeadmControlPlaneGVK)
-		err := clusterClient.Get(ctx,
-			client.ObjectKey{Namespace: kubernetes.GetCapiClusterNamespace(), Name: name}, kcp)
-		status := err
-		if err == nil {
-			var done bool
-			var progress string
-			progress, done = controlPlaneRolledOut(kcp)
-			if done {
-				return nil
-			}
-			status = errors.New(progress)
+		if err := clusterClient.Get(ctx, key, kcp); err != nil {
+			return []string{err.Error()}
 		}
+		if status, done := controlPlaneRolledOut(kcp); !done {
+			return []string{status}
+		}
+		return nil
+	})
+}
+
+// waitForBYOHRollout polls pending, which describes what hasn't rolled out yet, until it's empty.
+func waitForBYOHRollout(ctx context.Context, what string, pending func() []string) error {
+	deadline := time.Now().Add(byohRolloutTimeout)
+	for {
+		left := pending()
+		if len(left) == 0 {
+			return nil
+		}
+		status := strings.Join(left, ", ")
 		if time.Now().After(deadline) {
-			return fmt.Errorf("control plane still rolling out after %s: %w", byohRolloutTimeout, status)
+			return fmt.Errorf("%s still rolling out after %s: %s", what, byohRolloutTimeout, status)
 		}
-		slog.InfoContext(ctx, "Waiting for the control plane to roll out", slog.String("status", status.Error()))
+		slog.InfoContext(ctx, "Waiting for the "+what+" to roll out", slog.String("pending", status))
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

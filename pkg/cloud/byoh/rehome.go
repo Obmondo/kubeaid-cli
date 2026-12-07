@@ -8,7 +8,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -72,14 +71,13 @@ var rehomeAgentScript = template.Must(template.New("rehome-agent.sh").Parse(reho
 // annotations. The ByoHost status doesn't survive the move; without the annotations the agent
 // can't tell its node is already set up.
 func PrepareMove(ctx context.Context, c client.Client, namespace string, installKubernetes bool) error {
-	byoHosts := &unstructured.UnstructuredList{}
-	byoHosts.SetGroupVersionKind(byoHostListGVK)
-	if err := c.List(ctx, byoHosts, client.InNamespace(namespace)); err != nil {
-		return fmt.Errorf("listing ByoHosts: %w", err)
+	byoHosts, err := listByoHosts(ctx, c, namespace)
+	if err != nil {
+		return err
 	}
 
 	var problems []string
-	for _, byoHost := range byoHosts.Items {
+	for _, byoHost := range byoHosts {
 		if identity, _, _ := unstructured.NestedString(byoHost.Object, "spec", "identity"); identity == "" {
 			problems = append(problems, byoHost.GetName()+" has no identity, so it can't be rehomed")
 			continue
@@ -107,13 +105,11 @@ func PrepareMove(ctx context.Context, c client.Client, namespace string, install
 
 // RehomeHosts points the agent on every host at the target cluster, with `byohctl rehome` : the
 // host keeps its ByoHost name and Kubernetes isn't reinstalled. Hosts whose agent already talks
-// to the target are skipped, so it's safe to run again after a partial run. Then it waits until
-// every host is registered on the target, and every host attached to a Machine has its machineRef
-// back.
+// to the target are skipped, so it's safe to run again after a partial run.
 func (b *BYOH) RehomeHosts(ctx context.Context, target Target) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return errors.New("cloud.byoh is not set in general.yaml")
+		return errNoBYOHConfig
 	}
 	if err := target.validate(); err != nil {
 		return err
@@ -143,11 +139,7 @@ func (b *BYOH) rehomeHost(ctx context.Context, h host, target Target) (string, e
 	}
 	defer sess.Close()
 
-	rawHostName, err := sess.run("hostname")
-	if err != nil {
-		return "", fmt.Errorf("reading the host name: %w", err)
-	}
-	hostName, err := normalizeHostName(rawHostName)
+	hostName, err := readHostName(sess)
 	if err != nil {
 		return "", err
 	}
@@ -198,14 +190,13 @@ func rehomeAgent(ctx context.Context, sess session, target Target, hostName, fro
 func waitForMachineRefs(ctx context.Context, c client.Client, namespace string) error {
 	var missing []string
 	err := poll(ctx, registrationTimeout, func() (bool, error) {
-		byoHosts := &unstructured.UnstructuredList{}
-		byoHosts.SetGroupVersionKind(byoHostListGVK)
-		if err := c.List(ctx, byoHosts, client.InNamespace(namespace)); err != nil {
+		byoHosts, err := listByoHosts(ctx, c, namespace)
+		if err != nil {
 			return false, err
 		}
 
 		missing = missing[:0]
-		for _, byoHost := range byoHosts.Items {
+		for _, byoHost := range byoHosts {
 			if byoHost.GetLabels()[byoMachineNameLabel] == "" {
 				continue
 			}

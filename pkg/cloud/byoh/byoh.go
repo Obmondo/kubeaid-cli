@@ -15,13 +15,14 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
 )
 
+var errNoBYOHConfig = errors.New("cloud.byoh is not set in general.yaml")
+
 // ErrUnsupported is returned by the CloudProvider methods BYOH has no use for : hosts have no VM
 // type, and disaster recovery isn't implemented for BYOH.
 var ErrUnsupported = errors.New("not supported for the BYOH cloud provider")
 
 type BYOH struct {
-	// dial opens an SSH session to a host. Replaced in tests.
-	dial dialFunc
+	dial dialFunc // Replaced in tests.
 }
 
 var _ cloud.CloudProvider = (*BYOH)(nil)

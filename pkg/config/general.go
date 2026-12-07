@@ -873,12 +873,7 @@ type (
 )
 
 // BYOH (Platform9 Cluster API Provider Bring Your Own Host) specific. Experimental.
-//
-// The hosts already exist. kubeaid-cli installs the BYOH agent on each of them over SSH; the
-// agent registers the host with the cluster running Cluster API, which turns it into a
-// control-plane or worker node. Unlike the KubeOne bare-metal path, this one is Cluster API all
-// the way : after clusterctl move, kubeaid-cli rehomes every agent to the new cluster, which then
-// manages itself.
+// See docs/byoh-provisioning.md.
 type (
 	BYOHConfig struct {
 		// SSH settings for reaching the hosts as root. Each host can override them.
