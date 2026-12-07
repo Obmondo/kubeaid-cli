@@ -22,7 +22,7 @@ import (
 const (
 	TemplateNameConfigReference = "config-reference.md.tmpl"
 
-	ConfigReferenceFilePath = "./docs/config-reference.md"
+	ConfigReferenceFilePath = "./docs/reference/config-reference.md"
 )
 
 //go:embed templates/config-reference.md.tmpl

@@ -120,9 +120,9 @@ script that used the old flags — the replacement is a config edit plus
 ## Docs
 
 - README capability matrix: Bare Metal → Upgrade ✓
-- new `docs/upgrade-bare-metal.md`: config-driven walkthrough, multi-hop
+- new `docs/operations/upgrade-bare-metal.md`: config-driven walkthrough, multi-hop
   stepping, containerd 2.x note, v1.32 → v1.33 old-binary caveat
-- `docs/architecture.md`: provider table / upgrade flow touch-ups
+- `docs/architecture/architecture.md`: provider table / upgrade flow touch-ups
 
 ## Out of scope
 

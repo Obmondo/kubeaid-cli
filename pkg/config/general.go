@@ -135,7 +135,7 @@ type (
 		Name string `yaml:"name" validate:"notblank"`
 
 		// Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses
-		// end-of-life versions. The supported range is in docs/kubernetes-version-support.md.
+		// end-of-life versions. The supported range is in docs/reference/kubernetes-version-support.md.
 		K8sVersion string `yaml:"k8sVersion" validate:"notblank"`
 
 		// Whether you would like to enable Kubernetes Audit Logging out of the box.
@@ -636,7 +636,7 @@ type (
 		// Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)
 		// that locks down each bare-metal node's public NIC. Enabled controls whether
 		// kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress
-		// rule. See docs/hetzner-bare-metal-network-surface.md.
+		// rule. See docs/architecture/hetzner-bare-metal-network-surface.md.
 		Firewall FirewallConfig `yaml:"firewall"`
 
 		// ZFS specific configuration.
@@ -681,7 +681,7 @@ type (
 	// FirewallConfig drives the Cilium host-firewall policy rendered by kubeaid-cli
 	// for Hetzner bare-metal clusters. The resulting CiliumClusterwideNetworkPolicy
 	// selects every node and locks down the public NIC via eBPF host-endpoint rules.
-	// See docs/hetzner-bare-metal-network-surface.md.
+	// See docs/architecture/hetzner-bare-metal-network-surface.md.
 	FirewallConfig struct {
 		// Enabled gates whether kubeaid-cli renders the Cilium host-firewall
 		// CiliumClusterwideNetworkPolicy at all. Defaults to true; set false to

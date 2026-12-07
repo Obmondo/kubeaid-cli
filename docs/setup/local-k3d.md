@@ -1,0 +1,241 @@
+# Local K3D cluster
+
+This guide bootstraps a KubeAid cluster on your own machine. The cluster is a
+[K3D](https://k3d.io/) cluster running in Docker, and its GitOps configuration
+is stored in your own fork of `kubeaid-config` on GitHub. Nothing is created
+in any cloud.
+
+With the `local` provider there is only one cluster: the K3D cluster the CLI
+normally uses as a temporary management cluster is the cluster you end up
+with.
+
+## Before you start
+
+- Docker is installed and running, uses cgroup v2, and has about 4 GB of
+  memory for the cluster.
+- `kubectl` is installed. The CLI doesn't need it, but
+  [step 5](#5-use-the-cluster) does.
+- KubeAid CLI is installed (see [Installation](../../README.md#installation)):
+
+  ```sh
+  kubeaid-cli version
+  ```
+
+- You have a GitHub account.
+
+## 1. Fork the config repository
+
+1. Open [Obmondo/kubeaid-config](https://github.com/Obmondo/kubeaid-config).
+2. Click **Fork**.
+3. Choose your account, keep the name `kubeaid-config`, and create the fork.
+
+You do not need to clone anything. At bootstrap the CLI clones your fork and
+the pinned KubeAid platform repository into its own workspace.
+
+## 2. Prepare the SSH keys
+
+A bootstrap uses two SSH identities: an operator key the CLI uses to push to
+your fork, and a read-only deploy key Argo CD uses inside the cluster.
+[Git and SSH keys](git-ssh-keys.md) explains both. For this guide:
+
+**Deploy key (always needed).** Create it and add the public half to your
+fork under **Settings → Deploy keys → Add deploy key**, with **Allow write
+access** off:
+
+```sh
+ssh-keygen -t ed25519 \
+  -f ~/.ssh/kubeaid-demo-argocd \
+  -C "kubeaid-local-demo-argocd" \
+  -N ""
+
+cat ~/.ssh/kubeaid-demo-argocd.pub
+```
+
+**Operator key.** Pick one of the two options.
+
+- *You already push to GitHub through an SSH agent or a YubiKey.* Nothing to
+  create. Confirm it works:
+
+  ```sh
+  ssh-add -l
+  ssh -T git@github.com
+  ```
+
+- *You want a plain key file.* Create one, add the public half under
+  **GitHub profile → Settings → SSH and GPG keys → New SSH key**, and turn the
+  agent off for this terminal so the CLI asks for the file:
+
+  ```sh
+  ssh-keygen -t ed25519 \
+    -f ~/.ssh/kubeaid-demo-operator \
+    -C "kubeaid-local-demo-operator" \
+    -N ""
+
+  cat ~/.ssh/kubeaid-demo-operator.pub
+
+  unset SSH_AUTH_SOCK
+  ```
+
+  Keep using this terminal, with `SSH_AUTH_SOCK` unset, at least until
+  `config generate` has written the config. Later commands follow
+  `general.yaml`.
+
+## 3. Generate the configuration
+
+Use an explicit directory so the configuration, logs, kubeconfig and K3D
+config of the demo stay together:
+
+```sh
+export DEMO_DIR="$HOME/kubeaid-local-demo"
+
+kubeaid-cli config generate --configs-directory "$DEMO_DIR"
+```
+
+Before the first question, `config generate` checks Docker and `kubectl`, and
+warns about anything missing. With the `local` provider it stops right after
+the provider question if Docker can't be used.
+
+The prompt asks these questions, in this order:
+
+| Question | Answer for this guide |
+|---|---|
+| K8s version profile | Keep the default, **Balanced**. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
+| Cloud provider | `local` |
+| Cluster name | Any name, for example `kubeaid-demo` |
+| Is this cluster joining a NetBird mesh? | No |
+| Enable risk exposure monitoring? | No |
+| Enable runtime detection? | No |
+| ArgoCD deploy key | `~/.ssh/kubeaid-demo-argocd`. The field may be pre-filled with one of your own keys, such as `~/.ssh/id_ed25519`; replace it |
+| KubeAid Config fork URL | `git@github.com:YOUR_GITHUB_USER/kubeaid-config.git`. The field is pre-filled with the upstream repository; replace it with your fork |
+| Your SSH private key | Only asked when no SSH agent was found: `~/.ssh/kubeaid-demo-operator`. Pre-filled the same way; replace it |
+| Looks good? | Yes |
+| Do you want Obmondo support? | No |
+
+The prompt then writes `general.yaml` and `secrets.yaml` to `$DEMO_DIR`. For
+the `local` provider `secrets.yaml` stays empty with these answers. The part
+of `general.yaml` worth checking is the Git setup. With an SSH agent these
+keys read (the rest of the file left out):
+
+```yaml
+git:
+  sshUsername: git
+  useSSHAgent: true
+
+forkURLs:
+  kubeaidConfig:
+    url: git@github.com:YOUR_GITHUB_USER/kubeaid-config.git
+
+cluster:
+  argoCD:
+    deployKeys:
+      kubeaidConfig:
+        privateKeyFilePath: /home/you/.ssh/kubeaid-demo-argocd
+```
+
+With a key file, `git.useSSHAgent` is `false`, and
+`git.privateKeyFilePath: /home/you/.ssh/kubeaid-demo-operator` follows it.
+
+### Which K3s image the cluster runs
+
+The `local` provider runs [K3s](https://k3s.io/), whose images trail
+Kubernetes patch releases by a few days. At bootstrap the CLI looks up the
+`rancher/k3s` images on Docker Hub and runs the newest one of your minor
+version that isn't newer than `cluster.k8sVersion`. So when K3s hasn't
+published your patch yet, the cluster runs an earlier patch: the only signs
+are a warning in `$DEMO_DIR/logs/` and the version `kubectl get nodes` shows.
+If Docker Hub can't be reached, it tries `rancher/k3s:<k8sVersion>-k3s1`.
+
+Bootstrap stops only when K3s has no image for that minor version yet. Then
+set `cluster.k8sVersion` in `general.yaml` to an older minor version.
+
+## 4. Bootstrap
+
+```sh
+kubeaid-cli cluster bootstrap --configs-directory "$DEMO_DIR"
+```
+
+Pass `--configs-directory` here, and to every later command. The "Next" hint
+printed by `config generate` leaves it out. Without it the CLI looks for
+configs saved under `~/.config/kubeaid-cli/` (macOS:
+`~/Library/Application Support/kubeaid-cli/`) instead. With none it stops,
+and with several it lists them and stops. With exactly one it uses that
+cluster instead of yours, printing
+`Using cluster "<name>" — the only one with a saved config`.
+
+What happens:
+
+1. The CLI clones your fork and creates the K3D cluster.
+2. It installs Sealed Secrets, renders the cluster's configuration into the
+   clone, and pushes it to a new branch named `kubeaid-<cluster>-<timestamp>`.
+3. It prints a box with a GitHub compare URL and waits. Open the URL, create
+   the pull request, merge it with **Create a merge commit**, then press
+   ENTER in the terminal. The CLI checks that its commit is on the default
+   branch and asks again if it is not. **Squash and merge** and **Rebase and
+   merge** put new commits on the default branch instead, so the check never
+   passes.
+4. It installs Argo CD, which reads the merged configuration with the deploy
+   key and syncs the applications.
+
+Two flags are useful for a demo:
+
+| Flag | Effect |
+|---|---|
+| `--skip-pr-workflow` | Push straight to the default branch of your fork, with no pull request and no pause |
+| `--skip-monitoring-setup` | Leave out kube-prometheus. Saves a container image build, disk space and memory |
+
+The terminal shows progress and errors. The full log of the run is in
+`$DEMO_DIR/logs/`.
+
+## 5. Use the cluster
+
+```sh
+export KUBECONFIG="$DEMO_DIR/kubeconfigs/management/host.yaml"
+
+kubectl get nodes -o wide
+kubectl get pods -A
+kubectl get applications -n argocd
+```
+
+The kubeconfig is under `kubeconfigs/management/` because the K3D cluster is
+both the management cluster and the workload cluster.
+
+To open the Argo CD dashboard:
+
+```sh
+kubectl -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 -d
+
+kubectl -n argocd port-forward svc/argocd-server 8080:443
+```
+
+Then open <https://localhost:8080> and log in as `admin`.
+
+`kubeaid-cli cluster test` does not apply to a local cluster: it runs Cilium
+connectivity tests against a provisioned main cluster.
+
+## 6. Clean up
+
+```sh
+kubeaid-cli cluster delete management --configs-directory "$DEMO_DIR"
+```
+
+`kubeaid-cli` asks before it deletes the K3D cluster, then asks again before
+it deletes the K3D cluster's kubeconfigs and config. Add `--yes` to delete
+both without asking.
+
+`$DEMO_DIR` keeps `general.yaml`, `secrets.yaml`, the logs and the repository
+clones under `workspace/` until you remove it. The branch and files the
+bootstrap pushed to your fork stay there too; delete the fork, or the
+`k8s/<cluster>` directory in it, when you are done.
+
+## If something goes wrong
+
+| Symptom | Cause and fix |
+|---|---|
+| `no config source` | `cluster bootstrap` was run without `--configs-directory "$DEMO_DIR"`. With exactly one other saved config there is no error: the CLI uses that cluster instead. See [4. Bootstrap](#4-bootstrap) |
+| `useSSHAgent=true but SSH_AUTH_SOCK is unset` | The config was generated with an SSH agent present, and bootstrap is running without one. Start the agent. To use a key file instead, run `config generate` again with `SSH_AUTH_SOCK` unset and choose **Start fresh**, or set `git.useSSHAgent: false` and `git.privateKeyFilePath` in `general.yaml` |
+| `K3s has no image for K8s <version> yet` | K3s hasn't released that minor version yet. Set `cluster.k8sVersion` in `general.yaml` to an older minor version. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
+| `✗ Commit … isn't on "<branch>" yet` after you merged | The pull request was merged with **Squash and merge** or **Rebase and merge**, so the CLI's commit never reaches the default branch. Merge with **Create a merge commit** |
+| `ssh: unable to authenticate` while cloning or pushing | GitHub doesn't accept the operator key. See [Git and SSH keys](git-ssh-keys.md) |
+
+More recovery paths are in [Troubleshooting](troubleshooting.md).

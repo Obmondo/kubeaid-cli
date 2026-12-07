@@ -16,7 +16,7 @@ to [info@obmondo.com](mailto:info@obmondo.com).
 
 ## Supported Versions
 
-KubeAid CLI ships releases from `main` only (see [docs/release.md](docs/release.md));
+KubeAid CLI ships releases from `main` only (see [docs/development/release.md](docs/development/release.md));
 there are no long-term-support branches. Security fixes land as a new patch
 release off the latest minor version — please upgrade to the latest release
 before reporting an issue that may already be fixed.
