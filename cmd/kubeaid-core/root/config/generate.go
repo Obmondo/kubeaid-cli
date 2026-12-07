@@ -19,6 +19,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config/setup"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 )
 
 // SampleConfigFileGeneral / SampleConfigFileSecrets stay embedded — they
@@ -201,15 +202,7 @@ func askNewClusterName() (string, error) {
 }
 
 // printNextStep spells out the command that consumes what was just written.
-// The printed command includes --cluster-name only when it is actually
-// needed: with several saved clusters, bootstrap refuses to guess; with
-// just this one, it auto-selects and the flag would be noise.
 func printNextStep(configsDirectory, clusterName string) {
-	next := "kubeaid-cli cluster bootstrap"
-	if clusterName != "" && len(clusterdir.List()) > 1 {
-		next += " --" + constants.FlagNameClusterName + " " + clusterName
-	}
-
 	fmt.Fprintln(os.Stderr, lipgloss.NewStyle(). //nolint:forbidigo
 							Border(lipgloss.RoundedBorder()).
 							Padding(0, 1).
@@ -220,6 +213,21 @@ func printNextStep(configsDirectory, clusterName string) {
 			"  "+configsDirectory,
 			"",
 			lipgloss.NewStyle().Faint(true).Render("Next:"),
-			"  "+next,
+			"  "+nextStepCommand(configsDirectory, clusterName),
 		)))
+}
+
+// nextStepCommand is the bootstrap command for the config just written.
+// clusterName is "" when the operator chose the directory, which bootstrap
+// only finds with --configs-directory. Otherwise --cluster-name is added only
+// when several clusters have a config: with just this one, bootstrap picks it.
+func nextStepCommand(configsDirectory, clusterName string) string {
+	command := "kubeaid-cli cluster bootstrap"
+	if clusterName == "" {
+		return command + " --" + constants.FlagNameConfigsDirectory + " " + utils.ShellQuote(configsDirectory)
+	}
+	if len(clusterdir.List()) > 1 {
+		return command + " --" + constants.FlagNameClusterName + " " + clusterName
+	}
+	return command
 }

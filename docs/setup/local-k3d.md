@@ -154,8 +154,8 @@ set `cluster.k8sVersion` in `general.yaml` to an older minor version.
 kubeaid-cli cluster bootstrap --configs-directory "$DEMO_DIR"
 ```
 
-Pass `--configs-directory` here, and to every later command. The "Next" hint
-printed by `config generate` leaves it out. Without it the CLI looks for
+Pass `--configs-directory` here, and to every later command, as the "Next"
+hint printed by `config generate` does. Without it the CLI looks for
 configs saved under `~/.config/kubeaid-cli/` (macOS:
 `~/Library/Application Support/kubeaid-cli/`) instead. With none it stops,
 and with several it lists them and stops. With exactly one it uses that
