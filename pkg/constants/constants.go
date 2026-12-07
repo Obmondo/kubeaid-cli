@@ -134,6 +134,10 @@ const (
 	CloudProviderAzure     = "azure"
 	CloudProviderBareMetal = "bare-metal"
 	CloudProviderLocal     = "local"
+
+	// CloudProviderLocalDescription says what the Local provider runs, where
+	// users pick it and when bootstrap starts.
+	CloudProviderLocalDescription = "K3s in Docker, on this machine"
 )
 
 // Disk types.

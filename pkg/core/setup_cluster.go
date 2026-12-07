@@ -400,7 +400,12 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 		bar.Substep("Synced capi-cluster ArgoCD app")
 	}
 
-	printHelpTextForArgoCDDashboardAccess(ctx, args.ClusterType)
+	// For the Local provider this is the user's cluster, and bootstrap
+	// isn't done yet. The closing panel covers the same access steps once
+	// the apps are synced.
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		printHelpTextForArgoCDDashboardAccess(ctx, args.ClusterType)
+	}
 }
 
 // Syncs the Infrastructure Provider component of the CAPI Cluster ArgoCD App and waits for the
