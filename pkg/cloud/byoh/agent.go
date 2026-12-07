@@ -22,6 +22,12 @@ var upgradeAgentScript = template.Must(template.New("upgrade-agent.sh").Parse(up
 
 // agentVersion is the version of the BYOH agent on the host. The agent package installs byohctl
 // from the same build, and `byohctl version` prints just the version.
+// upgradeAgentParams fills templates/upgrade-agent.sh.tmpl.
+type upgradeAgentParams struct {
+	AgentBundle            string
+	DpkgLockTimeoutSeconds int
+}
+
 func agentVersion(sess session) (string, error) {
 	out, err := sess.run("byohctl version")
 	if err != nil {
@@ -74,7 +80,7 @@ func (b *BYOH) ensureAgentVersion(ctx context.Context, h host, want, bundle stri
 
 	slog.InfoContext(ctx, "Upgrading the BYOH agent", slog.String("from", have), slog.String("to", want))
 	var script strings.Builder
-	if err := upgradeAgentScript.Execute(&script, struct{ AgentBundle string }{bundle}); err != nil {
+	if err := upgradeAgentScript.Execute(&script, upgradeAgentParams{bundle, dpkgLockTimeoutSeconds}); err != nil {
 		return fmt.Errorf("rendering the BYOH agent upgrade script: %w", err)
 	}
 	if output, err := sess.runScript(script.String()); err != nil {

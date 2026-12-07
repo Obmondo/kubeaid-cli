@@ -320,7 +320,7 @@ func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, re
 		return fmt.Errorf("%s is now host %s, not %s : left it alone", removed.Address, hostName, removed.HostName)
 	}
 
-	if _, err := sess.run("dpkg --purge pf9-byohost-agent"); err != nil {
+	if _, err := sess.run(purgeAgentCommand); err != nil {
 		return fmt.Errorf("purging the agent package: %w", err)
 	}
 	// What onboarding added besides the package : the privateAddress kubelet drop-in.
@@ -329,6 +329,11 @@ func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, re
 	}
 	return nil
 }
+
+// purgeAgentCommand removes the agent package, waiting for the dpkg lock like the install does.
+var purgeAgentCommand = fmt.Sprintf(
+	"DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=%d purge -y -q pf9-byohost-agent",
+	dpkgLockTimeoutSeconds)
 
 const removeNodeIPDropInCommand = "rm -rf /etc/kubeaid /etc/systemd/system/kubelet.service.d/20-kubeaid-node-ip.conf && " +
 	"rmdir --ignore-fail-on-non-empty /etc/systemd/system/kubelet.service.d 2>/dev/null; systemctl daemon-reload"

@@ -17,9 +17,12 @@ fail() {
   fail "this host is $(dpkg --print-architecture), but general.yaml says cloud.byoh.os.arch is {{ .Arch }}"
 
 export DEBIAN_FRONTEND=noninteractive
+# Wait for the dpkg lock instead of failing : unattended-upgrades holds it for minutes after a
+# fresh host boots, which is exactly when hosts get onboarded.
+apt_get() { apt-get -o DPkg::Lock::Timeout={{ .DpkgLockTimeoutSeconds }} "$@"; }
 # Packages kubeadm and kubelet need that Platform9's Kubernetes bundles don't ship.
-apt-get update -q
-apt-get install -y -q curl socat ebtables ethtool conntrack
+apt_get update -q
+apt_get install -y -q curl socat ebtables ethtool conntrack
 
 # The agent talks to this API for as long as the host is in the cluster. Any HTTP answer (even 401)
 # means it's reachable.
@@ -61,7 +64,9 @@ printf '%s' "{{ .Labels }}" > /root/.byoh/region
 bundle=$(mktemp -d)
 trap 'rm -rf "${bundle}"' EXIT
 imgpkg pull -i "{{ .AgentBundle }}" -o "${bundle}" >/dev/null
-dpkg -i "${bundle}/pf9-byohost-agent.deb"
+# Through apt-get for the lock wait; --reinstall reruns the package's setup like `dpkg -i` does when
+# this version is installed already (the host is onboarded again).
+apt_get install -y -q --reinstall "${bundle}/pf9-byohost-agent.deb"
 
 systemctl is-active --quiet pf9-byohost-agent || fail "pf9-byohost-agent didn't start: see /var/log/pf9/byoh/byoh-agent.log"
 echo "kubeaid-cli: BYOH agent installed"

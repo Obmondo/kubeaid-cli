@@ -186,7 +186,8 @@ func TestInstallAgentScript(t *testing.T) {
 		`imgpkg pull -i "quay.io/p9/agent:v1"`,
 		"imgpkg-linux-amd64",
 		constants.BYOHImgpkgSHA256,
-		"dpkg -i",
+		`apt_get() { apt-get -o DPkg::Lock::Timeout=600 "$@"; }`,
+		`apt_get install -y -q --reinstall "${bundle}/pf9-byohost-agent.deb"`,
 	} {
 		assert.Contains(t, script, want)
 	}
@@ -263,7 +264,7 @@ func (s *fakeSession) run(cmd string) (string, error) {
 		return s.version + "\n", nil
 	case agentKubeconfigServerQuery:
 		return s.server + "\n", nil
-	case "dpkg --purge pf9-byohost-agent":
+	case purgeAgentCommand:
 		s.purged = true
 		return "", nil
 	case agentKubeconfigCAQuery:

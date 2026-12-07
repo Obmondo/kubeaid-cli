@@ -469,7 +469,7 @@ func TestScriptsAreValidBash(t *testing.T) {
 		tmpl *template.Template
 		data any
 	}{
-		"upgrade-agent": {upgradeAgentScript, struct{ AgentBundle string }{"quay.io/p9/agent:v1"}},
+		"upgrade-agent": {upgradeAgentScript, upgradeAgentParams{"quay.io/p9/agent:v1", dpkgLockTimeoutSeconds}},
 		"rehome-agent":  {rehomeAgentScript, struct{ Path, BootstrapKubeconfigBase64 string }{"/root/.byoh/x", "YQ=="}},
 		"preflight": {preflightScript, preflightParams{
 			OSVersion: "24.04", Arch: "amd64", NodeIP: "10.0.0.5", APIServer: "https://10.97.0.1:6550",

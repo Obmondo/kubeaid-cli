@@ -16,6 +16,10 @@ import (
 //go:embed templates/install-agent.sh.tmpl
 var installAgentScriptTemplate string
 
+// dpkgLockTimeoutSeconds is how long apt waits for the dpkg lock on a host. unattended-upgrades
+// holds it for minutes after a host boots, and a big upgrade can take a while.
+const dpkgLockTimeoutSeconds = 600
+
 var installAgentScript = template.Must(template.New("install-agent.sh").Parse(installAgentScriptTemplate))
 
 // installAgentParams fills templates/install-agent.sh.tmpl.
@@ -34,6 +38,8 @@ type installAgentParams struct {
 	AgentBundle   string
 	ImgpkgVersion string
 	ImgpkgSHA256  string
+
+	DpkgLockTimeoutSeconds int
 }
 
 func newInstallAgentParams(
@@ -50,6 +56,7 @@ func newInstallAgentParams(
 		AgentBundle:               agentBundle,
 		ImgpkgVersion:             constants.BYOHImgpkgVersion,
 		ImgpkgSHA256:              constants.BYOHImgpkgSHA256,
+		DpkgLockTimeoutSeconds:    dpkgLockTimeoutSeconds,
 	}
 }
 
