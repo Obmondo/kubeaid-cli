@@ -171,7 +171,9 @@ func TestCheckBYOHControlPlaneSpare(t *testing.T) {
 }
 
 func TestBYOHControlPlaneChanged(t *testing.T) {
-	base := `byoh:
+	base := `global:
+  additionalUsers: [{name: alice}]
+byoh:
   kubelet: {maxPods: 110}
   controlPlane: {replicas: 1, endpoint: {host: 10.0.0.1}}
   nodeGroups: [{name: workers, replicas: 2}]
@@ -185,6 +187,11 @@ func TestBYOHControlPlaneChanged(t *testing.T) {
 	changed, err = byohControlPlaneChanged([]byte(base), []byte(tuned))
 	require.NoError(t, err)
 	assert.True(t, changed, "kubelet tuning does")
+
+	withUser := strings.Replace(base, "{name: alice}", "{name: alice}, {name: bob}", 1)
+	changed, err = byohControlPlaneChanged([]byte(base), []byte(withUser))
+	require.NoError(t, err)
+	assert.True(t, changed, "the control plane renders global.additionalUsers too")
 
 	changed, err = byohControlPlaneChanged(nil, []byte(base))
 	require.NoError(t, err)

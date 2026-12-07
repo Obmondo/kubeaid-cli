@@ -62,6 +62,8 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 
 		// Before defaults.Set, so an unset per-group zfs.size inherits the top-level one, not 220.
 		hydrateHetznerZFSSizes()
+		// Same for a BYOH host's ssh.port, which would otherwise default to 22.
+		hydrateBYOHSSHPorts()
 
 		// Set defaults.
 		err = defaults.Set(config.ParsedGeneralConfig)
@@ -360,6 +362,22 @@ func hydrateHetznerZFSSizes() {
 			continue
 		}
 		nodeGroup.ZFS.Size = size
+	}
+}
+
+func hydrateBYOHSSHPorts() {
+	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
+	if byohConfig == nil {
+		return
+	}
+	hosts := append([]*config.BYOHHost{}, byohConfig.ControlPlane.Hosts...)
+	for _, nodeGroup := range byohConfig.NodeGroups {
+		hosts = append(hosts, nodeGroup.Hosts...)
+	}
+	for _, h := range hosts {
+		if h != nil && h.SSH != nil && h.SSH.Port == 0 {
+			h.SSH.Port = byohConfig.SSH.Port
+		}
 	}
 }
 

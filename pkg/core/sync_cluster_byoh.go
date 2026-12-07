@@ -120,7 +120,7 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 		assert.AssertErrNil(ctx, err, "Failed deleting the removed hosts' Machines")
 
 		release = bar.InProgress("Waiting for the removed hosts to be released")
-		err = byoh.WaitUntilReleased(ctx, target, removed)
+		err = provider.WaitUntilReleased(ctx, target, removed)
 		release()
 		assert.AssertErrNil(ctx, err, "The removed hosts weren't released")
 
@@ -271,22 +271,24 @@ func pushBYOHCapiClusterValues(ctx context.Context, skipPRWorkflow bool) {
 	}
 }
 
-// byohControlPlaneChanged reports whether the byoh values differ between two
-// values-capi-cluster.yaml files in anything but the replica counts : kubelet tuning, API server
-// args and the like, which make Cluster API replace every control-plane node.
+// byohControlPlaneChanged reports whether anything the KubeadmControlPlane is rendered from (the
+// global and byoh values, except node groups and replica counts) differs between two
+// values-capi-cluster.yaml files. Any such change replaces every control-plane node.
 func byohControlPlaneChanged(oldValues, newValues []byte) (bool, error) {
-	parse := func(raw []byte) (map[string]any, error) {
-		var values struct {
-			BYOH map[string]any `json:"byoh"`
-		}
+	type controlPlaneValues struct {
+		Global map[string]any `json:"global"`
+		BYOH   map[string]any `json:"byoh"`
+	}
+	parse := func(raw []byte) (controlPlaneValues, error) {
+		var values controlPlaneValues
 		if err := yaml.Unmarshal(raw, &values); err != nil {
-			return nil, err
+			return values, err
 		}
 		delete(values.BYOH, "nodeGroups")
 		if controlPlane, ok := values.BYOH["controlPlane"].(map[string]any); ok {
 			delete(controlPlane, "replicas")
 		}
-		return values.BYOH, nil
+		return values, nil
 	}
 	oldBYOH, err := parse(oldValues)
 	if err != nil {

@@ -292,8 +292,6 @@ func applyCloudConfigToPromptedConfig(cloud *config.CloudConfig, cfg *PromptedCo
 	}
 }
 
-// bareMetalHostAddresses flattens hosts back into the address list the prompt's add-loop
-// collects, preferring each host's public address.
 func byohHostAddresses(hosts []*config.BYOHHost) []string {
 	addresses := make([]string, 0, len(hosts))
 	for _, host := range hosts {
@@ -302,6 +300,8 @@ func byohHostAddresses(hosts []*config.BYOHHost) []string {
 	return addresses
 }
 
+// bareMetalHostAddresses flattens hosts back into the address list the prompt's add-loop
+// collects, preferring each host's public address.
 func bareMetalHostAddresses(hosts []*config.BareMetalHost) []string {
 	addresses := []string{}
 	for _, host := range hosts {

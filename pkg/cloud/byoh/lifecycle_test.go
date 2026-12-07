@@ -5,6 +5,7 @@ package byoh
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -314,7 +315,7 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	require.NoError(t, DeleteMachines(ctx, target, removed), "deleting again is fine")
 
 	// Not attached (no machineRef) : released.
-	require.NoError(t, WaitUntilReleased(ctx, target, removed))
+	require.NoError(t, providerFor(nil).WaitUntilReleased(ctx, target, removed))
 
 	// DHCP gave the address to another host : it's left alone.
 	other := map[string]*fakeSession{"10.97.0.22": {hostName: "db1"}}
@@ -339,6 +340,37 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	assert.ElementsMatch(t, []string{"cp1-aaaaa", "w1-bbbbb", "other-ddddd"}, names)
 	err = c.Get(ctx, client.ObjectKeyFromObject(bootstrapKubeconfig), bootstrapKubeconfig)
 	assert.True(t, client.IgnoreNotFound(err) == nil && err != nil, "the BootstrapKubeconfig is deleted")
+}
+
+func TestWaitUntilReleasedLetsGoOfDeadHosts(t *testing.T) {
+	fastPolling(t)
+	withBYOHConfig(t, labCluster())
+
+	removed := []RemovedHost{{ByoHost: "w2-ccccc", HostName: "w2", Address: "10.97.0.22"}}
+	byoHost := newByoHost("w2-ccccc", "workers", func(u *unstructured.Unstructured) {
+		_ = unstructured.SetNestedField(u.Object, "byoh-lab-workers-x", "status", "machineRef", "name")
+	})
+	byoMachine := &unstructured.Unstructured{}
+	byoMachine.SetGroupVersionKind(byoMachineGVK)
+	byoMachine.SetNamespace("capi-cluster")
+	byoMachine.SetName("byoh-lab-workers-x")
+
+	dead := &BYOH{dial: func(context.Context, host) (session, error) { return nil, errors.New("no route to host") }}
+	alive := providerFor(map[string]*fakeSession{"10.97.0.22": {}})
+	shortly := func() context.Context {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+
+	// Cluster API hasn't deleted the ByoMachine yet : wait, even for a dead host.
+	target := Target{Client: fakeClientWith(t, byoHost.DeepCopy(), byoMachine), Namespace: "capi-cluster"}
+	require.ErrorContains(t, dead.WaitUntilReleased(shortly(), target, removed), "still attached: w2")
+
+	// ByoMachine gone : a live agent is still waited for, a dead host is let go of.
+	target = Target{Client: fakeClientWith(t, byoHost.DeepCopy()), Namespace: "capi-cluster"}
+	require.ErrorContains(t, alive.WaitUntilReleased(shortly(), target, removed), "still attached: w2")
+	require.NoError(t, dead.WaitUntilReleased(context.Background(), target, removed))
 }
 
 func TestPoolMoves(t *testing.T) {

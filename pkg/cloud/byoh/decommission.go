@@ -24,7 +24,10 @@ import (
 // MachineDeployment or KubeadmControlPlane down.
 const deleteMachineAnnotation = "cluster.x-k8s.io/delete-machine"
 
-var machineGVK = schema.GroupVersionKind{Group: "cluster.x-k8s.io", Version: "v1beta2", Kind: "Machine"}
+var (
+	machineGVK    = schema.GroupVersionKind{Group: "cluster.x-k8s.io", Version: "v1beta2", Kind: "Machine"}
+	byoMachineGVK = byoHostListGVK.GroupVersion().WithKind("ByoMachine")
+)
 
 // RemovedHost is a host registered with the cluster that general.yaml no longer lists.
 type RemovedHost struct {
@@ -146,24 +149,41 @@ func DeleteMachines(ctx context.Context, target Target, removed []RemovedHost) e
 }
 
 // WaitUntilReleased waits until none of the removed hosts is attached to a Machine any more : BYOH
-// has run kubeadm reset and the uninstall script on them.
-func WaitUntilReleased(ctx context.Context, target Target, removed []RemovedHost) error {
+// has run kubeadm reset and the uninstall script on them. Only the agent detaches a host, so a host
+// whose ByoMachine is gone and that can't be reached is let go of, with a warning.
+func (b *BYOH) WaitUntilReleased(ctx context.Context, target Target, removed []RemovedHost) error {
+	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
+	if byohConfig == nil {
+		return errNoBYOHConfig
+	}
+
+	unreachable := map[string]bool{}
 	var attached []string
 	err := poll(ctx, releaseTimeout, func() (bool, error) {
 		attached = attached[:0]
-		for _, host := range removed {
-			byoHost := &unstructured.Unstructured{}
-			byoHost.SetGroupVersionKind(byoHostGVK)
-			err := target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: host.ByoHost}, byoHost)
-			switch {
-			case apierrors.IsNotFound(err):
+		for _, removedHost := range removed {
+			if unreachable[removedHost.HostName] {
 				continue
+			}
+			byoMachine, err := byoMachineOf(ctx, target, removedHost.ByoHost)
+			switch {
 			case err != nil:
 				return false, err
+			case byoMachine == "":
+				continue
 			}
-			if name, _, _ := unstructured.NestedString(byoHost.Object, "status", "machineRef", "name"); name != "" {
-				attached = append(attached, host.HostName)
+
+			byoMachineGone, err := isGone(ctx, target, byoMachineGVK, byoMachine)
+			if err != nil {
+				return false, err
 			}
+			if byoMachineGone && !b.reachable(ctx, removedHostSSH(byohConfig, removedHost)) {
+				slog.WarnContext(ctx, "Removed host is unreachable : not waiting for its reset",
+					slog.String("host", removedHost.HostName), slog.String("address", removedHost.Address))
+				unreachable[removedHost.HostName] = true
+				continue
+			}
+			attached = append(attached, removedHost.HostName)
 		}
 		return len(attached) == 0, nil
 	}, "the removed hosts to be released")
@@ -171,6 +191,47 @@ func WaitUntilReleased(ctx context.Context, target Target, removed []RemovedHost
 		return fmt.Errorf("%w: still attached: %s", err, strings.Join(attached, ", "))
 	}
 	return err
+}
+
+// byoMachineOf returns the ByoMachine a ByoHost is attached to, if any.
+func byoMachineOf(ctx context.Context, target Target, byoHostName string) (string, error) {
+	byoHost := &unstructured.Unstructured{}
+	byoHost.SetGroupVersionKind(byoHostGVK)
+	err := target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: byoHostName}, byoHost)
+	if err != nil {
+		return "", client.IgnoreNotFound(err)
+	}
+	name, _, _ := unstructured.NestedString(byoHost.Object, "status", "machineRef", "name")
+	return name, nil
+}
+
+func isGone(ctx context.Context, target Target, gvk schema.GroupVersionKind, name string) (bool, error) {
+	obj := &unstructured.Unstructured{}
+	obj.SetGroupVersionKind(gvk)
+	err := target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: name}, obj)
+	if apierrors.IsNotFound(err) {
+		return true, nil
+	}
+	return false, err
+}
+
+func (b *BYOH) reachable(ctx context.Context, h host) bool {
+	sess, err := b.dial(ctx, h)
+	if err != nil {
+		return false
+	}
+	_ = sess.Close()
+	return true
+}
+
+// removedHostSSH is how to reach a host general.yaml no longer lists : at the address its agent
+// last reported, with the top-level SSH settings (its own are gone with it).
+func removedHostSSH(byohConfig *config.BYOHConfig, removed RemovedHost) host {
+	h := host{address: removed.Address, sshPort: byohConfig.SSH.Port}
+	if byohConfig.SSH.SSHKeyPairConfig != nil {
+		h.privateKey = byohConfig.SSH.PrivateKey
+	}
+	return h
 }
 
 // Decommission takes released hosts out for good : purges the BYOH agent over SSH, then deletes
@@ -184,7 +245,8 @@ func (b *BYOH) Decommission(ctx context.Context, target Target, removed []Remove
 
 	for _, host := range removed {
 		if err := b.purgeAgent(ctx, byohConfig, host); err != nil {
-			slog.WarnContext(ctx, "Couldn't purge the BYOH agent : run `dpkg --purge pf9-byohost-agent` on the host",
+			slog.WarnContext(ctx, "Couldn't purge the BYOH agent (tried the top-level SSH settings : the host's own "+
+				"are gone from general.yaml) : run `dpkg --purge pf9-byohost-agent` on the host",
 				slog.String("host", host.HostName), slog.String("address", host.Address),
 				slog.String("error", err.Error()))
 		}
@@ -212,12 +274,7 @@ func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, re
 	if removed.Address == "" {
 		return errors.New("its agent reported no IP address")
 	}
-	h := host{address: removed.Address, sshPort: byohConfig.SSH.Port}
-	if byohConfig.SSH.SSHKeyPairConfig != nil {
-		h.privateKey = byohConfig.SSH.PrivateKey
-	}
-
-	sess, err := b.dial(ctx, h)
+	sess, err := b.dial(ctx, removedHostSSH(byohConfig, removed))
 	if err != nil {
 		return err
 	}

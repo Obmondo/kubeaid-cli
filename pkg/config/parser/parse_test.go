@@ -323,3 +323,33 @@ func TestHydrateHetznerZFSSizes(t *testing.T) {
 		}
 	})
 }
+
+func TestHydrateBYOHSSHPorts(t *testing.T) {
+	originalCfg := config.ParsedGeneralConfig
+	t.Cleanup(func() { config.ParsedGeneralConfig = originalCfg })
+
+	config.ParsedGeneralConfig = &config.GeneralConfig{}
+	//nolint:musttag
+	require.NoError(t, yaml.Unmarshal([]byte(`
+cloud:
+  byoh:
+    ssh:
+      port: 2222
+    controlPlane:
+      hosts:
+        - address: 10.0.0.1
+          ssh: {privateKeyFilePath: /k}
+    nodeGroups:
+      - name: workers
+        hosts:
+          - address: 10.0.0.2
+            ssh: {port: 2200}
+`), config.ParsedGeneralConfig))
+
+	hydrateBYOHSSHPorts()
+	require.NoError(t, defaults.Set(config.ParsedGeneralConfig))
+
+	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
+	assert.Equal(t, uint(2222), byohConfig.ControlPlane.Hosts[0].SSH.Port, "a key-only override keeps the top-level port")
+	assert.Equal(t, uint(2200), byohConfig.NodeGroups[0].Hosts[0].SSH.Port, "an explicit port is kept")
+}
