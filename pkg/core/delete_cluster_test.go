@@ -18,6 +18,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 )
 
@@ -188,7 +189,7 @@ func TestOfferToDeleteFiles(t *testing.T) {
 
 		notes := offerToDeleteFiles(context.Background(), c, "acme is deleted.", paths...)
 
-		assert.Equal(t, []string{"Kept 1 file. To delete it:\n    rm " + shellQuote(paths[0])}, notes)
+		assert.Equal(t, []string{"Kept 1 file. To delete it:\n    rm " + utils.ShellQuote(paths[0])}, notes)
 		assert.FileExists(t, paths[0])
 		require.Len(t, recorded.asked, 1)
 		assert.Equal(t, "Delete this file?", recorded.asked[0].question)
@@ -202,7 +203,7 @@ func TestOfferToDeleteFiles(t *testing.T) {
 		notes := offerToDeleteFiles(context.Background(), c, "k3d is gone.", paths...)
 
 		assert.Equal(t, []string{
-			"Kept 2 files. To delete them:\n    rm " + shellQuote(paths[0]) + "\n    rm " + shellQuote(paths[1]),
+			"Kept 2 files. To delete them:\n    rm " + utils.ShellQuote(paths[0]) + "\n    rm " + utils.ShellQuote(paths[1]),
 		}, notes)
 	})
 
@@ -227,7 +228,7 @@ func TestOfferToDeleteFiles(t *testing.T) {
 		notes := offerToDeleteFiles(context.Background(), c, "acme is deleted.", paths...)
 
 		assert.Equal(t, []string{
-			"Kept 1 file: there's no terminal to ask on, and --yes wasn't set. To delete it:\n    rm " + shellQuote(paths[0]),
+			"Kept 1 file: there's no terminal to ask on, and --yes wasn't set. To delete it:\n    rm " + utils.ShellQuote(paths[0]),
 		}, notes)
 		assert.FileExists(t, paths[0])
 	})
@@ -608,7 +609,7 @@ func TestOfferToDeleteUnreachableMainKubeconfig(t *testing.T) {
 			}
 			require.Len(t, notes, 1)
 			assert.Contains(t, notes[0], "the main cluster doesn't answer, which may only be a network problem")
-			assert.Contains(t, notes[0], "rm "+shellQuote(paths.main))
+			assert.Contains(t, notes[0], "rm "+utils.ShellQuote(paths.main))
 		})
 	}
 }
@@ -817,9 +818,9 @@ func TestDeleteManagementClusterWithoutK3DDoesNotSayItDeletedIt(t *testing.T) {
 	})
 
 	assert.Contains(t, out, "No k3d cluster mgmt-acme to delete")
-	assert.Contains(t, out, "rm "+shellQuote(paths.host), "the kept kubeconfig is noted")
+	assert.Contains(t, out, "rm "+utils.ShellQuote(paths.host), "the kept kubeconfig is noted")
 	for _, line := range strings.Split(out, "\n") {
-		if strings.Contains(line, "rm "+shellQuote(paths.host)) {
+		if strings.Contains(line, "rm "+utils.ShellQuote(paths.host)) {
 			assert.NotContains(t, line, "Kept", "the rm command gets its own line in the box")
 		}
 	}

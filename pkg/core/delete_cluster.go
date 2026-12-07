@@ -26,6 +26,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
@@ -503,7 +504,7 @@ func keptFilesNote(paths []string, reason string) string {
 func rmLines(paths ...string) string {
 	lines := ""
 	for _, path := range paths {
-		lines += commandLine("rm " + shellQuote(path))
+		lines += commandLine("rm " + utils.ShellQuote(path))
 	}
 	return lines
 }

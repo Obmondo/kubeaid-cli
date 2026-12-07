@@ -1006,6 +1006,15 @@ func planGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (gitSSHFo
 	}, nil
 }
 
+// prefillGitSSHKeys suggests the operator's own key file for pushing. The
+// deploy key is never pre-filled: it's sealed into the cluster, where the
+// operator's personal key would give Argo CD their account's access.
+func prefillGitSSHKeys(cfg *PromptedConfig, plan gitSSHFormPlan) {
+	if plan.gitKey {
+		cfg.SSHKeyPath = detectSSHKeyPath()
+	}
+}
+
 func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	cfg.UseSSHAgent = detected.SSHAgentAvail
 
@@ -1014,15 +1023,10 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 		return err
 	}
 
-	// Pre-fill defaults before the inputs are built: huh seeds each field from
-	// the value its pointer holds at construction, so a path assigned after
-	// that never reaches the screen.
-	if plan.gitKey {
-		cfg.SSHKeyPath = detectSSHKeyPath()
-	}
-	if plan.deployKey {
-		cfg.KubeaidConfigDeployKeyPath = detectSSHKeyPath()
-	}
+	// Before the inputs are built: huh seeds each field from the value its
+	// pointer holds at construction, so a path assigned after that never
+	// reaches the screen.
+	prefillGitSSHKeys(cfg, plan)
 
 	// This step re-runs whenever any one of its fields is missing, so every
 	// field left on the screen is one the operator answers again. Leaving out
@@ -1035,6 +1039,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 		// by default, which is the correct posture here.
 		fields = append(fields, huh.NewInput().
 			Title("ArgoCD deploy key — read-only SSH key for in-cluster clone (private key file path):").
+			Placeholder("~/.ssh/kubeaid-argocd").
 			Value(&cfg.KubeaidConfigDeployKeyPath).
 			Validate(validateSSHKeyPath))
 	}

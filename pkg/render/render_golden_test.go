@@ -32,8 +32,7 @@ type goldenCase struct {
 // goldenCases covers every {{if eq .CloudProvider ...}} and
 // {{if eq .HetznerMode ...}} branch in general.yaml.tmpl and
 // secrets.yaml.tmpl, plus the vpn/workload split and the optional Obmondo
-// block — one representative config per provider, as required by the
-// add-cluster design's renderer-parity test.
+// block — one representative config per provider.
 func goldenCases() []goldenCase {
 	hcloudWorkloadLockdown := false
 
@@ -435,13 +434,11 @@ func goldenCases() []goldenCase {
 
 func boolPtr(b bool) *bool { return &b }
 
-// TestRenderGoldenParity is the add-cluster design's renderer-parity test:
-// it pins Render's output against checked-in golden fixtures (one per
-// provider/mode, captured from writeConfigFiles before Render was
-// extracted from it) and proves writeConfigFiles's on-disk output stays
-// byte-identical to what Render returns. That equivalence is what makes
-// the Obmondo API's use of Render trustworthy as "the same bytes
-// `config generate` would have written" — see docs/add-cluster/design.md.
+// TestRenderGoldenParity pins Render's output against checked-in golden
+// fixtures, one per provider/mode. With TestWriteConfigFilesMatchesRender in
+// pkg/config/prompt, which checks that writeConfigFiles writes exactly what
+// Render returns, it makes the Obmondo API's use of Render trustworthy as
+// "the same bytes `config generate` would have written".
 func TestRenderGoldenParity(t *testing.T) {
 	for _, tc := range goldenCases() {
 		t.Run(tc.name, func(t *testing.T) {

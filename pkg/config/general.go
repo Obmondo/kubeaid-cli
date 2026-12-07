@@ -422,11 +422,10 @@ type (
 		// kubeaid-cli reads to derive PublicKey + Fingerprint and
 		// (for cloud-side SSH connections like the Hetzner NAT
 		// gateway setup) to authenticate the SSH session. Required
-		// when UseSSHAgent is false; ignored when UseSSHAgent is
-		// true (the agent owns the private key — yubikey case —
-		// so there's nothing on disk to point at). Cross-field
-		// validation in pkg/config/parser/validate.go enforces
-		// "exactly one is set".
+		// when UseSSHAgent is false, and asked for on a terminal if
+		// empty; ignored when UseSSHAgent is true (the agent owns
+		// the private key — yubikey case — so there's nothing on
+		// disk to point at).
 		PrivateKeyFilePath string `yaml:"privateKeyFilePath"`
 
 		// UseSSHAgent flips the SSH key sourcing from "read a file

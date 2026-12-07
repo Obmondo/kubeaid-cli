@@ -152,3 +152,37 @@ func TestResolveTargetClusterIgnoresAWorkingDirectoryConfig(t *testing.T) {
 		globals.ConfigsDirectory,
 	)
 }
+
+// A config in a directory the operator chose is only found again with the same
+// flag, quoted for the shell when the path needs it.
+func TestNextStepCommandPointsBootstrapAtAChosenDirectory(t *testing.T) {
+	freshFlagState(t)
+
+	assert.Equal(t,
+		"kubeaid-cli cluster bootstrap --configs-directory /home/acme/kubeaid-demo",
+		nextStepCommand("/home/acme/kubeaid-demo", ""))
+	assert.Equal(t,
+		"kubeaid-cli cluster bootstrap --configs-directory '/home/acme/kubeaid demo'",
+		nextStepCommand("/home/acme/kubeaid demo", ""))
+}
+
+// Under the per-user root, the only saved cluster is picked without a flag;
+// with several, bootstrap has to be told which one.
+func TestNextStepCommandNamesTheClusterOnlyWhenThereAreSeveral(t *testing.T) {
+	home, _ := freshFlagState(t)
+	saveConfig := func(clusterName string) string {
+		t.Helper()
+		directory := filepath.Join(home, "kubeaid-cli", clusterName, "configs")
+		require.NoError(t, os.MkdirAll(directory, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(directory, "general.yaml"), nil, 0o600))
+		return directory
+	}
+
+	directory := saveConfig(flagClusterName)
+	assert.Equal(t, "kubeaid-cli cluster bootstrap", nextStepCommand(directory, flagClusterName))
+
+	saveConfig(pickedClusterName)
+	assert.Equal(t,
+		"kubeaid-cli cluster bootstrap --cluster-name "+flagClusterName,
+		nextStepCommand(directory, flagClusterName))
+}
