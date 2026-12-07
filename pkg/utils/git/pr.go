@@ -368,7 +368,7 @@ func renderPRMergeBox(prURL string) string {
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
-		headerStyle.Render("Open and merge in your browser:"),
+		headerStyle.Render("Open this link, create the pull request, then merge it:"),
 		urlStyle.Render(prURL),
 		"",
 		hintStyle.Render("Press ENTER once merged  •  Ctrl+C to abort"),
