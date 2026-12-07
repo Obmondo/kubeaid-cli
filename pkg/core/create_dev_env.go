@@ -26,6 +26,11 @@ type CreateDevEnvArgs struct {
 	SkipPRWorkflow,
 
 	IsPartOfDisasterRecovery bool
+
+	// ClosingPanelFollows is set by BootstrapCluster when it ends with the
+	// next-steps panel, which covers how to reach ArgoCD. Left false by
+	// 'devenv create', which has no such panel.
+	ClosingPanelFollows bool
 }
 
 func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {

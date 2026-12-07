@@ -114,3 +114,29 @@ func TestGeneralNextStepsLinesWarnWhenTheClusterDidNotAnswer(t *testing.T) {
 	assert.Less(t, strings.Index(unreachable, warning), strings.Index(unreachable, "export KUBECONFIG="),
 		"the warning must come before the commands it's about")
 }
+
+// 'devenv create' has no closing panel, so on Local it must still print how
+// to reach ArgoCD. Only a bootstrap that ends with the panel leaves it out.
+func TestArgoCDAccessCoveredByClosingPanel(t *testing.T) {
+	tests := []struct {
+		name                string
+		provider            string
+		closingPanelFollows bool
+		want                bool
+	}{
+		{name: "local bootstrap", provider: constants.CloudProviderLocal, closingPanelFollows: true, want: true},
+		{name: "local devenv create", provider: constants.CloudProviderLocal, closingPanelFollows: false, want: false},
+		{name: "AWS bootstrap", provider: constants.CloudProviderAWS, closingPanelFollows: true, want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			useBootstrapGlobals(t, tc.provider, &config.GeneralConfig{})
+
+			args := SetupClusterArgs{
+				CreateDevEnvArgs: &CreateDevEnvArgs{ClosingPanelFollows: tc.closingPanelFollows},
+			}
+			assert.Equal(t, tc.want, argoCDAccessCoveredByClosingPanel(args))
+		})
+	}
+}

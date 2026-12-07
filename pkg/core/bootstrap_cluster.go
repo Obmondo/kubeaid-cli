@@ -40,6 +40,13 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	bootstrapStarted := time.Now()
 	printBootstrapIntro()
 
+	// A disaster recovery returns before the closing panel, so only a full
+	// bootstrap can leave the ArgoCD access steps to it. Copied, so the
+	// caller's args stay as they were.
+	devEnvArgs := *args.CreateDevEnvArgs
+	devEnvArgs.ClosingPanelFollows = !devEnvArgs.IsPartOfDisasterRecovery
+	args.CreateDevEnvArgs = &devEnvArgs
+
 	bar := progress.New("Bootstrapping cluster")
 	defer bar.Finish()
 	bar.SetTotalSteps(bootstrapStepCount(args))

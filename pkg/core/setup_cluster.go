@@ -400,12 +400,19 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 		bar.Substep("Synced capi-cluster ArgoCD app")
 	}
 
-	// For the Local provider this is the user's cluster, and bootstrap
-	// isn't done yet. The closing panel covers the same access steps once
-	// the apps are synced.
-	if globals.CloudProviderName != constants.CloudProviderLocal {
+	if !argoCDAccessCoveredByClosingPanel(args) {
 		printHelpTextForArgoCDDashboardAccess(ctx, args.ClusterType)
 	}
+}
+
+// argoCDAccessCoveredByClosingPanel reports whether the ArgoCD access box
+// can be left out here. For the Local provider this is the user's cluster:
+// during bootstrap the closing panel covers the same steps once the apps are
+// synced, so the box would only interrupt the run. 'devenv create' has no
+// closing panel, so it still prints the box.
+func argoCDAccessCoveredByClosingPanel(args SetupClusterArgs) bool {
+	return (globals.CloudProviderName == constants.CloudProviderLocal) &&
+		(args.CreateDevEnvArgs != nil) && args.ClosingPanelFollows
 }
 
 // Syncs the Infrastructure Provider component of the CAPI Cluster ArgoCD App and waits for the
