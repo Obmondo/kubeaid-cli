@@ -6,6 +6,7 @@ package byoh
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -58,12 +59,13 @@ func AgentBundle(byohConfig *config.BYOHConfig) string {
 	if byohConfig.AgentBundle != "" {
 		return byohConfig.AgentBundle
 	}
-	return fmt.Sprintf("%s:%s", constants.BYOHAgentBundleRepo, constants.BYOHVersion)
+	return fmt.Sprintf("%s:%s@%s",
+		constants.BYOHAgentBundleRepo, constants.BYOHVersion, constants.BYOHAgentBundleDigest)
 }
 
 // AgentVersion is the agent version the hosts must run : the tag of AgentBundle.
 func AgentVersion(byohConfig *config.BYOHConfig) string {
-	bundle := AgentBundle(byohConfig)
+	bundle, _, _ := strings.Cut(AgentBundle(byohConfig), "@")
 	for i := len(bundle) - 1; i >= 0; i-- {
 		switch bundle[i] {
 		case ':':

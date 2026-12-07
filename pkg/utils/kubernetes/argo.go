@@ -334,7 +334,11 @@ func RecreateArgoCDApplicationClient(ctx context.Context, clusterClient client.C
 	// The port-forward usually dies because argocd-server's Pod went away (its node is being
 	// drained or replaced, or the argocd App restarted it). Creating the client before a new Pod
 	// is up would exit the process : the ArgoCD client library is fatal there.
-	if err := WaitForArgoCDServer(ctx, clusterClient, argoCDServerReconnectTimeout); err != nil {
+	timeout := argoCDServerReconnectTimeout
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		timeout = byohArgoCDServerReconnectTimeout
+	}
+	if err := WaitForArgoCDServer(ctx, clusterClient, timeout); err != nil {
 		return err
 	}
 
@@ -349,9 +353,12 @@ func RecreateArgoCDApplicationClient(ctx context.Context, clusterClient client.C
 	return nil
 }
 
-// argoCDServerReconnectTimeout bounds how long a reconnect waits for argocd-server : long enough
-// for its node to be replaced (on BYOH, a host reinstall).
-var argoCDServerReconnectTimeout = 30 * time.Minute
+// How long a reconnect waits for argocd-server : long enough for its Pod to be rescheduled, or on
+// BYOH, for its node's host to be reinstalled.
+var (
+	argoCDServerReconnectTimeout     = 5 * time.Minute
+	byohArgoCDServerReconnectTimeout = 30 * time.Minute
+)
 
 func newGlobalArgoCDAppManager() *ArgoCDAppManager {
 	mgr := &ArgoCDAppManager{

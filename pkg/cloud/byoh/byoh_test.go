@@ -132,6 +132,12 @@ func TestCheckKubernetesBundle(t *testing.T) {
 	require.NotErrorIs(t, err, ErrBundleNotFound)
 }
 
+func TestDeniedMeansMissing(t *testing.T) {
+	assert.True(t, deniedMeansMissing("quay.io", http.StatusUnauthorized))
+	assert.False(t, deniedMeansMissing("registry.lab:5001", http.StatusUnauthorized), "a private mirror may need a login")
+	assert.False(t, deniedMeansMissing("quay.io", http.StatusInternalServerError))
+}
+
 func TestInstallAgentScriptWithoutPrivateAddress(t *testing.T) {
 	script, err := renderInstallAgentScript(newInstallAgentParams(
 		"24.04", "amd64", "capi-cluster", host{pool: "workers"},

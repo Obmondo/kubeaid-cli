@@ -28,21 +28,26 @@ reach() {
   code=$(curl -sk -o /dev/null -m 10 -w '%{http_code}' "$1" 2>/dev/null || true)
   [ -n "${code}" ] && [ "${code}" != "000" ]
 }
-command -v curl >/dev/null || { apt-get install -y -q curl >/dev/null 2>&1 || problem "has no curl and can't install it"; }
-
+# Checks don't change the host : it's only touched once the user has confirmed.
+if ! command -v curl >/dev/null; then
+  problem "has no curl : install it with 'apt-get install curl'"
+else
 {{- if .APIServer }}
-reach "{{ .APIServer }}/version" ||
-  problem "can't reach {{ .APIServer }}, the Kubernetes API its BYOH agent has to talk to (check the address and the firewall)"
+  reach "{{ .APIServer }}/version" ||
+    problem "can't reach {{ .APIServer }}, the Kubernetes API its BYOH agent has to talk to (check the address and the firewall)"
 {{- end }}
-
 {{- if .BundleRegistry }}
-reach "{{ .BundleRegistry }}" ||
-  problem "can't reach {{ .BundleRegistry }}, where it pulls the Kubernetes bundle from"
+  reach "{{ .BundleRegistry }}" ||
+    problem "can't reach {{ .BundleRegistry }}, where it pulls the Kubernetes bundle from"
 {{- end }}
+  :
+fi
 
 {{- if .CheckVIPIsUnused }}
-# The control-plane virtual IP has to be free until kube-vip takes it.
-if ping -c 1 -W 1 "{{ .ControlPlaneVIP }}" >/dev/null 2>&1; then
+# The control-plane virtual IP has to be free until kube-vip takes it. A firewall can drop the
+# ping, but a host on the same network still answers ARP for it.
+if ping -c 1 -W 1 "{{ .ControlPlaneVIP }}" >/dev/null 2>&1 ||
+  ip neigh show "{{ .ControlPlaneVIP }}" | grep -qw REACHABLE; then
   problem "something already answers on the control-plane virtual IP {{ .ControlPlaneVIP }} : it must be a free address"
 fi
 {{- end }}

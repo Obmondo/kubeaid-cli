@@ -73,6 +73,8 @@ func TestAgentVersionAndAPIServers(t *testing.T) {
 	assert.Equal(t, "v9", AgentVersion(byohConfig))
 	byohConfig.AgentBundle = "registry.lab:5001/byoh/agent"
 	assert.Empty(t, AgentVersion(byohConfig), "the registry port isn't a tag")
+	byohConfig.AgentBundle = "registry.lab:5001/byoh/agent:v9@sha256:abc"
+	assert.Equal(t, "v9", AgentVersion(byohConfig), "the digest isn't a tag")
 }
 
 func TestEnsureAgentVersions(t *testing.T) {
@@ -87,7 +89,8 @@ func TestEnsureAgentVersions(t *testing.T) {
 
 	assert.Empty(t, sessions["10.97.0.11"].scripts, "an up to date agent is left alone")
 	require.Len(t, sessions["10.97.0.21"].scripts, 1)
-	assert.Contains(t, sessions["10.97.0.21"].scripts[0], constants.BYOHAgentBundleRepo+":"+want)
+	assert.Contains(t, sessions["10.97.0.21"].scripts[0],
+		constants.BYOHAgentBundleRepo+":"+want+"@"+constants.BYOHAgentBundleDigest, "pinned by digest")
 
 	t.Run("hosts without the agent are left to onboarding", func(t *testing.T) {
 		sessions := map[string]*fakeSession{"10.97.0.11": {}, "10.97.0.21": {}}
@@ -304,10 +307,24 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(machine), machine))
 	assert.Equal(t, "true", machine.GetAnnotations()[deleteMachineAnnotation])
 
+	// Replicas unchanged (a spare takes over) : the Machine is deleted directly.
+	require.NoError(t, DeleteMachines(ctx, target, removed))
+	err = c.Get(ctx, client.ObjectKeyFromObject(machine), machine)
+	assert.True(t, client.IgnoreNotFound(err) == nil && err != nil, "the Machine is deleted")
+	require.NoError(t, DeleteMachines(ctx, target, removed), "deleting again is fine")
+
 	// Not attached (no machineRef) : released.
 	require.NoError(t, WaitUntilReleased(ctx, target, removed))
 
-	sessions := map[string]*fakeSession{"10.97.0.22": {}}
+	// DHCP gave the address to another host : it's left alone.
+	other := map[string]*fakeSession{"10.97.0.22": {hostName: "db1"}}
+	require.NoError(t, providerFor(other).Decommission(ctx, target, removed))
+	assert.False(t, other["10.97.0.22"].purged, "another host's agent is never purged")
+
+	recreated := removedByoHost.DeepCopy()
+	recreated.SetResourceVersion("")
+	require.NoError(t, c.Create(ctx, recreated))
+	sessions := map[string]*fakeSession{"10.97.0.22": {hostName: "W2"}}
 	require.NoError(t, providerFor(sessions).Decommission(ctx, target, removed))
 	assert.True(t, sessions["10.97.0.22"].purged)
 	assert.True(t, sessions["10.97.0.22"].nodeIPCleaned, "the privateAddress kubelet drop-in is removed too")
@@ -322,6 +339,38 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	assert.ElementsMatch(t, []string{"cp1-aaaaa", "w1-bbbbb", "other-ddddd"}, names)
 	err = c.Get(ctx, client.ObjectKeyFromObject(bootstrapKubeconfig), bootstrapKubeconfig)
 	assert.True(t, client.IgnoreNotFound(err) == nil && err != nil, "the BootstrapKubeconfig is deleted")
+}
+
+func TestPoolMoves(t *testing.T) {
+	ctx := context.Background()
+	inventory := Inventory{"cp1": "control-plane", "w1": "control-plane", "w2": "workers"}
+
+	c := fakeClientWith(t,
+		newByoHost("cp1-aaaaa", "control-plane", nil),
+		newByoHost("w1-bbbbb", "workers", nil), // A spare, moved to the control plane.
+		newByoHost("w2-ccccc", "workers", nil),
+	)
+	target := Target{Client: c, Namespace: "capi-cluster"}
+
+	moves, err := PoolMoves(ctx, target, inventory)
+	require.NoError(t, err)
+	assert.Equal(t, []PoolMove{{ByoHost: "w1-bbbbb", HostName: "w1", From: "workers", To: "control-plane"}}, moves)
+
+	unregistered, err := UnregisteredHosts(ctx, target, inventory)
+	require.NoError(t, err)
+	assert.Empty(t, unregistered, "a moved host isn't onboarded again")
+
+	require.NoError(t, relabelMovedHosts(ctx, target, inventory))
+	moved := newByoHost("w1-bbbbb", "", nil)
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(moved), moved))
+	assert.Equal(t, "control-plane", moved.GetLabels()[constants.BYOHPoolLabel])
+
+	t.Run("refuses a host that runs a node of its old pool", func(t *testing.T) {
+		c := fakeClientWith(t, newByoHost("w1-bbbbb", "workers", attachedTo("byoh-lab-workers-x", false)))
+		_, err := PoolMoves(ctx, Target{Client: c, Namespace: "capi-cluster"}, inventory)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "w1 (workers -> control-plane)")
+	})
 }
 
 func TestRegistryURLAndHostNameOf(t *testing.T) {
@@ -344,7 +393,7 @@ func TestScriptsAreValidBash(t *testing.T) {
 		tmpl *template.Template
 		data any
 	}{
-		"upgrade-agent": {upgradeAgentScript, struct{ AgentBundle, Arch string }{"quay.io/p9/agent:v1", "amd64"}},
+		"upgrade-agent": {upgradeAgentScript, struct{ AgentBundle string }{"quay.io/p9/agent:v1"}},
 		"rehome-agent":  {rehomeAgentScript, struct{ Path, BootstrapKubeconfigBase64 string }{"/root/.byoh/x", "YQ=="}},
 		"preflight": {preflightScript, preflightParams{
 			OSVersion: "24.04", Arch: "amd64", NodeIP: "10.0.0.5", APIServer: "https://10.97.0.1:6550",

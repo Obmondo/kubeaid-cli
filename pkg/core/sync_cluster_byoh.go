@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path"
+	"reflect"
 	"strings"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
@@ -91,9 +94,11 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	assert.AssertErrNil(ctx, err, "Failed comparing general.yaml with the registered hosts")
 	removed, err := byoh.RemovedHosts(ctx, target, inventory)
 	assert.AssertErrNil(ctx, err, "Failed comparing general.yaml with the registered hosts")
+	poolMoves, err := byoh.PoolMoves(ctx, target, inventory)
+	assert.AssertErrNil(ctx, err, "Hosts can't change pools")
 
 	if !args.Yes {
-		confirmBYOHSync(ctx, bar, currentVersion, added, removed)
+		confirmBYOHSync(ctx, bar, currentVersion, added, removed, poolMoves)
 	}
 
 	// (3) Onboard new hosts, and the agent version everywhere.
@@ -118,6 +123,9 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	// (6) Retire the removed hosts once Cluster API has let go of them.
 
 	if len(removed) > 0 {
+		err = byoh.DeleteMachines(ctx, target, removed)
+		assert.AssertErrNil(ctx, err, "Failed deleting the removed hosts' Machines")
+
 		release = bar.InProgress("Waiting for the removed hosts to be released")
 		err = byoh.WaitUntilReleased(ctx, target, removed)
 		release()
@@ -163,7 +171,7 @@ func byohControlPlaneVersion(ctx context.Context, c client.Client) string {
 }
 
 func confirmBYOHSync(ctx context.Context, bar *progress.Bar, currentVersion string,
-	added []string, removed []byoh.RemovedHost,
+	added []string, removed []byoh.RemovedHost, poolMoves []byoh.PoolMove,
 ) {
 	clusterName := config.ParsedGeneralConfig.Cluster.Name
 
@@ -177,6 +185,9 @@ func confirmBYOHSync(ctx context.Context, bar *progress.Bar, currentVersion stri
 			line += " : its node is drained and deleted, then the BYOH agent is purged"
 		}
 		changes = append(changes, line)
+	}
+	for _, move := range poolMoves {
+		changes = append(changes, fmt.Sprintf("  ~ move %s from %s to %s", move.HostName, move.From, move.To))
 	}
 	if len(changes) == 0 {
 		changes = append(changes, "  no hosts added or removed")
@@ -236,10 +247,19 @@ func pushBYOHCapiClusterValues(ctx context.Context, skipPRWorkflow bool) {
 		git.CreateAndCheckoutToBranch(ctx, repo, targetBranchName, workTree, gitAuthMethod)
 	}
 
-	createFileFromTemplate(ctx,
-		path.Join(utils.GetClusterDir(), strings.TrimSuffix(capiClusterValuesTemplateName, ".tmpl")),
-		capiClusterValuesTemplateName, getTemplateValues(ctx),
-	)
+	valuesPath := path.Join(utils.GetClusterDir(), strings.TrimSuffix(capiClusterValuesTemplateName, ".tmpl"))
+	oldValues, _ := os.ReadFile(valuesPath) // Missing : treated as changed.
+	createFileFromTemplate(ctx, valuesPath, capiClusterValuesTemplateName, getTemplateValues(ctx))
+	newValues, err := os.ReadFile(valuesPath)
+	assert.AssertErrNil(ctx, err, "Failed reading the rendered values-capi-cluster.yaml")
+
+	// A changed control plane is replaced node by node : make sure that can finish before pushing.
+	changed, err := byohControlPlaneChanged(oldValues, newValues)
+	assert.AssertErrNil(ctx, err, "Failed comparing values-capi-cluster.yaml with the pushed one")
+	if changed {
+		assert.AssertErrNil(ctx, checkBYOHControlPlaneSpare(config.ParsedGeneralConfig.Cloud.BYOH),
+			"The control plane would be replaced, but can't be. Nothing was pushed")
+	}
 
 	commitHash := git.AddCommitAndPushChanges(ctx,
 		repo, workTree, targetBranchName, gitAuthMethod,
@@ -257,6 +277,34 @@ func pushBYOHCapiClusterValues(ctx context.Context, skipPRWorkflow bool) {
 	if !skipPRWorkflow {
 		git.WaitUntilPRMerged(ctx, repo, defaultBranchName, commitHash, gitAuthMethod, targetBranchName)
 	}
+}
+
+// byohControlPlaneChanged reports whether the byoh values differ between two
+// values-capi-cluster.yaml files in anything but the replica counts : kubelet tuning, API server
+// args and the like, which make Cluster API replace every control-plane node.
+func byohControlPlaneChanged(oldValues, newValues []byte) (bool, error) {
+	parse := func(raw []byte) (map[string]any, error) {
+		var values struct {
+			BYOH map[string]any `json:"byoh"`
+		}
+		if err := yaml.Unmarshal(raw, &values); err != nil {
+			return nil, err
+		}
+		delete(values.BYOH, "nodeGroups")
+		if controlPlane, ok := values.BYOH["controlPlane"].(map[string]any); ok {
+			delete(controlPlane, "replicas")
+		}
+		return values.BYOH, nil
+	}
+	oldBYOH, err := parse(oldValues)
+	if err != nil {
+		return false, err
+	}
+	newBYOH, err := parse(newValues)
+	if err != nil {
+		return false, err
+	}
+	return !reflect.DeepEqual(oldBYOH, newBYOH), nil
 }
 
 // applyBYOHCapiClusterValues syncs the capi-cluster ArgoCD App on the cluster that runs Cluster

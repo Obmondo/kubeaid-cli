@@ -7,9 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -118,5 +120,90 @@ func UnregisteredHosts(ctx context.Context, target Target, inventory Inventory) 
 	if err := target.Client.List(ctx, byoHosts, client.InNamespace(target.Namespace)); err != nil {
 		return nil, fmt.Errorf("listing ByoHosts: %w", err)
 	}
-	return missingByoHosts(byoHosts.Items, inventory), nil
+	// A moved host is registered already, in its old pool : onboarding relabels it.
+	moved := map[string]bool{}
+	for _, move := range poolMoves(byoHosts.Items, inventory) {
+		moved[move.HostName] = true
+	}
+	unregistered := Inventory{}
+	for hostName, pool := range inventory {
+		if !moved[hostName] {
+			unregistered[hostName] = pool
+		}
+	}
+	return missingByoHosts(byoHosts.Items, unregistered), nil
+}
+
+// PoolMove is a registered host that general.yaml now lists in another pool.
+type PoolMove struct {
+	ByoHost, HostName, From, To string
+	// Attached is set when the host still runs a node of its old pool.
+	Attached bool
+}
+
+// PoolMoves lists the registered hosts that general.yaml moved to another pool. It fails when a
+// moved host still runs a node of its old pool : relabeling it would leave that node in the wrong
+// pool.
+func PoolMoves(ctx context.Context, target Target, inventory Inventory) ([]PoolMove, error) {
+	byoHosts := &unstructured.UnstructuredList{}
+	byoHosts.SetGroupVersionKind(byoHostListGVK)
+	if err := target.Client.List(ctx, byoHosts, client.InNamespace(target.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing ByoHosts: %w", err)
+	}
+	moves := poolMoves(byoHosts.Items, inventory)
+
+	var attached []string
+	for _, move := range moves {
+		if move.Attached {
+			attached = append(attached, fmt.Sprintf("%s (%s -> %s)", move.HostName, move.From, move.To))
+		}
+	}
+	if len(attached) > 0 {
+		return nil, fmt.Errorf("these hosts run a node in the pool general.yaml moved them out of: %s. "+
+			"Take them out of general.yaml and run 'kubeaid-cli cluster sync' to free them, then add them "+
+			"to their new pool", strings.Join(attached, ", "))
+	}
+	return moves, nil
+}
+
+func poolMoves(byoHosts []unstructured.Unstructured, inventory Inventory) []PoolMove {
+	var moves []PoolMove
+	for _, byoHost := range byoHosts {
+		from, ok := byoHost.GetLabels()[constants.BYOHPoolLabel]
+		if !ok {
+			continue
+		}
+		hostName := hostNameOf(byoHost.GetName(), inventory)
+		to, listed := inventory[hostName]
+		if !listed || to == from {
+			continue
+		}
+		machine, _, _ := unstructured.NestedString(byoHost.Object, "status", "machineRef", "name")
+		attached := machine != "" || byoHost.GetLabels()[byoMachineNameLabel] != ""
+		moves = append(moves, PoolMove{
+			ByoHost: byoHost.GetName(), HostName: hostName, From: from, To: to, Attached: attached,
+		})
+	}
+	sort.Slice(moves, func(i, j int) bool { return moves[i].ByoHost < moves[j].ByoHost })
+	return moves
+}
+
+// relabelMovedHosts puts the moved hosts' ByoHosts in their new pool. The agent only sets labels
+// when it creates its ByoHost.
+func relabelMovedHosts(ctx context.Context, target Target, inventory Inventory) error {
+	moves, err := PoolMoves(ctx, target, inventory)
+	if err != nil {
+		return err
+	}
+	for _, move := range moves {
+		byoHost := &unstructured.Unstructured{}
+		byoHost.SetGroupVersionKind(byoHostListGVK.GroupVersion().WithKind("ByoHost"))
+		byoHost.SetNamespace(target.Namespace)
+		byoHost.SetName(move.ByoHost)
+		patch := fmt.Appendf(nil, `{"metadata":{"labels":{%q:%q}}}`, constants.BYOHPoolLabel, move.To)
+		if err := target.Client.Patch(ctx, byoHost, client.RawPatch(types.MergePatchType, patch)); err != nil {
+			return fmt.Errorf("moving host %s from pool %s to %s: %w", move.HostName, move.From, move.To, err)
+		}
+	}
+	return nil
 }

@@ -50,14 +50,14 @@ func (b *BYOH) EnsureAgentVersions(ctx context.Context) error {
 
 	for _, h := range hosts(byohConfig) {
 		ctx := logger.AppendSlogAttributesToCtx(ctx, []slog.Attr{slog.String("host", h.address)})
-		if err := b.ensureAgentVersion(ctx, h, want, AgentBundle(byohConfig), byohConfig.OS.Arch); err != nil {
+		if err := b.ensureAgentVersion(ctx, h, want, AgentBundle(byohConfig)); err != nil {
 			return fmt.Errorf("host %s: %w", h.address, err)
 		}
 	}
 	return nil
 }
 
-func (b *BYOH) ensureAgentVersion(ctx context.Context, h host, want, bundle, arch string) error {
+func (b *BYOH) ensureAgentVersion(ctx context.Context, h host, want, bundle string) error {
 	sess, err := b.dial(ctx, h)
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ func (b *BYOH) ensureAgentVersion(ctx context.Context, h host, want, bundle, arc
 
 	slog.InfoContext(ctx, "Upgrading the BYOH agent", slog.String("from", have), slog.String("to", want))
 	var script strings.Builder
-	if err := upgradeAgentScript.Execute(&script, struct{ AgentBundle, Arch string }{bundle, arch}); err != nil {
+	if err := upgradeAgentScript.Execute(&script, struct{ AgentBundle string }{bundle}); err != nil {
 		return fmt.Errorf("rendering the BYOH agent upgrade script: %w", err)
 	}
 	if output, err := sess.runScript(script.String()); err != nil {

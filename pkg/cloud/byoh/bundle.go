@@ -62,15 +62,20 @@ func CheckKubernetesBundle(ctx context.Context, httpClient *http.Client, ref str
 		}
 	}
 
-	switch status {
-	case http.StatusOK:
+	switch {
+	case status == http.StatusOK:
 		return nil
-	case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
-		// Quay answers 401 for a repository that doesn't exist, even with a token.
+	case status == http.StatusNotFound, deniedMeansMissing(registry, status):
 		return fmt.Errorf("%w %s", ErrBundleNotFound, ref)
 	default:
 		return fmt.Errorf("checking %s: registry answered %d", ref, status)
 	}
+}
+
+// deniedMeansMissing : Quay answers 401 for a repository that doesn't exist, even with a token. Any
+// other registry may just need a login this machine doesn't have.
+func deniedMeansMissing(registry string, status int) bool {
+	return registry == "quay.io" && (status == http.StatusUnauthorized || status == http.StatusForbidden)
 }
 
 const manifestAccept = "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, " +
@@ -174,9 +179,9 @@ func KubernetesBundleVersions(ctx context.Context, httpClient *http.Client, regi
 			return nil, err
 		}
 	}
-	switch status {
-	case http.StatusOK:
-	case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
+	switch {
+	case status == http.StatusOK:
+	case status == http.StatusNotFound, deniedMeansMissing(host, status):
 		return nil, nil // No bundle repository for this OS at all.
 	default:
 		return nil, fmt.Errorf("listing %s: registry answered %d", tagsURL, status)

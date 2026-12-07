@@ -4,6 +4,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -86,7 +87,12 @@ func TestCapiClusterValuesBYOH(t *testing.T) {
 	out = renderEmbeddedTemplate(t, "templates/argocd-apps/values-capi-cluster.yaml.tmpl", tv)
 	values = map[string]any{}
 	require.NoError(t, yaml.Unmarshal([]byte(out), &values), out)
-	nodeGroup := values["byoh"].(map[string]any)["nodeGroups"].([]any)[0].(map[string]any)
+	byohValues, ok := values["byoh"].(map[string]any)
+	require.True(t, ok, out)
+	nodeGroupList, ok := byohValues["nodeGroups"].([]any)
+	require.True(t, ok, out)
+	nodeGroup, ok := nodeGroupList[0].(map[string]any)
+	require.True(t, ok, out)
 	assert.Equal(t, float64(1), nodeGroup["replicas"])
 	assert.Equal(t, float64(1), nodeGroup["maxSurge"])
 
@@ -132,7 +138,9 @@ func TestCapiClusterValuesBYOHReplicasAndKubelet(t *testing.T) {
 
 	nodeGroups, ok := byoh["nodeGroups"].([]any)
 	require.True(t, ok, out)
-	assert.Equal(t, float64(1), nodeGroups[0].(map[string]any)["replicas"], "the second host is a spare")
+	nodeGroup, ok := nodeGroups[0].(map[string]any)
+	require.True(t, ok, out)
+	assert.Equal(t, float64(1), nodeGroup["replicas"], "the second host is a spare")
 	assert.Equal(t, map[string]any{
 		"maxPods":        float64(150),
 		"systemReserved": map[string]any{"cpu": "100m"},
@@ -160,4 +168,25 @@ func TestCheckBYOHControlPlaneSpare(t *testing.T) {
 
 	ha := &config.BYOHConfig{ControlPlane: config.BYOHControlPlane{Hosts: hosts(3)}}
 	require.NoError(t, checkBYOHControlPlaneSpare(ha), "3 control-plane nodes are replaced in place")
+}
+
+func TestBYOHControlPlaneChanged(t *testing.T) {
+	base := `byoh:
+  kubelet: {maxPods: 110}
+  controlPlane: {replicas: 1, endpoint: {host: 10.0.0.1}}
+  nodeGroups: [{name: workers, replicas: 2}]
+`
+	scaled := strings.NewReplacer("replicas: 1", "replicas: 3", "replicas: 2", "replicas: 5").Replace(base)
+	changed, err := byohControlPlaneChanged([]byte(base), []byte(scaled))
+	require.NoError(t, err)
+	assert.False(t, changed, "replica counts don't replace control-plane nodes")
+
+	tuned := strings.Replace(base, "maxPods: 110", "maxPods: 150", 1)
+	changed, err = byohControlPlaneChanged([]byte(base), []byte(tuned))
+	require.NoError(t, err)
+	assert.True(t, changed, "kubelet tuning does")
+
+	changed, err = byohControlPlaneChanged(nil, []byte(base))
+	require.NoError(t, err)
+	assert.True(t, changed, "no pushed file yet")
 }

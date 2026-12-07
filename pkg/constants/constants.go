@@ -147,6 +147,9 @@ const (
 
 	// BYOHAgentBundleRepo holds the agent's .deb package as an imgpkg bundle.
 	BYOHAgentBundleRepo = "quay.io/platform9/cluster-api-provider-bringyourownhost/agent"
+	// BYOHAgentBundleDigest pins the BYOHVersion tag of BYOHAgentBundleRepo : it's installed as
+	// root, and tags can be moved. Update it together with BYOHVersion.
+	BYOHAgentBundleDigest = "sha256:f326c2a27014b7e2ce43f128a782cbc81e92e376d73be8f0d452a5ec85e552a9"
 
 	// BYOHPoolLabel is set on every ByoHost kubeaid-cli onboards. Its value is the host pool:
 	// BYOHControlPlanePool or the node group's name. The capi-cluster chart's ByoMachineTemplates

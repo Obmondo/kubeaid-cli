@@ -47,10 +47,10 @@ import (
 // alignment survive — slog handlers would add timestamp prefixes
 // to each line and break the box. Called after bar.Finish(), so
 // there's no live spinner to clash with.
-func printPostBootstrapNextSteps(keycloakAdminPassword string, elapsed time.Duration) {
+func printPostBootstrapNextSteps(ctx context.Context, keycloakAdminPassword string, elapsed time.Duration) {
 	lines := vpnClusterNextStepsLines(keycloakAdminPassword)
 	if lines == nil {
-		lines = generalNextStepsLines()
+		lines = generalNextStepsLines(ctx)
 	}
 
 	title := "Bootstrap complete — next steps"
@@ -100,7 +100,7 @@ func vpnClusterNextStepsLines(keycloakAdminPassword string) []string {
 
 // generalNextStepsLines is the closing panel for every non-VPN cluster : how to talk to the
 // cluster, where its state lives, and how day-2 changes flow.
-func generalNextStepsLines() []string {
+func generalNextStepsLines(ctx context.Context) []string {
 	// For the local provider the k3d cluster is both management and main, so the kubeconfig path is the management-cluster one
 	kubeconfigPath := constants.OutputPathMainClusterKubeconfig
 	if globals.CloudProviderName == constants.CloudProviderLocal {
@@ -139,7 +139,7 @@ func generalNextStepsLines() []string {
 			"       Add / remove hosts, kubelet tuning                : kubeaid-cli cluster sync",
 		)
 		// Without clusterctl move the hosts' agents keep talking to the K3D management cluster.
-		if getPivotFn(context.Background()).State != kubernetes.PivotStatePivoted {
+		if getPivotFn(ctx).State != kubernetes.PivotStatePivoted {
 			lines = append(lines,
 				"       Keep this machine and its K3D management cluster running : the hosts' BYOH",
 				"       agents and Cluster API depend on it",

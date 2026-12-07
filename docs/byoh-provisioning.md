@@ -107,8 +107,11 @@ asks once (`--yes` skips the question), then :
 - onboards the new hosts and raises the replica counts (by default one node per host);
 - for a removed host, deletes exactly its node (Cluster API would otherwise pick any), waits until
   BYOH has reset the host, then purges the agent and deletes its `ByoHost`;
+- moves a free host to the pool `general.yaml` now lists it in. A host that still runs a node of its
+  old pool is refused : remove it, sync, then add it to the new pool;
 - applies `kubelet` changes, which replaces every node one host at a time (only the node groups
-  whose settings changed; a replica change alone replaces nothing);
+  whose settings changed; a replica change alone replaces nothing). Like `cluster upgrade`, it
+  refuses to push such a change for a control plane under 3 nodes without a spare host;
 - waits until every rollout has finished before reporting the cluster in sync.
 
 ### Deleting the cluster

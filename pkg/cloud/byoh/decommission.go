@@ -129,6 +129,26 @@ func MarkForRemoval(ctx context.Context, target Target, removed []RemovedHost) e
 	return nil
 }
 
+// DeleteMachines deletes the Machines of the removed hosts. Run it once the new replica counts are
+// applied : a scale-down picks the marked Machines already, but when the replicas stay the same
+// (a spare host takes over) nothing else deletes them. Cluster API counts a deleting Machine as
+// a replica, so this never removes more nodes than the scale-down.
+func DeleteMachines(ctx context.Context, target Target, removed []RemovedHost) error {
+	for _, host := range removed {
+		if host.Machine == "" {
+			continue
+		}
+		machine := &unstructured.Unstructured{}
+		machine.SetGroupVersionKind(machineGVK)
+		machine.SetNamespace(target.Namespace)
+		machine.SetName(host.Machine)
+		if err := target.Client.Delete(ctx, machine); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("deleting Machine %s of host %s: %w", host.Machine, host.HostName, err)
+		}
+	}
+	return nil
+}
+
 // WaitUntilReleased waits until none of the removed hosts is attached to a Machine any more : BYOH
 // has run kubeadm reset and the uninstall script on them.
 func WaitUntilReleased(ctx context.Context, target Target, removed []RemovedHost) error {
@@ -206,6 +226,16 @@ func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, re
 		return err
 	}
 	defer sess.Close()
+
+	// The address is the last one the agent reported : DHCP may have handed it to another host since.
+	rawHostName, err := sess.run("hostname")
+	if err != nil {
+		return fmt.Errorf("reading the host name: %w", err)
+	}
+	if hostName, err := normalizeHostName(rawHostName); err != nil || hostName != removed.HostName {
+		return fmt.Errorf("%s is now host %q, not %s : left it alone", removed.Address, strings.TrimSpace(rawHostName),
+			removed.HostName)
+	}
 
 	if _, err := sess.run("dpkg --purge pf9-byohost-agent"); err != nil {
 		return fmt.Errorf("purging the agent package: %w", err)

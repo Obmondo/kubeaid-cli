@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"regexp"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -30,6 +31,25 @@ var (
 	}
 )
 
+// byohScriptSafe matches registry, image reference and host name characters : nothing a shell
+// would expand inside double quotes.
+var byohScriptSafe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]*$`)
+
+// validateBYOHScriptValues checks the free-form values that go into the scripts run as root on
+// the hosts.
+func validateBYOHScriptValues(byohConfig *config.BYOHConfig) error {
+	for field, value := range map[string]string{
+		"cloud.byoh.bundleRegistry":                  byohConfig.BundleRegistry,
+		"cloud.byoh.agentBundle":                     byohConfig.AgentBundle,
+		"cloud.byoh.managementCluster.apiServerHost": byohConfig.ManagementCluster.APIServerHost,
+	} {
+		if value != "" && !byohScriptSafe.MatchString(value) {
+			return fmt.Errorf("%s %q has characters a registry, image or host name can't have", field, value)
+		}
+	}
+	return nil
+}
+
 func validateBYOHConfig(ctx context.Context) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 
@@ -38,6 +58,10 @@ func validateBYOHConfig(ctx context.Context) error {
 		return errors.New(
 			"no control-plane hosts found under cloud.byoh.controlPlane.hosts : at least one is required",
 		)
+	}
+
+	if err := validateBYOHScriptValues(byohConfig); err != nil {
+		return err
 	}
 
 	// kube-vip announces the endpoint as a virtual IP, so it can't be a DNS name.
@@ -51,7 +75,8 @@ func validateBYOHConfig(ctx context.Context) error {
 	addresses := map[string]string{}
 	checkHosts := func(hosts []*config.BYOHHost, where string) error {
 		for _, host := range hosts {
-			if host.Address == byohConfig.ControlPlane.Endpoint.Host {
+			if host.Address == byohConfig.ControlPlane.Endpoint.Host ||
+				host.PrivateAddress == byohConfig.ControlPlane.Endpoint.Host {
 				return fmt.Errorf("host %s in %s is also the control-plane endpoint : the endpoint must be a free IP",
 					host.Address, where)
 			}

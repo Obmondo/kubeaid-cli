@@ -92,6 +92,9 @@ func (b *BYOH) OnboardHosts(ctx context.Context, target Target) (Inventory, erro
 		expected[hostName] = h.pool
 	}
 
+	if err := relabelMovedHosts(ctx, target, expected); err != nil {
+		return nil, err
+	}
 	return expected, waitForByoHosts(ctx, target.Client, target.Namespace, expected)
 }
 
