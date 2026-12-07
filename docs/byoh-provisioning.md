@@ -1,0 +1,133 @@
+# BYOH bare metal
+
+`cloud.byoh` builds a cluster on Ubuntu hosts you already have, with Cluster API and Platform9's
+[Cluster API Provider BYOH](https://github.com/platform9/cluster-api-provider-bringyourownhost). It
+covers what the [KubeOne bare-metal provider](./bare-metal-provisioning.md) does (bootstrap,
+upgrade, adding and removing hosts, kubelet tuning, host checks) on Cluster API, and like the other
+Cluster API providers the cluster ends up managing itself.
+
+## How it works
+
+1. **Host checks.** `kubeaid-cli cluster bootstrap` first SSHes into every host as root and checks
+   the Ubuntu release and architecture, cgroup v2, unique host names, `privateAddress`, that the
+   hosts reach the bundle registry, and that nothing answers on the control-plane virtual IP. Every
+   problem on every host is reported at once.
+2. **Management cluster.** It creates the K3D management cluster and publishes its Kubernetes API on
+   `managementCluster.apiServerHost:apiServerPort` (default port `6550`) for the hosts. ArgoCD
+   installs the BYOH controller (KubeAid's `capi-cluster` chart vendors it, in `byoh-system`) and
+   the cluster's Cluster API objects.
+3. **Onboarding.** For every host, kubeaid-cli creates a `BootstrapKubeconfig` for the host's name
+   and installs Platform9's agent package with it. The agent registers the host as a `ByoHost`
+   labelled `kubeaid.io/byoh-pool: <pool>` : `control-plane`, or the node group's name. Hosts already
+   running the agent are skipped.
+4. **Provisioning.** Cluster API claims hosts from each pool. BYOH installs Kubernetes on them from
+   Platform9's bundles and runs kubeadm; kube-vip holds the control-plane endpoint as a virtual IP;
+   the first control-plane host installs Cilium.
+5. **Pivot.** kubeaid-cli brings every agent to the controller's version, runs `clusterctl move`, then
+   rehomes every agent to the new cluster (`byohctl rehome`, on its virtual IP) : each host keeps its
+   name and node, nothing is reinstalled. From then on the cluster manages itself, and the K3D
+   management cluster can be deleted (`kubeaid-cli cluster delete management`).
+
+`--skip-clusterctl-move` keeps Cluster API on the K3D management cluster instead. The hosts' agents
+then keep talking to it, so this machine has to stay up and reachable from the hosts.
+
+## Requirements
+
+- Ubuntu 22.04, 24.04 or 26.04 hosts, amd64, with cgroup v2, reachable over SSH as root from this
+  machine. For 26.04, Platform9 hasn't published Kubernetes bundles yet; until it does, point
+  `cloud.byoh.bundleRegistry` at a registry with bundles you built.
+- Unique host names : BYOH names ByoHosts, Nodes and the host's certificate identity after them.
+- The hosts reach this machine on the management API port, and the internet (apt, quay.io, GitHub).
+- A free IP on the hosts' subnet, outside any DHCP range, for the control-plane virtual IP.
+- `cluster.k8sVersion` must be a version Platform9 publishes a bundle for, for your Ubuntu release
+  (see [Kubernetes version support](./kubernetes-version-support.md)).
+
+## Example
+
+```yaml
+cloud:
+  byoh:
+    ssh:
+      port: 22
+      useSSHAgent: true
+    managementCluster:
+      apiServerHost: 10.97.0.1     # this machine, as the hosts see it
+    os:
+      version: "24.04"
+    kubelet:                       # optional, like cloud.bare-metal.kubelet
+      maxPods: 150
+      systemReserved: {cpu: 100m, memory: 512Mi}
+    controlPlane:
+      endpoint:
+        host: 10.97.0.250          # kube-vip virtual IP
+        port: 6443
+      replicas: 1                  # optional : the second host is a spare (see Upgrades)
+      hosts:
+        - address: 10.97.0.11
+        - address: 10.97.0.12
+    nodeGroups:
+      - name: workers
+        labels:
+          node-role.kubernetes.io/workers: ""
+        hosts:
+          - address: 203.0.113.21          # SSH address
+            privateAddress: 10.97.0.21     # node IP, for hosts with several networks
+```
+
+Every field is described in the [config reference](./config-reference.md).
+
+## Day 2
+
+### Upgrades
+
+Bump `cluster.k8sVersion` in `general.yaml` (to a version with a Platform9 bundle) and run
+`kubeaid-cli cluster upgrade`. It brings the agents to the controller's version, pushes the new
+version to `values-capi-cluster.yaml` (through the PR workflow unless `--skip-pr-workflow`) and rolls
+it out. BYOH replaces each node, one host at a time : it resets the host and installs the new
+version's bundle on it.
+
+The control plane is upgraded first; the node groups follow one at a time once it's done (a kubelet
+mustn't be newer than its API server), and `cluster upgrade` waits for each.
+
+A control plane of 3 or more nodes is replaced in place. A smaller one is replaced by adding the new
+node first, so it needs a spare host : list one more host under `controlPlane.hosts` than
+`controlPlane.replicas`. `cluster upgrade` refuses to start without one.
+
+A node group is replaced in place, one host at a time, unless it has a spare host too (more `hosts`
+than `replicas`) : then each new node is added before an old one goes. In place, the workloads on the
+node being replaced are rescheduled on the group's other nodes; a group of one node is down until
+its replacement joins, ArgoCD included if it runs there. Cluster API and the BYOH controller run on
+the control plane, so the rollout always finishes.
+
+### Adding and removing hosts, kubelet tuning
+
+Edit `general.yaml` and run `kubeaid-cli cluster sync`. It shows the hosts it will add and remove and
+asks once (`--yes` skips the question), then :
+
+- onboards the new hosts and raises the replica counts (by default one node per host);
+- for a removed host, deletes exactly its node (Cluster API would otherwise pick any), waits until
+  BYOH has reset the host, then purges the agent and deletes its `ByoHost`;
+- applies `kubelet` changes, which replaces every node one host at a time (only the node groups
+  whose settings changed; a replica change alone replaces nothing);
+- waits until every rollout has finished before reporting the cluster in sync.
+
+### Deleting the cluster
+
+`kubeaid-cli cluster delete main` moves Cluster API back to the K3D management cluster (create it
+first with `kubeaid-cli devenv create` if it's gone) and rehomes the agents to it, then deletes the
+cluster. BYOH resets every host and leaves the agent installed, so the hosts can be reused. To take a
+host out for good, run `dpkg --purge pf9-byohost-agent` on it.
+
+Not supported for BYOH : `cluster recover` and disaster recovery.
+
+## Troubleshooting
+
+- A host doesn't register : `/var/log/pf9/byoh/byoh-agent.log` on the host. Check that it reaches
+  the Kubernetes API its agent talks to.
+- A machine stays `Provisioning` : `kubectl -n capi-cluster get byohosts,byomachines` on the cluster
+  that runs Cluster API; the BYOH installer and kubeadm logs are in the agent log.
+- After the pivot, a ByoMachine has a `MachineRefNotRestored` event : the host's agent didn't record
+  its install before the move. See "If a host was moved without the annotations" in BYOH's
+  [`docs/byohctl.md`](https://github.com/platform9/cluster-api-provider-bringyourownhost/blob/main/docs/byohctl.md).
+- An existing K3D management cluster created before `cloud.byoh` was configured doesn't publish its
+  API for the hosts : delete it and bootstrap again.

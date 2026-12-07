@@ -25,6 +25,10 @@ one minor at a time. Before `v0.34.0`, every command refused an end-of-life vers
   KubeAid `39.0.0` pins Cluster API `v1.11`, which stops at `v1.34` and can't bootstrap `v1.36` or newer.
 - **Bare metal** — deprecated. Frozen at `v1.35` – `v1.36`: **KubeOne v1.14**, which won't be upgraded,
   stops at `v1.36`.
+- **BYOH** — exactly the patch versions Platform9 publishes a Kubernetes bundle for, per
+  Ubuntu release (`quay.io/platform9/byoh-bundle-ubuntu_<os>_x86-64_k8s:<version>`; for 24.04 at the time of
+  writing, within the `v1.35`+ range kubeaid-cli accepts: `v1.35.6`, `v1.36.5`). Config validation asks the registry, unless
+  `cloud.byoh.installKubernetes` is `false`.
 - **KubePrometheus** — the newest release compatible with the Kubernetes version, unless
   `kubePrometheus.version` pins one. For `v1.35` – `v1.37` that's `v0.19.0`, which needs KubeAid `33.0.1`
   or newer: on an older KubeAid, pin `v0.18.0` (`v1.35` and `v1.36` only).
