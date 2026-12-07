@@ -105,9 +105,9 @@ The prompt asks these questions, in this order:
 | Is this cluster joining a NetBird mesh? | No |
 | Enable risk exposure monitoring? | No |
 | Enable runtime detection? | No |
-| ArgoCD deploy key | `~/.ssh/kubeaid-demo-argocd`. The field may be pre-filled with one of your own keys, such as `~/.ssh/id_ed25519`; replace it |
+| ArgoCD deploy key | `~/.ssh/kubeaid-demo-argocd` |
 | KubeAid Config fork URL | `git@github.com:YOUR_GITHUB_USER/kubeaid-config.git`. The field is pre-filled with the upstream repository; replace it with your fork |
-| Your SSH private key | Only asked when no SSH agent was found: `~/.ssh/kubeaid-demo-operator`. Pre-filled the same way; replace it |
+| Your SSH private key | Only asked when no SSH agent was found: `~/.ssh/kubeaid-demo-operator`. The field is pre-filled with `~/.ssh/id_ed25519` or `~/.ssh/id_rsa` if you have one; replace it |
 | Looks good? | Yes |
 | Do you want Obmondo support? | No |
 

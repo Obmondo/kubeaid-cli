@@ -89,9 +89,8 @@ repository → Settings → Deploy keys → Add deploy key**. Leave **Allow writ
 access** off.
 
 Give the private-key path to `config generate` when it asks for the "ArgoCD
-deploy key". The field may be pre-filled with one of your own keys, such as
-`~/.ssh/id_ed25519`: replace it, or your personal key ends up in the cluster.
-The path ends up in `general.yaml` as:
+deploy key". Don't give it one of your own keys, such as `~/.ssh/id_ed25519`:
+the key is stored in the cluster. The path ends up in `general.yaml` as:
 
 ```yaml
 cluster:
