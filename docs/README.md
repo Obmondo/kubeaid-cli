@@ -23,6 +23,7 @@ The documentation is grouped by what you are trying to do.
 - [Add a bare-metal worker](operations/add-bare-metal-worker.md), and the [manual git-only flow](operations/add-bare-metal-worker-manual.md)
 - [Upgrade a bare-metal cluster](operations/upgrade-bare-metal.md)
 - [Backup status](operations/backup-status.md)
+- [Recover from an unfinished clusterctl move](operations/clusterctl-move-recovery.md): when `cluster bootstrap` or `cluster delete main` stops after a move failed partway
 
 ## Reference
 

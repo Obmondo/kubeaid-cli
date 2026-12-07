@@ -213,6 +213,7 @@ The full index is in [`docs/README.md`](docs/README.md).
 - [Backup status](docs/operations/backup-status.md) — check CNPG and Velero backup health via backup-exporter
 - [Add a bare-metal worker](docs/operations/add-bare-metal-worker.md) — grow a Hetzner bare-metal worker pool (see also the [manual git-only flow](docs/operations/add-bare-metal-worker-manual.md))
 - [Upgrade a bare-metal cluster](docs/operations/upgrade-bare-metal.md) — bump the Kubernetes version of a bare-metal (KubeOne) cluster
+- [Recover from an unfinished clusterctl move](docs/operations/clusterctl-move-recovery.md) — when `cluster bootstrap` or `cluster delete main` stops after a move failed partway
 
 **Reference** — [`docs/reference/`](docs/reference/)
 
