@@ -322,7 +322,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | port | `uint` | 22 |  |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false; ignored when UseSSHAgent is<br>true (the agent owns the private key — yubikey case —<br>so there's nothing on disk to point at). Cross-field<br>validation in pkg/config/parser/validate.go enforces<br>"exactly one is set".<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## CanonicalUbuntuImage
@@ -451,7 +451,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | caBundlePath | `string` |  |  |
 | sshUsername | `string` | git | SSH username.<br> |
 | knownHosts | []`string` |  | Additional SSH known hosts.<br>Merged with known hosts of common Git repo hosting providers (like Azure DevOps, GitLab etc.)<br> |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false; ignored when UseSSHAgent is<br>true (the agent owns the private key — yubikey case —<br>so there's nothing on disk to point at). Cross-field<br>validation in pkg/config/parser/validate.go enforces<br>"exactly one is set".<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## HCloudAutoScalableNodeGroup
@@ -627,7 +627,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | name | `string` |  |  |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false; ignored when UseSSHAgent is<br>true (the agent owns the private key — yubikey case —<br>so there's nothing on disk to point at). Cross-field<br>validation in pkg/config/parser/validate.go enforces<br>"exactly one is set".<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## HostPathMountConfig
@@ -797,7 +797,7 @@ KeycloakCredentials.</p>
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | publicKeyFilePath | `string` |  |  |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false; ignored when UseSSHAgent is<br>true (the agent owns the private key — yubikey case —<br>so there's nothing on disk to point at). Cross-field<br>validation in pkg/config/parser/validate.go enforces<br>"exactly one is set".<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## SSHKeyPairConfig
@@ -806,7 +806,7 @@ KeycloakCredentials.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false; ignored when UseSSHAgent is<br>true (the agent owns the private key — yubikey case —<br>so there's nothing on disk to point at). Cross-field<br>validation in pkg/config/parser/validate.go enforces<br>"exactly one is set".<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## SecretsConfig
