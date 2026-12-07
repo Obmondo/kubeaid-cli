@@ -406,6 +406,7 @@ type (
 
 		// The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.35 - v1.36.
 		BareMetal *BareMetalConfig `yaml:"bare-metal"`
+		BYOH      *BYOHConfig      `yaml:"byoh"`
 		Local     *LocalConfig     `yaml:"local"`
 
 		DisasterRecovery *DisasterRecoveryConfig `yaml:"disasterRecovery"`
@@ -867,6 +868,97 @@ type (
 		PublicAddress  *string `yaml:"publicAddress"  validate:"notblank"`
 		PrivateAddress *string `yaml:"privateAddress" validate:"notblank"`
 
+		SSH *BareMetalSSHConfig `yaml:"ssh"`
+	}
+)
+
+// BYOH (Platform9 Cluster API Provider Bring Your Own Host) specific. Experimental.
+//
+// The hosts already exist. kubeaid-cli installs the BYOH agent on each of them over SSH; the
+// agent registers the host with the cluster running Cluster API, which turns it into a
+// control-plane or worker node. Unlike the KubeOne bare-metal path, this one is Cluster API all
+// the way : after clusterctl move, kubeaid-cli rehomes every agent to the new cluster, which then
+// manages itself.
+type (
+	BYOHConfig struct {
+		// SSH settings for reaching the hosts as root. Each host can override them.
+		SSH BareMetalSSHConfig `yaml:"ssh"`
+
+		// How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every
+		// host talks to it for as long as the cluster exists.
+		ManagementCluster BYOHManagementClusterConfig `yaml:"managementCluster" validate:"required"`
+
+		// Ubuntu release on the hosts. Platform9 builds Kubernetes bundles per release.
+		OS BYOHOSConfig `yaml:"os"`
+
+		// Registry Platform9's Kubernetes bundles are pulled from.
+		BundleRegistry string `yaml:"bundleRegistry" validate:"notblank" default:"quay.io/platform9"`
+
+		// Install Kubernetes from those bundles. Set to false for golden images that already have
+		// containerd, kubeadm and kubelet at the cluster's Kubernetes version.
+		InstallKubernetes *bool `yaml:"installKubernetes" default:"true"`
+
+		// BYOH agent package (OCI bundle) installed on the hosts. Defaults to the version the
+		// BYOH controller is pinned to.
+		AgentBundle string `yaml:"agentBundle"`
+
+		// Kubelet tuning applied to every node, like the Bare Metal (KubeOne) provider's. Changing it
+		// replaces every node, one at a time : BYOH reinstalls a host to change its kubelet.
+		Kubelet *BareMetalKubeletConfig `yaml:"kubelet"`
+
+		ControlPlane BYOHControlPlane `yaml:"controlPlane" validate:"required"`
+		NodeGroups   []BYOHNodeGroup  `yaml:"nodeGroups"`
+	}
+
+	BYOHManagementClusterConfig struct {
+		// Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).
+		APIServerHost string `yaml:"apiServerHost" validate:"notblank"`
+
+		// Port the K3D management cluster's Kubernetes API is published on.
+		APIServerPort uint `yaml:"apiServerPort" validate:"required" default:"6550"`
+	}
+
+	BYOHOSConfig struct {
+		Version string `yaml:"version" validate:"oneof=22.04 24.04 26.04" default:"24.04"`
+		Arch    string `yaml:"arch"    validate:"oneof=amd64"             default:"amd64"`
+	}
+
+	BYOHControlPlane struct {
+		// Virtual IP for the Kubernetes API, held by kube-vip on one control-plane host at a time.
+		// Must be a free address on the hosts' subnet, outside any DHCP range.
+		Endpoint BareMetalControlPlaneEndpoint `yaml:"endpoint" validate:"required"`
+
+		// Hosts the control plane may run on.
+		Hosts []*BYOHHost `yaml:"hosts" validate:"required"`
+
+		// Number of control-plane nodes. Defaults to one per host. Hosts beyond it are spares : with
+		// fewer than 3 control-plane nodes, an upgrade replaces a node by first adding one on a
+		// spare host, so keep one.
+		Replicas *uint `yaml:"replicas"`
+	}
+
+	BYOHNodeGroup struct {
+		NodeGroup `yaml:",inline"`
+
+		// Hosts the node group's workers may run on.
+		Hosts []*BYOHHost `yaml:"hosts" validate:"required"`
+
+		// Number of workers. Defaults to one per host. With a spare host (more hosts than
+		// replicas), rollouts add each new node before removing an old one, instead of replacing
+		// nodes in place.
+		Replicas *uint `yaml:"replicas"`
+	}
+
+	BYOHHost struct {
+		// Address kubeaid-cli SSHes to.
+		Address string `yaml:"address" validate:"notblank"`
+
+		// The host's IP on the network the cluster's nodes talk to each other over, for hosts with
+		// more than one network (like a public and a private one). The node registers with it as
+		// its InternalIP. Defaults to the address of the host's default route.
+		PrivateAddress string `yaml:"privateAddress" validate:"omitempty,ip"`
+
+		// Overrides the top-level SSH settings for this host.
 		SSH *BareMetalSSHConfig `yaml:"ssh"`
 	}
 )

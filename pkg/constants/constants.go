@@ -133,7 +133,35 @@ const (
 	CloudProviderHetzner   = "hetzner"
 	CloudProviderAzure     = "azure"
 	CloudProviderBareMetal = "bare-metal"
+	CloudProviderBYOH      = "byoh"
 	CloudProviderLocal     = "local"
+)
+
+// Platform9 BYOH (Cluster API Provider Bring Your Own Host).
+const (
+	// BYOHVersion pins the BYOH controller (rendered into the capi-cluster chart's
+	// global.byoh.version, which KubeAid must have vendored under
+	// argocd-helm-charts/capi-cluster/files/byoh/) and the agent installed on the hosts.
+	// Platform9 publishes both on every commit to main, as `git describe` tags.
+	BYOHVersion = "v2026.12.0-55-g70b60ec5"
+
+	// BYOHAgentBundleRepo holds the agent's .deb package as an imgpkg bundle.
+	BYOHAgentBundleRepo = "quay.io/platform9/cluster-api-provider-bringyourownhost/agent"
+
+	// BYOHPoolLabel is set on every ByoHost kubeaid-cli onboards. Its value is the host pool:
+	// BYOHControlPlanePool or the node group's name. The capi-cluster chart's ByoMachineTemplates
+	// select hosts by it.
+	BYOHPoolLabel        = "kubeaid.io/byoh-pool"
+	BYOHControlPlanePool = "control-plane"
+
+	// BYOHProviderNamespace is where KubeAid's capi-cluster chart installs the BYOH controller. It
+	// can't be the CAPI namespace : BYOH's ByoHost webhook only trusts the controller's
+	// ServiceAccount as system:serviceaccount:byoh-system:byoh-controller-manager.
+	BYOHProviderNamespace = "byoh-system"
+
+	// imgpkg pulls the agent bundle on the hosts.
+	BYOHImgpkgVersion = "v0.45.0"
+	BYOHImgpkgSHA256  = "c06708b47baf4e647ec7d88def7eca21c4d7732b369e832131b1649ab2a4a180"
 )
 
 // Disk types.
@@ -251,6 +279,7 @@ const (
 	ArgoCDAppRoot               = "root"
 	ArgoCDAppSealedSecrets      = "sealed-secrets"
 	ArgoCDAppCapiCluster        = "capi-cluster"
+	ArgoCDAppClusterAPIOperator = "cluster-api-operator"
 	ArgoCDAppHetznerRobot       = "hetzner-robot"
 	ArgoCDAppClusterAutoscaler  = "cluster-autoscaler"
 	ArgoCDAppVelero             = "velero"
