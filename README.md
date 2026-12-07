@@ -22,11 +22,11 @@ It is the entry point to the KubeAid platform: the CLI consumes the [KubeAid rep
 
 ## Architecture
 
-KubeAid CLI is a **single self-contained binary**. The only local requirement is **Docker**, used to run a local [K3D](https://k3d.io/) cluster.
+KubeAid CLI is a **single self-contained binary**. It needs **Docker** to run a local [K3D](https://k3d.io/) cluster; see [Prerequisites](#prerequisites).
 
 How it provisions depends on the target:
 
-- **Cluster API clouds** — **AWS** (CAPA, self-managed or a managed EKS control plane), **Azure** (CAPZ + Crossplane, self-managed or a managed AKS control plane), and **Hetzner** (CAPH): it stands up a throwaway **K3D management cluster**, installs Cluster API there, provisions your target cluster, then `clusterctl move` **pivots** every Cluster API resource onto the target so it self-manages and the K3D cluster is discarded.
+- **Cluster API clouds** — **AWS** (CAPA, self-managed or a managed EKS control plane), **Azure** (CAPZ + Crossplane, self-managed or a managed AKS control plane), and **Hetzner** (CAPH): it stands up a throwaway **K3D management cluster**, installs Cluster API there, provisions your target cluster, then `clusterctl move` **pivots** every Cluster API resource onto the target so it self-manages. The K3D cluster is then no longer needed, and `cluster delete management` removes it.
 - **Generic bare metal** (deprecated) — **KubeOne** installs Kubernetes straight onto your hosts, with no K3D or Cluster API. It stays on Kubernetes `v1.35`–`v1.36`.
 - **Local** — the K3D cluster is simply the cluster itself.
 
@@ -39,7 +39,7 @@ From there it is **GitOps**. The engine renders your `general.yaml` into manifes
 - **Development environments** — spin up local K3D-based dev clusters
 - **Multi-cloud support** — AWS, Azure, Hetzner (cloud, bare-metal, hybrid), and generic bare-metal (deprecated), including managed EKS and AKS control planes
 - **GitOps native** — integrates with ArgoCD, KubeAid Config repos, and sealed secrets
-- **Config generation** — generate sample configuration files per cloud provider
+- **Config generation** — an interactive prompt writes `general.yaml` and `secrets.yaml` for any provider
 
 ## Installation
 
@@ -57,22 +57,29 @@ Supports `x86_64` and `arm64` on Linux and macOS. Installs to `/usr/local/bin` (
 nix profile install github:Obmondo/kubeaid-cli
 ```
 
-### Homebrew (macOS)
+### Linux packages
 
-```sh
-brew install Obmondo/kubeaid-cli/kubeaid-cli
-```
+Each [release](https://github.com/Obmondo/kubeaid-cli/releases) also ships `.deb`, `.rpm`, `.apk` and Arch Linux packages.
 
 ### From source
 
+Needs Go, at the version [`go.mod`](go.mod) names:
+
 ```sh
-go install github.com/Obmondo/kubeaid-cli/cmd/kubeaid-cli@latest
+git clone https://github.com/Obmondo/kubeaid-cli.git
+cd kubeaid-cli
+make build    # writes ./build/kubeaid-cli
 ```
 
 ## Prerequisites
 
-**Docker** — installed and running. The CLI uses it for the local K3D cluster; everything else (Helm, K3D,
-clusterctl, KubeOne) is embedded in the binary.
+**Docker** — installed and running, on cgroup v2, with about 4 GB of memory for a local cluster. The CLI uses it
+for the local K3D cluster, and on bare metal only to build the monitoring image, which `--skip-monitoring-setup`
+skips. Helm, K3D, clusterctl and KubeOne are embedded in the binary.
+
+**kubectl** — the CLI doesn't need it, but the commands it prints at the end do.
+
+**cilium-cli** — only for `cluster test`.
 
 **SSH access to your Git repos** — a bootstrap uses two separate SSH identities:
 
@@ -110,6 +117,10 @@ your own machine, with no cloud account.
    `--cluster-name <cluster>` (the refusal lists them). For a config kept elsewhere, pass
    `--configs-directory <path>`; nothing in the working directory is ever picked up implicitly.
 
+   Bootstrap pushes a branch to your kubeaid-config repository and waits. Open the URL it prints, create the
+   pull request, merge it with **Create a merge commit**, then press ENTER. The CLI looks for its own commit on
+   the default branch, so a squash or rebase merge never satisfies it.
+
 4. Talk to the cluster. Bootstrap ends by printing the exact `export KUBECONFIG=...` line for your platform
    and provider — copy it from there:
 
@@ -120,7 +131,8 @@ your own machine, with no cloud account.
    ```
 
    (For a local K3D cluster the k3d cluster is both management and workload cluster, so the printed path is
-   `kubeconfigs/management/host.yaml` instead of `main.yaml`.)
+   `kubeconfigs/management/host.yaml` instead of `main.yaml`. A VPN cluster with a managed Keycloak prints its
+   Keycloak and NetBird next steps instead: see the [post-bootstrap guide](docs/setup/post-bootstrap.md).)
 
    Everything the CLI produces — kubeconfigs, run logs (`<cluster>/logs/`), the generated k3d config —
    lands in the cluster's directory. With an explicit `--configs-directory`, it all lands in that
@@ -138,16 +150,16 @@ kubeaid-cli [command] [flags]
 | Command | Description |
 |---|---|
 | `config generate` | Interactively generate `general.yaml` and `secrets.yaml` via the config prompt |
-| `devenv create` | Create a local development environment |
+| `devenv create` | Create the local K3D management cluster |
 | `cluster bootstrap` | Bootstrap a new Kubernetes cluster |
 | `cluster upgrade` | Upgrade a cluster to the Kubernetes version and machine images in `general.yaml` |
 | `cluster recover` | Recover a cluster from a disaster recovery backup |
-| `cluster test` | Run tests against a cluster |
-| `cluster sync` | Converge a cluster onto `general.yaml`, without a Kubernetes version change |
-| `cluster delete main` | Delete a provisioned cluster |
-| `cluster delete management` | Delete the local K3D management cluster |
+| `cluster test` | Run Cilium connectivity tests against a cluster (needs `cilium-cli`) |
+| `cluster sync` | Bare metal (KubeOne) only: converge a cluster onto `general.yaml`, without a Kubernetes version change |
+| `cluster delete main` | Delete a cluster provisioned with Cluster API (asks first; `--yes` skips) |
+| `cluster delete management` | Delete the local K3D cluster (asks first; `--yes` skips) |
 | `backup status` | Show CNPG and Velero backup health |
-| `version` | Print version, commit, and build date |
+| `version` | Print version, commit, and build date (also `-v`, `--version`) |
 
 ### Global flags
 
@@ -168,8 +180,8 @@ kubeaid-cli [command] [flags]
 | Hetzner Cloud | Yes | WIP | WIP | Yes |
 | Hetzner Bare Metal | Yes | WIP | WIP | Yes |
 | Hetzner Hybrid | Yes | WIP | WIP | Yes |
-| Bare Metal (deprecated) | Yes | Yes | — | Yes |
-| Local (K3D) | Yes | — | — | — |
+| Bare Metal (deprecated) | Yes | Yes | — | — |
+| Local (K3D) | Yes | — | — | Yes³ |
 
 `WIP` — work in progress; landing soon, not yet generally available.
 
@@ -178,6 +190,8 @@ kubeaid-config repo instead — CAPA/CAPZ then upgrades the control plane and ro
 
 ² `cluster recover` isn't wired for managed control planes yet — re-bootstrap and restore from the Velero backup
 manually.
+
+³ With `cluster delete management`: for the local provider the K3D cluster is the cluster.
 
 ## Kubernetes version support
 
@@ -192,42 +206,16 @@ second-newest minor (latest − 1). See
 KubeAid CLI uses two YAML config files:
 
 - **`general.yaml`** — cluster settings, cloud provider config, ArgoCD deploy keys, Git repo URLs, node groups, etc.
-- **`secrets.yaml`** — cloud credentials, tokens, and other sensitive values.
+- **`secrets.yaml`** — cloud credentials, tokens, and other sensitive values. Never commit it to a Git repository
+  or share it.
 
 See [`docs/reference/config-reference.md`](docs/reference/config-reference.md) for the full configuration reference.
 
 ## Documentation
 
-The full index is in [`docs/README.md`](docs/README.md).
-
-**Setup** — [`docs/setup/`](docs/setup/README.md)
-
-- [Setup overview](docs/setup/README.md) — the path from install to a running cluster
-- [Git and SSH keys](docs/setup/git-ssh-keys.md) — the operator key and the Argo CD deploy key, with or without a YubiKey
-- [Local K3D cluster](docs/setup/local-k3d.md) — try KubeAid on your own machine
-- [Post-bootstrap checklist](docs/setup/post-bootstrap.md) — what to do right after a cluster comes up
-- [Troubleshooting](docs/setup/troubleshooting.md) — recovery paths for recurring bootstrap failures (Hetzner, Sealed Secrets, ArgoCD)
-
-**Operations** — [`docs/operations/`](docs/operations/)
-
-- [Backup status](docs/operations/backup-status.md) — check CNPG and Velero backup health via backup-exporter
-- [Add a bare-metal worker](docs/operations/add-bare-metal-worker.md) — grow a Hetzner bare-metal worker pool (see also the [manual git-only flow](docs/operations/add-bare-metal-worker-manual.md))
-- [Upgrade a bare-metal cluster](docs/operations/upgrade-bare-metal.md) — bump the Kubernetes version of a bare-metal (KubeOne) cluster
-- [Recover from an unfinished clusterctl move](docs/operations/clusterctl-move-recovery.md) — when `cluster bootstrap` or `cluster delete main` stops after a move failed partway
-
-**Reference** — [`docs/reference/`](docs/reference/)
-
-- [Configuration reference](docs/reference/config-reference.md) — every key of `general.yaml` and `secrets.yaml`
-- [Kubernetes version support](docs/reference/kubernetes-version-support.md) — which versions a bootstrap accepts
-
-**Architecture** — [`docs/architecture/`](docs/architecture/)
-
-- [Architecture](docs/architecture/architecture.md) — how the CLI is put together
-- [NetBird VPN architecture](docs/architecture/netbird-vpn-architecture.md) — the NetBird mesh around the clusters
-- [Keycloak bootstrap](docs/architecture/keycloak-bootstrap.md) — the managed Keycloak a VPN cluster bootstraps
-- [Hetzner HCloud VPN cluster](docs/architecture/hetzner-hcloud-vpn-cluster.md) — the HCloud VPN-cluster topology
-- [Bare-metal provisioning](docs/architecture/bare-metal-provisioning.md) — how a Hetzner bare-metal node gets provisioned end to end
-- [Hetzner bare-metal network surface](docs/architecture/hetzner-bare-metal-network-surface.md) — the Cilium host-firewall policy locking down each node's public NIC
+New here? Start with the [setup overview](docs/setup/README.md), or try KubeAid on your own machine with the
+[local K3D guide](docs/setup/local-k3d.md). Every guide, runbook and reference is listed in the
+[documentation index](docs/README.md).
 
 ## Development
 

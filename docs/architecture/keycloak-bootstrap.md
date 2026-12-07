@@ -2,7 +2,7 @@
 
 > Companion to [netbird-vpn-architecture.md](./netbird-vpn-architecture.md).
 > That doc covers what NetBird + Keycloak give end users; this one covers
-> *how* `kubeaid-cli bootstrap` provisions (or wires up) Keycloak's realm
+> *how* `kubeaid-cli cluster bootstrap` provisions (or wires up) Keycloak's realm
 > + clients on a VPN cluster, and how workload clusters join that Keycloak.
 
 > **Update (v0.29.6):** the kube-apiserver OIDC integration described in parts of this doc — the `--authentication-config` / `AuthenticationConfiguration` delivery, `apiServer.oidc`, `kubelogin` for cluster access, and the Obmondo multi-issuer / session-timeout designs — was **removed**. No cluster's kube-apiserver trusts an OIDC issuer anymore; cluster access is now via the NetBird **clusterProxy** (see [`post-bootstrap.md`](../setup/post-bootstrap.md) and [`netbird-vpn-architecture.md`](./netbird-vpn-architecture.md)). Keycloak remains **only** as NetBird's SSO IdP. The Keycloak realm/client provisioning below (realm, `netbird-client`, `netbird-backend`, the `groups`/`api` scopes) is still current; the kube-apiserver-auth sections are retained as historical design context.
@@ -22,7 +22,7 @@ own Keycloak.
 
 ## What this design has to do
 
-When a customer runs `kubeaid-cli bootstrap` against `cluster.type=vpn` with managed Keycloak:
+When a customer runs `kubeaid-cli cluster bootstrap` against `cluster.type=vpn` with managed Keycloak:
 
 1. Stand Keycloak up on the cluster (the existing [`keycloakx`](https://github.com/Obmondo/KubeAid/tree/master/argocd-helm-charts/keycloakx) Helm chart) backed by CloudNativePG.
 2. Create a realm named after the customer's domain, populated with NetBird's OIDC clients and a `kubernetes-<vpn-cluster>` client for kubelogin.
@@ -101,7 +101,7 @@ The public `https://<keycloak-dns>/` URL stays in use for kubelogin and end-user
 
 ### Reconciliation: idempotent, on-demand, not continuous
 
-Every `Reconcile<Resource>` function follows the pattern *read; if missing, create; if present, no-op or update*. Re-running `kubeaid-cli bootstrap` is safe and converges. No continuous in-cluster reconciler — drift via direct Keycloak UI edits is not auto-corrected. Acceptable because operators are the only authorised mutators of Keycloak state at Obmondo's scale; if drift becomes a problem, a CronJob running `kubeaid-cli reconcile-keycloak` on a schedule can be added later.
+Every `Reconcile<Resource>` function follows the pattern *read; if missing, create; if present, no-op or update*. Re-running `kubeaid-cli cluster bootstrap` is safe and converges. No continuous in-cluster reconciler — drift via direct Keycloak UI edits is not auto-corrected. Acceptable because operators are the only authorised mutators of Keycloak state at Obmondo's scale; if drift becomes a problem, a CronJob running `kubeaid-cli reconcile-keycloak` on a schedule can be added later.
 
 ### kube-apiserver `--authentication-config`: delivered via CAPI files
 

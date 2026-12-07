@@ -17,25 +17,40 @@ Every bootstrap, local or cloud, has the same five steps.
    These are two separate SSH keys. See [Git and SSH keys](git-ssh-keys.md).
 3. **Generate the configuration.** `kubeaid-cli config generate` asks a
    series of questions and writes `general.yaml` and `secrets.yaml`.
-4. **Bootstrap.** `kubeaid-cli cluster bootstrap` creates the cluster,
-   pushes a branch to your config repository, waits for you to merge it, and
-   lets Argo CD install the platform.
+4. **Bootstrap.** `kubeaid-cli cluster bootstrap` pushes a branch to your
+   config repository and waits for you to merge it with a merge commit (not
+   squash or rebase). It may ask again later in the run. It builds the
+   cluster from the merged configuration, on a cloud through a temporary K3D
+   cluster and on bare metal with KubeOne, and Argo CD installs the
+   platform. For the `local` provider the K3D cluster is the cluster.
 5. **Use the cluster.** The CLI prints the `export KUBECONFIG=...` line at
-   the end of the run.
+   the end of the run. A VPN cluster with a managed Keycloak prints its
+   Keycloak and NetBird next steps instead; see the
+   [post-bootstrap guide](post-bootstrap.md).
 
 ## Where files land
 
-| You run | Config, logs and kubeconfigs land in |
-|---|---|
-| `kubeaid-cli config generate` | `~/.config/kubeaid-cli/<cluster>/` (macOS: `~/Library/Application Support/kubeaid-cli/<cluster>/`) |
-| `kubeaid-cli config generate --configs-directory <dir>` | `<dir>` |
+| You run | Config files land in | Logs, kubeconfigs and the K3D config land in |
+|---|---|---|
+| `kubeaid-cli config generate` | `~/.config/kubeaid-cli/<cluster>/configs/` | `~/.config/kubeaid-cli/<cluster>/` |
+| `kubeaid-cli config generate --configs-directory <dir>` | `<dir>` | `<dir>` |
+
+On macOS `~/Library/Application Support/kubeaid-cli/` replaces
+`~/.config/kubeaid-cli/`. On Linux `$XDG_CONFIG_HOME/kubeaid-cli/` does, when
+`XDG_CONFIG_HOME` is set.
+
+`secrets.yaml` holds cloud credentials and tokens. Never commit it to a Git
+repository or share it.
 
 Whichever form you use for `config generate`, use the same form for every
 later command. A config written with `--configs-directory <dir>` is only
-found when `cluster bootstrap` is given `--configs-directory <dir>` too.
+found when the command is given `--configs-directory <dir>` too. Without
+`--configs-directory` or `--cluster-name`, a command uses the only cluster
+with a saved config if there is exactly one, and stops otherwise.
 
-Each run writes a log file under `logs/` in that location. The terminal shows
-progress and errors only; warnings and the full detail are in the log file.
+Each run writes a log file under `logs/`, in the directory from the table's
+last column. The terminal shows progress, errors and a few warnings; the full
+detail is in the log file.
 
 ## Guides
 

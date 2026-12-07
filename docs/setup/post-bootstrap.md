@@ -1,6 +1,6 @@
 # Post-bootstrap operator guide — VPN cluster
 
-> When `kubeaid-cli bootstrap` finishes for a managed-Keycloak VPN cluster,
+> When `kubeaid-cli cluster bootstrap` finishes for a managed-Keycloak VPN cluster,
 > it prints a "Bootstrap complete — next steps" panel with the URLs and
 > the Keycloak admin password. This doc is the longer-form companion:
 > what you actually do next as an operator to start onboarding users.
@@ -337,7 +337,7 @@ hcloud load-balancer disable-public-interface $CPLB
 
 > **Don't forget the second command.** If you leave the public
 > interface enabled, the cluster's API is on the open internet until
-> the next `kubeaid-cli bootstrap` re-run disables it again.
+> the next `kubeaid-cli cluster bootstrap` re-run disables it again.
 
 ### Multi-node and partial failures
 
@@ -356,7 +356,7 @@ For specific failure modes:
   CP node and use its `admin.conf`. Treat etcd member loss with the
   usual [etcd disaster recovery procedure](https://etcd.io/docs/latest/op-guide/recovery/).
 - **Whole cluster gone, kubeaid-config still intact**: re-run
-  `kubeaid-cli bootstrap` against the same `general.yaml` — CAPI's
+  `kubeaid-cli cluster bootstrap` against the same `general.yaml` — CAPI's
   pivot + the rest of the bootstrap flow rebuilds the cluster against
   the existing kubeaid-config repo. The HCloud LB and network are
   reused if they still exist, recreated otherwise.
