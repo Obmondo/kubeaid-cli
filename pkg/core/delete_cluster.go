@@ -237,8 +237,17 @@ func deleteMainCluster(ctx context.Context) {
 	}
 
 	// BYOH resets every host (kubeadm reset, Kubernetes packages removed) as it releases it, but
-	// leaves the agent installed and registered, so the hosts can be reused.
-	if globals.CloudProviderName == constants.CloudProviderBYOH {
+	// leaves the agent installed and registered, so the hosts can be reused. The reset runs on the
+	// hosts after Cluster API counts the Machines as deleted : wait for it while the management
+	// cluster is still up, since deleting k3d next would leave a host that hasn't finished with its
+	// node, and onboarding would refuse that host next time.
+	if provider := byohProvider(); provider != nil {
+		release := bar.InProgress("Waiting for the BYOH hosts to be reset")
+		err := provider.WaitUntilHostsReset(ctx)
+		release()
+		assert.AssertErrNil(ctx, err, "The BYOH hosts weren't reset")
+		bar.Substep("BYOH hosts reset")
+
 		slog.InfoContext(ctx,
 			"The BYOH hosts were reset and are back in their pools, with the agent still running. "+
 				"To take a host out for good, run `dpkg --purge pf9-byohost-agent` on it and delete its "+
