@@ -5,7 +5,10 @@ package core
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
@@ -56,7 +59,9 @@ func printPostBootstrapNextSteps(ctx context.Context, keycloakAdminPassword stri
 	lines := vpnClusterNextStepsLines(keycloakAdminPassword)
 	if lines == nil {
 		kubeconfigPath := generalKubeconfigPath()
-		reachErr := kubernetes.CheckClusterReachable(ctx, kubeconfigPath, clusterReachableTimeout)
+		reachErr := checkClusterReachableOnScreen(os.Stderr, func() error {
+			return kubernetes.CheckClusterReachable(ctx, kubeconfigPath, clusterReachableTimeout)
+		})
 		if reachErr != nil {
 			slog.WarnContext(ctx, "The cluster didn't answer with the kubeconfig the next steps use",
 				slog.String("kubeconfig", kubeconfigPath), logger.Error(reachErr))
@@ -69,6 +74,17 @@ func printPostBootstrapNextSteps(ctx context.Context, keycloakAdminPassword stri
 		title = "Bootstrap complete in " + progress.FormatDuration(elapsed) + " — next steps"
 	}
 	ui.PrintNextStepsBox(title, lines)
+}
+
+// checkClusterReachableOnScreen runs check with a line on screen saying
+// what's being waited for, then erases the line. The bar is finished by
+// now, so without it the terminal would sit silent for up to
+// clusterReachableTimeout, as if hung.
+func checkClusterReachableOnScreen(w io.Writer, check func() error) error {
+	_, _ = fmt.Fprintf(w, "↻ Checking that the cluster answers (up to %s)", progress.FormatDuration(clusterReachableTimeout))
+	err := check()
+	_, _ = fmt.Fprint(w, "\033[2K\r")
+	return err
 }
 
 // vpnClusterNextStepsLines returns the managed-Keycloak VPN panel content, or nil when the

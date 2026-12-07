@@ -4,6 +4,7 @@
 package core
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -139,4 +140,20 @@ func TestArgoCDAccessCoveredByClosingPanel(t *testing.T) {
 			assert.Equal(t, tc.want, argoCDAccessCoveredByClosingPanel(args))
 		})
 	}
+}
+
+// The check can take up to clusterReachableTimeout after the bar is
+// finished, so it says what it's waiting for, then erases that line.
+func TestCheckClusterReachableOnScreen(t *testing.T) {
+	var screen strings.Builder
+	checkErr := errors.New("dial tcp: i/o timeout")
+
+	err := checkClusterReachableOnScreen(&screen, func() error {
+		assert.Contains(t, screen.String(), "Checking that the cluster answers (up to 15s)",
+			"the line must be on screen while the check runs")
+		return checkErr
+	})
+
+	assert.ErrorIs(t, err, checkErr)
+	assert.True(t, strings.HasSuffix(screen.String(), "\033[2K\r"), "the line must be erased afterwards")
 }
