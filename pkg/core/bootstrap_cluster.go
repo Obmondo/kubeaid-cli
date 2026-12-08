@@ -535,7 +535,7 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 	/*
 		Setup the main cluster.
 
-		NOTE : We need to update the Sealed Secrets in the kubeaid-config fork.
+		NOTE : We need to update the Sealed Secrets in the kubeaid-config repo.
 		       Currently, they represent Kubernetes Secrets encrypted using the private key of the
 		       Sealed Secrets controller installed in the K3d management cluster. We need to update
 		       them, by encrypting the underlying Kubernetes Secrets using the private key of the

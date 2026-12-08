@@ -22,8 +22,7 @@ type (
 		// Git server specific details.
 		Git GitConfig `yaml:"git"`
 
-		// KubeAid and KubeAid Config repository specific details.
-		// The KubeAid and KubeAid Config repositories must be hosted in the same Git server.
+		// The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.
 		Forks ForksConfig `yaml:"forkURLs" validate:"required"`
 
 		// Kubernetes specific details.
@@ -89,29 +88,28 @@ type (
 		KnownHosts []string `yaml:"knownHosts"`
 	}
 
-	// KubeAid and KubeAid Config repository specific details.
-	// We require the KubeAid and KubeAid Config repositories to be hosted in the same Git server.
+	// The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.
 	ForksConfig struct {
-		// KubeAid repository specific details.
+		// The KubeAid repo: Obmondo's, or a copy of it.
 		KubeaidFork KubeAidForkConfig `yaml:"kubeaid" validate:"required"`
 
-		// KubeAid Config repository specific details.
+		// Your kubeaid-config repo, which kubeaid-cli pushes the cluster's config to.
 		KubeaidConfigFork KubeaidConfigForkConfig `yaml:"kubeaidConfig" validate:"required"`
 	}
 
-	// KubeAid repository specific details.
+	// The KubeAid repo.
 	KubeAidForkConfig struct {
-		// KubeAid repository SSH URL.
+		// KubeAid repo URL. kubeaid-cli only reads it, so a public HTTPS URL works.
 		URL       string `yaml:"url" validate:"required"`
 		ParsedURL *urlprotocol.Parsed
 
-		// KubeAid git ref (tag / branch / commit).
+		// KubeAid tag or branch.
 		Version string `yaml:"version"`
 	}
 
-	// KubeAid Config repository specific details.
+	// Your kubeaid-config repo.
 	KubeaidConfigForkConfig struct {
-		// KubeAid Config repository SSH URL.
+		// kubeaid-config repo SSH URL. kubeaid-cli pushes to it, over SSH only.
 		URL       string `yaml:"url" validate:"required"`
 		ParsedURL *urlprotocol.Parsed
 

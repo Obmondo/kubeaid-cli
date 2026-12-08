@@ -350,7 +350,7 @@ func createFileFromTemplate(ctx context.Context,
 	_, err = destinationFile.Write(content)
 	assert.AssertErrNil(ctx, err, "Failed writing template execution result to file")
 
-	slog.InfoContext(ctx, "Created file in KubeAid config fork")
+	slog.InfoContext(ctx, "Created file in the kubeaid-config repo")
 }
 
 // Creates the jsonnet vars file for the cluster.
