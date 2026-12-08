@@ -63,6 +63,9 @@ func newValidator() (*validatorV10.Validate, error) {
 
 // LANAddress rejects 192.168.1.300 and the like, which hostname_rfc1123 would accept.
 func LANAddress(address string) error {
+	if ip := net.ParseIP(address); strings.EqualFold(address, "localhost") || ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return fmt.Errorf("%q only works on this machine: give the address other machines reach it on, or leave lanAddress empty", address)
+	}
 	if strings.Trim(address, "0123456789.") == "" {
 		if ip := net.ParseIP(address); ip == nil || ip.To4() == nil {
 			return fmt.Errorf("%q isn't a valid IPv4 address", address)

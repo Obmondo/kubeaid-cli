@@ -26,6 +26,7 @@ func TestLocalLANAddressValidation(t *testing.T) {
 	for _, lanAddress := range []string{
 		"fd00::12", "192.168.1.251:6443", "https://kubeaid.lan", "kube aid",
 		"192.168.1.300", "192.168.1", "1.2.3.4.5",
+		"127.0.0.1", "127.0.1.1", "0.0.0.0", "localhost",
 	} {
 		assert.Error(t, validate(lanAddress), lanAddress)
 	}
