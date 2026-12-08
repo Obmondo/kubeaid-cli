@@ -66,7 +66,11 @@ func (b *BYOH) ensureAgentVersion(ctx context.Context, h host, want, bundle stri
 	}
 	defer sess.Close()
 
-	if !agentRunning(sess) {
+	running, err := agentRunning(sess)
+	if err != nil {
+		return err
+	}
+	if !running {
 		return nil // Onboarding installs the right version.
 	}
 
@@ -109,7 +113,7 @@ func (b *BYOH) NodeRunningOnAnyHost(ctx context.Context) (bool, error) {
 }
 
 // hostsRunningNode returns the addresses of the hosts that run a Kubernetes node, and of those it
-// couldn't reach.
+// couldn't reach or check.
 func (b *BYOH) hostsRunningNode(ctx context.Context, byohConfig *config.BYOHConfig) (running, unreachable []string) {
 	for _, h := range hosts(byohConfig) {
 		sess, err := b.dial(ctx, h)
@@ -117,9 +121,12 @@ func (b *BYOH) hostsRunningNode(ctx context.Context, byohConfig *config.BYOHConf
 			unreachable = append(unreachable, h.address)
 			continue
 		}
-		_, err = sess.run(runsNodeQuery)
+		runsNode, err := ask(sess, runsNodeQuery)
 		_ = sess.Close()
-		if err == nil {
+		switch {
+		case err != nil:
+			unreachable = append(unreachable, h.address)
+		case runsNode:
 			running = append(running, h.address)
 		}
 	}

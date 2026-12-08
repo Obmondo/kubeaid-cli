@@ -6,6 +6,7 @@ package byoh
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -474,6 +475,7 @@ func TestScriptsAreValidBash(t *testing.T) {
 		"preflight": {preflightScript, preflightParams{
 			OSVersion: "24.04", Arch: "amd64", NodeIP: "10.0.0.5", APIServer: "https://10.97.0.1:6550",
 			BundleRegistry: "https://quay.io/v2/", ControlPlaneVIP: "10.97.0.250", CheckVIPIsUnused: true,
+			AgentService: agentServiceName, NodeWithoutAgentHint: nodeWithoutAgentHint,
 		}},
 	}
 	for name, script := range scripts {
@@ -502,4 +504,64 @@ func TestNodeRunningOnAnyHost(t *testing.T) {
 	running, err = providerFor(rerun).NodeRunningOnAnyHost(context.Background())
 	require.NoError(t, err)
 	assert.True(t, running)
+
+	// A host that can't be checked doesn't count as running a node (CheckHosts reports it).
+	broken := map[string]*fakeSession{"10.97.0.11": {broken: true}, "10.97.0.21": {}}
+	running, err = providerFor(broken).NodeRunningOnAnyHost(context.Background())
+	require.NoError(t, err)
+	assert.False(t, running)
+}
+
+func TestAsk(t *testing.T) {
+	yes, err := ask(&fakeSession{runsNode: true}, runsNodeQuery)
+	require.NoError(t, err)
+	assert.True(t, yes)
+
+	yes, err = ask(&fakeSession{}, runsNodeQuery)
+	require.NoError(t, err, "a non-zero exit is an answer")
+	assert.False(t, yes)
+
+	_, err = ask(&fakeSession{broken: true}, runsNodeQuery)
+	require.Error(t, err, "a broken session isn't a no")
+}
+
+// The preflight reports a host running a node without the agent, before anything is installed.
+func TestPreflightReportsNodeWithoutAgent(t *testing.T) {
+	var script strings.Builder
+	require.NoError(t, preflightScript.Execute(&script, preflightParams{
+		OSVersion: "24.04", Arch: "amd64", AgentService: agentServiceName, NodeWithoutAgentHint: nodeWithoutAgentHint,
+	}))
+	assert.Contains(t, script.String(),
+		"if [ -e /etc/kubernetes/kubelet.conf ] && ! systemctl is-active --quiet pf9-byohost-agent; then")
+	assert.Contains(t, script.String(), "runs a Kubernetes node but not the BYOH agent : it's another cluster's node")
+}
+
+// kubeoneConnection answers Exec like kubeone does : a command that exits non-zero comes back with
+// its exit status and an error, a broken session with exit status -1 and an error.
+type kubeoneConnection struct {
+	exitCode int
+	err      error
+}
+
+func (c kubeoneConnection) Exec(string) (string, string, int, error) {
+	return "", "", c.exitCode, c.err
+}
+
+func (c kubeoneConnection) POpen(string, io.Reader, io.Writer, io.Writer) (int, error) {
+	return c.exitCode, c.err
+}
+
+func (c kubeoneConnection) Close() error { return nil }
+
+func TestAskOverKubeoneSSH(t *testing.T) {
+	yes, err := ask(&sshSession{connection: kubeoneConnection{}}, runsNodeQuery)
+	require.NoError(t, err)
+	assert.True(t, yes)
+
+	yes, err = ask(&sshSession{connection: kubeoneConnection{exitCode: 1, err: errors.New("ssh: exec")}}, runsNodeQuery)
+	require.NoError(t, err, "kubeone reports a non-zero exit as an error too : it's still an answer")
+	assert.False(t, yes)
+
+	_, err = ask(&sshSession{connection: kubeoneConnection{exitCode: -1, err: errors.New("ssh: session broken")}}, runsNodeQuery)
+	require.Error(t, err, "a broken session isn't a no")
 }

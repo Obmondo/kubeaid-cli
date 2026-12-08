@@ -246,12 +246,20 @@ type fakeSession struct {
 	runsNode bool
 	// nodeIPCleaned : the privateAddress kubelet drop-in was removed.
 	nodeIPCleaned bool
+	// broken : the SSH session breaks on every command after reading the host name.
+	broken bool
 
 	mu      sync.Mutex
 	scripts []string
 }
 
+// no is how a host answers "no" to a query : the command exits non-zero.
+func no(cmd string) error { return &exitError{cmd: cmd, code: 1} }
+
 func (s *fakeSession) run(cmd string) (string, error) {
+	if s.broken && cmd != "hostname" {
+		return "", errors.New("ssh: session broken")
+	}
 	switch cmd {
 	case "hostname":
 		return s.hostName + "\n", nil
@@ -259,7 +267,7 @@ func (s *fakeSession) run(cmd string) (string, error) {
 		if s.agentRunning {
 			return "", nil
 		}
-		return "", errors.New("inactive")
+		return "", no(cmd)
 	case "byohctl version":
 		return s.version + "\n", nil
 	case agentKubeconfigServerQuery:
@@ -280,7 +288,7 @@ func (s *fakeSession) run(cmd string) (string, error) {
 		if s.runsNode {
 			return "", nil
 		}
-		return "", errors.New("no kubelet.conf")
+		return "", no(cmd)
 	}
 	return "", errors.New("unexpected command " + cmd)
 }
@@ -485,6 +493,41 @@ func TestOnboardHostsAdoptsAgentsOfOtherClusters(t *testing.T) {
 	_, err = providerFor(busy).OnboardHosts(ctx, target(fakeClientWith(t)))
 	require.ErrorContains(t, err, "talks to another cluster")
 	assert.Empty(t, busy["10.97.0.11"].scripts, "a host of a live cluster is never rehomed")
+}
+
+// Without the agent, a host running a node is another cluster's (or this one's with its agent
+// stopped) : it never gets the agent and a bootstrap kubeconfig. A broken SSH session is "couldn't
+// check", not "no agent" : it never leads to an install either.
+func TestOnboardHostsRefusesNodesWithoutAgent(t *testing.T) {
+	fastPolling(t)
+	withBYOHConfig(t, labCluster())
+	management := ManagementAPIServer(config.ParsedGeneralConfig.Cloud.BYOH)
+	target := Target{
+		Client:     fakeClientWith(t),
+		RestConfig: &rest.Config{TLSClientConfig: rest.TLSClientConfig{CAData: []byte("ca")}},
+		Namespace:  "capi-cluster",
+		APIServer:  management,
+	}
+
+	for name, w1 := range map[string]*fakeSession{
+		"node without agent": {hostName: "w1", runsNode: true},
+		"broken session":     {hostName: "w1", broken: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sessions := map[string]*fakeSession{
+				"10.97.0.11": {hostName: "cp1", agentRunning: true, server: management},
+				"10.97.0.21": w1,
+			}
+			_, err := providerFor(sessions).OnboardHosts(context.Background(), target)
+			require.Error(t, err)
+			assert.Empty(t, w1.scripts, "the agent is never installed")
+			if w1.runsNode {
+				assert.ErrorContains(t, err, "runs a Kubernetes node but not the BYOH agent")
+			} else {
+				assert.ErrorContains(t, err, "session broken")
+			}
+		})
+	}
 }
 
 func TestOnboardHostsRejectsDuplicateHostNames(t *testing.T) {

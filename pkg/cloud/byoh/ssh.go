@@ -5,6 +5,7 @@ package byoh
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -56,13 +57,41 @@ type sshSession struct {
 
 func (s *sshSession) run(cmd string) (string, error) {
 	stdout, stderr, exitCode, err := s.connection.Exec(cmd)
+	// kubeone returns an error for a non-zero exit too, with the exit status; it's -1 when the
+	// command didn't run to an exit status (a broken session).
+	if exitCode > 0 {
+		return stdout, &exitError{cmd: cmd, code: exitCode, stderr: stderr}
+	}
 	if err != nil {
 		return stdout, fmt.Errorf("%q: %w: %s", cmd, err, stderr)
 	}
-	if exitCode != 0 {
-		return stdout, fmt.Errorf("%q exited %d: %s", cmd, exitCode, stderr)
-	}
 	return stdout, nil
+}
+
+// exitError : the command ran on the host and exited non-zero. For a yes/no query that's a "no",
+// unlike an error running it (a broken SSH session), after which kubeaid-cli can't tell.
+type exitError struct {
+	cmd    string
+	code   int
+	stderr string
+}
+
+func (e *exitError) Error() string {
+	return fmt.Sprintf("%q exited %d: %s", e.cmd, e.code, e.stderr)
+}
+
+// ask runs a yes/no query on the host : true when it exits 0, false when it exits non-zero, and an
+// error when it couldn't be run, so a broken session never reads as "no".
+func ask(sess session, query string) (bool, error) {
+	_, err := sess.run(query)
+	var exit *exitError
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.As(err, &exit):
+		return false, nil
+	}
+	return false, fmt.Errorf("checking %q: %w", query, err)
 }
 
 func (s *sshSession) runScript(script string) (string, error) {

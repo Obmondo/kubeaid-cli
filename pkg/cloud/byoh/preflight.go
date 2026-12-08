@@ -31,6 +31,9 @@ type preflightParams struct {
 	BundleRegistry   string
 	ControlPlaneVIP  string
 	CheckVIPIsUnused bool
+
+	AgentService         string
+	NodeWithoutAgentHint string
 }
 
 // CheckHosts checks every host before anything is created on it (see templates/preflight.sh.tmpl),
@@ -60,6 +63,9 @@ func (b *BYOH) CheckHosts(ctx context.Context, apiServer string, checkVIPIsUnuse
 			BundleRegistry:   bundleRegistry,
 			ControlPlaneVIP:  byohConfig.ControlPlane.Endpoint.Host,
 			CheckVIPIsUnused: checkVIPIsUnused,
+
+			AgentService:         agentServiceName,
+			NodeWithoutAgentHint: nodeWithoutAgentHint,
 		})
 		for _, p := range hostProblems {
 			reportedBy[p] = append(reportedBy[p], h.address)

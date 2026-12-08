@@ -19,6 +19,12 @@ arch=$(dpkg --print-architecture)
 # kubelet v1.35 and newer won't start on cgroup v1.
 [ "$(stat -fc %T /sys/fs/cgroup)" = "cgroup2fs" ] || problem "uses cgroup v1 : Kubernetes v1.35 and newer need cgroup v2"
 
+# Without the agent, a host running a node is another cluster's, or this cluster's with its agent
+# stopped : onboarding it would put it in this cluster's pool.
+if [ -e /etc/kubernetes/kubelet.conf ] && ! systemctl is-active --quiet {{ .AgentService }}; then
+  problem "runs a Kubernetes node but not the BYOH agent : {{ .NodeWithoutAgentHint }}"
+fi
+
 {{- if .NodeIP }}
 ip -o addr show | grep -qw "{{ .NodeIP }}" || problem "{{ .NodeIP }} (privateAddress) isn't an address of this host"
 {{- end }}

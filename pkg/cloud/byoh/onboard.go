@@ -52,9 +52,8 @@ func readHostName(sess session) (string, error) {
 	return normalizeHostName(rawHostName)
 }
 
-func agentRunning(sess session) bool {
-	_, err := sess.run("systemctl is-active --quiet " + agentServiceName)
-	return err == nil
+func agentRunning(sess session) (bool, error) {
+	return ask(sess, "systemctl is-active --quiet "+agentServiceName)
 }
 
 const (
@@ -139,8 +138,23 @@ func (b *BYOH) onboardHost(ctx context.Context, h host, params onboardHostParams
 		return "", err
 	}
 
-	if agentRunning(sess) {
+	running, err := agentRunning(sess)
+	if err != nil {
+		return "", err
+	}
+	if running {
 		return hostName, adoptRunningAgent(ctx, sess, params.Target, hostName)
+	}
+
+	// Without the agent, a host running a node is another cluster's (a typo or a reused address in
+	// general.yaml), or this cluster's with its agent stopped. Installing the agent would put it in
+	// this cluster's pool, where Cluster API could claim it.
+	runsNode, err := ask(sess, runsNodeQuery)
+	if err != nil {
+		return "", err
+	}
+	if runsNode {
+		return "", fmt.Errorf("%s runs a Kubernetes node but not the BYOH agent : %s", hostName, nodeWithoutAgentHint)
 	}
 
 	kubeconfig, err := issueBootstrapKubeconfig(ctx, params.Target, hostName)
@@ -176,13 +190,21 @@ func adoptRunningAgent(ctx context.Context, sess session, target Target, hostNam
 		return nil
 	}
 
-	if _, err := sess.run(runsNodeQuery); err == nil {
+	runsNode, err := ask(sess, runsNodeQuery)
+	if err != nil {
+		return err
+	}
+	if runsNode {
 		return fmt.Errorf("the BYOH agent on %s talks to another cluster (at %s), and the host runs a Kubernetes "+
 			"node : it belongs to that cluster. Delete it first, or take the host out of general.yaml",
 			hostName, server)
 	}
 	return rehomeAgent(ctx, sess, target, hostName, server)
 }
+
+// nodeWithoutAgentHint says what a host running a node without the agent is, and what to do.
+const nodeWithoutAgentHint = "it's another cluster's node (check its address in general.yaml), or this " +
+	"cluster's with its agent stopped (run 'systemctl start " + agentServiceName + "' on it)"
 
 // runsNodeQuery succeeds when kubeadm has set the host up as a node (BYOH removes it on reset).
 const runsNodeQuery = "test -e /etc/kubernetes/kubelet.conf"
