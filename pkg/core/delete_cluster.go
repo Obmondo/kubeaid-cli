@@ -189,10 +189,7 @@ func deleteMainCluster(ctx context.Context) {
 
 	// Delete the Cluster resource from the management cluster.
 	// This will cause the actual provisioned cluster to be deleted.
-	clusterDeletionTimeout := 10 * time.Minute.Milliseconds() // (10 minutes)
-	err = managementClusterClient.Delete(ctx, cluster, &client.DeleteOptions{
-		GracePeriodSeconds: &clusterDeletionTimeout,
-	})
+	err = managementClusterClient.Delete(ctx, cluster)
 	assert.AssertErrNil(ctx, err, "Failed deleting cluster")
 
 	// Wait for the infrastructure to be destroyed.
