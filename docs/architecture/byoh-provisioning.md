@@ -20,7 +20,7 @@ Cluster API providers the cluster ends up managing itself.
    and installs Platform9's agent package with it. The agent registers the host as a `ByoHost`
    labelled `kubeaid.io/byoh-pool: <pool>` : `control-plane`, or the node group's name. Hosts whose
    agent already talks to this cluster are skipped, and ones talking to another cluster with no node
-   running are rehomed. A host that runs a Kubernetes node without the agent (another cluster's, or a
+   running are rehomed, even when that cluster is gone and the agent keeps exiting. A host that runs a Kubernetes node without the agent (another cluster's, or a
    typo in `general.yaml`) is refused before anything is installed on it.
 4. **Provisioning.** Cluster API claims hosts from each pool. BYOH installs Kubernetes on them from
    Platform9's bundles and runs kubeadm; kube-vip holds the control-plane endpoint as a virtual IP;
@@ -114,8 +114,9 @@ asks once (`--yes` skips the question), then :
   address the agent last reported, with the top-level `ssh` settings. A host that can't be reached
   that way (it's dead, or needed its own key or port) is still removed from the cluster, with a
   warning to run `dpkg --purge pf9-byohost-agent` on it by hand;
-- moves a free host to the pool `general.yaml` now lists it in. A host that still runs a node of its
-  old pool is refused : remove it, sync, then add it to the new pool;
+- moves a free host to the pool `general.yaml` now lists it in, on its `ByoHost` and in the agent's
+  settings (so it stays there when it registers with a new cluster). A host that still runs a node of
+  its old pool is refused : remove it, sync, then add it to the new pool;
 - deletes the MachineDeployment and templates of a node group taken out of `general.yaml` (ArgoCD
   doesn't prune them : Cluster API owns them), and decommissions its hosts like removed ones;
 - applies `kubelet` changes, which replaces every node one host at a time (only the node groups
@@ -130,6 +131,10 @@ asks once (`--yes` skips the question), then :
 first with `kubeaid-cli devenv create` if it's gone) and rehomes the agents to it, then deletes the
 cluster. BYOH resets every host and leaves the agent installed, so the hosts can be reused. To take a
 host out for good, run `dpkg --purge pf9-byohost-agent` on it.
+
+A host it can't reach, or whose agent it can't rehome, doesn't stop the deletion (hosts without the
+agent are skipped too) : its node isn't reset, and `cluster delete` lists it at the end. Run
+`kubeadm reset -f` on it once it's reachable.
 
 Not supported for BYOH : `cluster recover` and disaster recovery.
 

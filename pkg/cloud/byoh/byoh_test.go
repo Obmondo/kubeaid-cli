@@ -226,6 +226,13 @@ func TestMissingByoHosts(t *testing.T) {
 	}, expected)
 
 	assert.Equal(t, []string{"w2 (workers)"}, missing)
+
+	// Rehoming waits for the hosts in any pool.
+	missing = missingByoHosts([]unstructured.Unstructured{
+		byoHost("cp1-4hrqm", "control-plane"),
+		byoHost("w2-b856g", "other-pool"),
+	}, Inventory{"cp1": anyPool, "w1": anyPool, "w2": anyPool})
+	assert.Equal(t, []string{"w1"}, missing)
 }
 
 // fakeSession plays a host : it records what was run on it, and answers like the BYOH agent
@@ -248,6 +255,8 @@ type fakeSession struct {
 	nodeIPCleaned bool
 	// broken : the SSH session breaks on every command after reading the host name.
 	broken bool
+	// pool is the pool the agent labels its ByoHost with when it creates it.
+	pool string
 
 	mu      sync.Mutex
 	scripts []string
@@ -259,6 +268,12 @@ func no(cmd string) error { return &exitError{cmd: cmd, code: 1} }
 func (s *fakeSession) run(cmd string) (string, error) {
 	if s.broken && cmd != "hostname" {
 		return "", errors.New("ssh: session broken")
+	}
+	for _, pool := range []string{"control-plane", "workers", "gpu"} {
+		if cmd == setAgentPoolCommand(constants.BYOHPoolLabel+"="+pool) {
+			s.pool = pool
+			return "", nil
+		}
 	}
 	switch cmd {
 	case "hostname":
@@ -272,6 +287,11 @@ func (s *fakeSession) run(cmd string) (string, error) {
 		return s.version + "\n", nil
 	case agentKubeconfigServerQuery:
 		return s.server + "\n", nil
+	case agentKubeconfigExistsQuery:
+		if s.server != "" {
+			return "", nil
+		}
+		return "", no(cmd)
 	case purgeAgentCommand:
 		s.purged = true
 		return "", nil
@@ -485,6 +505,21 @@ func TestOnboardHostsAdoptsAgentsOfOtherClusters(t *testing.T) {
 	require.Len(t, recreated["10.97.0.11"].scripts, 1)
 	assert.Contains(t, recreated["10.97.0.11"].scripts[0], "byohctl rehome --bootstrap-kubeconfig")
 	assert.Empty(t, recreated["10.97.0.21"].scripts)
+
+	// The agent's cluster is gone (deleted while the host was down) : the agent can't log in and
+	// keeps exiting. It's rehomed, not installed again over its old identity.
+	stopped := map[string]*fakeSession{
+		"10.97.0.11": {hostName: "cp1", server: "https://10.97.0.250:6443", ca: "old-ca", rehomeTo: management},
+		"10.97.0.21": {hostName: "w1", agentRunning: true, server: management},
+	}
+	c = fakeClientWith(t)
+	fakeBYOHController(ctx, t, c, stopped)
+	_, err = providerFor(stopped).OnboardHosts(ctx, target(c))
+	require.NoError(t, err)
+	require.Len(t, stopped["10.97.0.11"].scripts, 1)
+	assert.Contains(t, stopped["10.97.0.11"].scripts[0], "byohctl rehome --bootstrap-kubeconfig")
+	assert.Equal(t, management, stopped["10.97.0.11"].server)
+	assert.Equal(t, "control-plane", stopped["10.97.0.11"].pool, "its pool comes from general.yaml")
 
 	busy := map[string]*fakeSession{
 		"10.97.0.11": {hostName: "cp1", agentRunning: true, server: "https://10.0.0.1:6443", runsNode: true},

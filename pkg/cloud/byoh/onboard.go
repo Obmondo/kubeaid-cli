@@ -143,6 +143,9 @@ func (b *BYOH) onboardHost(ctx context.Context, h host, params onboardHostParams
 		return "", err
 	}
 	if running {
+		if err := setAgentPool(sess, h.pool); err != nil {
+			return "", err
+		}
 		return hostName, adoptRunningAgent(ctx, sess, params.Target, hostName)
 	}
 
@@ -155,6 +158,13 @@ func (b *BYOH) onboardHost(ctx context.Context, h host, params onboardHostParams
 	}
 	if runsNode {
 		return "", fmt.Errorf("%s runs a Kubernetes node but not the BYOH agent : %s", hostName, nodeWithoutAgentHint)
+	}
+
+	// An agent whose cluster is gone (deleted while the host was unreachable, so BYOH never reset
+	// it) can't log in and keeps exiting. Installing again keeps its old identity, so it's rehomed.
+	rehomed, err := rehomeStoppedAgent(ctx, sess, params.Target, hostName, h.pool)
+	if err != nil || rehomed {
+		return hostName, err
 	}
 
 	kubeconfig, err := issueBootstrapKubeconfig(ctx, params.Target, hostName)
@@ -200,6 +210,48 @@ func adoptRunningAgent(ctx context.Context, sess session, target Target, hostNam
 			hostName, server)
 	}
 	return rehomeAgent(ctx, sess, target, hostName, server)
+}
+
+// rehomeStoppedAgent rehomes the agent of a host that runs no node, when the agent is installed but
+// not running and talks to another cluster. It reports whether it did.
+func rehomeStoppedAgent(ctx context.Context, sess session, target Target, hostName, pool string) (bool, error) {
+	installed, err := ask(sess, agentKubeconfigExistsQuery)
+	if err != nil || !installed {
+		return false, err
+	}
+	if err := setAgentPool(sess, pool); err != nil {
+		return false, err
+	}
+	server, onTarget, err := agentTalksTo(sess, target)
+	if err != nil || onTarget {
+		return false, err
+	}
+	return true, rehomeAgent(ctx, sess, target, hostName, server)
+}
+
+// agentEnvFile is where the agent's systemd unit reads its labels (REGION) from; the package's
+// setup writes it from agentRegionPath.
+const (
+	agentEnvFile    = "/etc/pf9-byohost-agent.service.d/pf9-byohost-agent.conf"
+	agentRegionPath = "/root/.byoh/region"
+)
+
+// setAgentPool makes the installed agent label its ByoHost with the host's pool in general.yaml.
+// The agent only labels a ByoHost when it creates it, so a pool move only relabels the ByoHost;
+// without this, a host that registers again (after `cluster delete`, on a new cluster) would come
+// back in its first pool, where Cluster API could claim it for the wrong role.
+func setAgentPool(sess session, pool string) error {
+	labels := constants.BYOHPoolLabel + "=" + pool
+	if _, err := sess.run(setAgentPoolCommand(labels)); err != nil {
+		return fmt.Errorf("setting the BYOH agent's pool to %s: %w", pool, err)
+	}
+	return nil
+}
+
+// setAgentPoolCommand writes the agent's labels. Pool names are DNS labels, so they need no quoting.
+func setAgentPoolCommand(labels string) string {
+	return fmt.Sprintf("printf '%%s' '%s' > %s && sed -i 's|^REGION=.*|REGION=%s|' %s",
+		labels, agentRegionPath, labels, agentEnvFile)
 }
 
 // nodeWithoutAgentHint says what a host running a node without the agent is, and what to do.
@@ -312,18 +364,27 @@ func waitForByoHosts(ctx context.Context, c client.Client, namespace string, exp
 	return err
 }
 
+// anyPool, as a host's pool in the inventory missingByoHosts checks, accepts its ByoHost in any pool.
+const anyPool = ""
+
 // missingByoHosts returns the expected hosts (as "<host name> (<pool>)") with no ByoHost in their
 // pool.
 func missingByoHosts(byoHosts []unstructured.Unstructured, expected Inventory) []string {
 	type hostInPool struct{ hostName, pool string }
 	registered := map[hostInPool]bool{}
 	for _, byoHost := range byoHosts {
-		registered[hostInPool{hostNameOf(byoHost.GetName(), expected), byoHost.GetLabels()[constants.BYOHPoolLabel]}] = true
+		hostName := hostNameOf(byoHost.GetName(), expected)
+		registered[hostInPool{hostName, byoHost.GetLabels()[constants.BYOHPoolLabel]}] = true
+		registered[hostInPool{hostName, anyPool}] = true
 	}
 
 	var missing []string
 	for hostName, pool := range expected {
 		if !registered[hostInPool{hostName, pool}] {
+			if pool == anyPool {
+				missing = append(missing, hostName)
+				continue
+			}
 			missing = append(missing, fmt.Sprintf("%s (%s)", hostName, pool))
 		}
 	}

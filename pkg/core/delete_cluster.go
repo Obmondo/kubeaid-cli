@@ -90,10 +90,14 @@ func deleteCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 		moveClusterAPIObjects(ctx, reversePivotMove())
 	}
 
-	// The main cluster is about to go : BYOH resets each host from the management cluster.
+	// The main cluster is about to go : BYOH resets each host from the management cluster. A host
+	// that can't be pointed back doesn't stop the deletion : Cluster API doesn't wait for its reset.
+	var notes []string
 	if provider := byohProvider(); provider != nil {
 		bar.Describe("Pointing the BYOH agents back at k3d")
-		rehomeBYOHHosts(ctx, provider, byohManagementTarget(ctx), "management cluster")
+		if skipped := rehomeBYOHHosts(ctx, provider, byohManagementTarget(ctx), "management cluster"); len(skipped) > 0 {
+			notes = append(notes, skippedRehomeNote(skipped))
+		}
 	}
 
 	bar.Describe("Deleting " + clusterName())
@@ -101,10 +105,10 @@ func deleteCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 	bar.Substep("Deleted " + clusterName())
 
 	bar.Describe("Cleaning up")
-	notes := offerToDeleteFiles(ctx, c,
+	notes = append(notes, offerToDeleteFiles(ctx, c,
 		clusterName()+" is deleted, so its kubeconfig isn't needed any more.",
 		constants.OutputPathMainClusterKubeconfig,
-	)
+	)...)
 	notes = append(notes, cleanUpK3D(ctx, c, k3dName)...)
 
 	bar.Finish()

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -136,17 +137,32 @@ func prepareBYOHMove(ctx context.Context, provider *byoh.BYOH, managementCluster
 }
 
 // rehomeBYOHHosts points every agent at the target cluster. Hosts already pointing there are
-// skipped, so it's safe on every run.
-func rehomeBYOHHosts(ctx context.Context, provider *byoh.BYOH, target byoh.Target, where string) {
+// skipped, so it's safe on every run. It returns the hosts it couldn't rehome, as
+// "<address>: <reason>", after rehoming all the others.
+func rehomeBYOHHosts(ctx context.Context, provider *byoh.BYOH, target byoh.Target, where string) []string {
 	bar := progress.FromCtx(ctx)
 
 	release := bar.InProgress("Pointing the BYOH agents at the " + where)
-	err := provider.RehomeHosts(ctx, target)
+	skipped, err := provider.RehomeHosts(ctx, target)
 	release()
 	assert.AssertErrNil(ctx, err, "Failed rehoming the BYOH agents to the "+where)
+	if len(skipped) > 0 {
+		bar.Substep(fmt.Sprintf("BYOH agents talk to the %s, except on %d host(s)", where, len(skipped)))
+		return skipped
+	}
 	bar.Substep("BYOH agents talk to the " + where)
 
 	slog.InfoContext(ctx, "Rehomed the BYOH agents", slog.String("api-server", target.APIServer))
+	return nil
+}
+
+// skippedRehomeNote tells the operator what to do about the hosts `cluster delete` couldn't point
+// back at the management cluster : BYOH can't reset them, so their node outlives the cluster.
+func skippedRehomeNote(skipped []string) string {
+	return "Couldn't point these hosts' BYOH agents at the management cluster, so BYOH didn't reset them:\n  " +
+		strings.Join(skipped, "\n  ") +
+		"\nOnce you can reach one, run 'kubeadm reset -f' on it, and 'dpkg --purge pf9-byohost-agent' " +
+		"unless you'll reuse it (the next bootstrap moves its agent to the new cluster)."
 }
 
 // kubeAidBYOHControllerDir is where KubeAid vendors the BYOH controller for the capi-cluster chart.

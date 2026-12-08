@@ -8,6 +8,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -30,6 +31,7 @@ const (
 	k8sBootstrappedAnnotation  = "byoh.infrastructure.cluster.x-k8s.io/k8s-bootstrapped-for"
 	rehomeBootstrapKubeconfig  = "/root/.byoh/kubeaid-rehome-bootstrap-kubeconfig.yaml"
 	agentKubeconfigPath        = "/root/.byoh/config"
+	agentKubeconfigExistsQuery = "test -f " + agentKubeconfigPath
 	agentKubeconfigServerQuery = "awk '$1 == \"server:\" { print $2; exit }' " + agentKubeconfigPath
 	agentKubeconfigCAQuery     = "awk '$1 == \"certificate-authority-data:\" { print $2; exit }' " + agentKubeconfigPath
 )
@@ -106,13 +108,18 @@ func PrepareMove(ctx context.Context, c client.Client, namespace string, install
 // RehomeHosts points the agent on every host at the target cluster, with `byohctl rehome` : the
 // host keeps its ByoHost name and Kubernetes isn't reinstalled. Hosts whose agent already talks
 // to the target are skipped, so it's safe to run again after a partial run.
-func (b *BYOH) RehomeHosts(ctx context.Context, target Target) error {
+//
+// A host it can't rehome (unreachable, or `byohctl rehome` failed) doesn't stop the others : they'd
+// be left talking to a cluster that's being moved away from. It's returned in skipped, as
+// "<address>: <reason>". A host without the agent was never onboarded, so it has nothing to rehome
+// and is only logged.
+func (b *BYOH) RehomeHosts(ctx context.Context, target Target) (skipped []string, err error) {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
-		return errNoBYOHConfig
+		return nil, errNoBYOHConfig
 	}
 	if err := target.validate(); err != nil {
-		return err
+		return nil, err
 	}
 
 	expected := Inventory{}
@@ -120,17 +127,35 @@ func (b *BYOH) RehomeHosts(ctx context.Context, target Target) error {
 		ctx := logger.AppendSlogAttributesToCtx(ctx, []slog.Attr{slog.String("host", h.address)})
 
 		hostName, err := b.rehomeHost(ctx, h, target)
-		if err != nil {
-			return fmt.Errorf("rehoming host %s: %w", h.address, err)
+		switch {
+		case errors.Is(err, errNotOnboarded):
+			slog.WarnContext(ctx, "Skipping a host without the BYOH agent : it was never onboarded")
+		case err != nil:
+			slog.WarnContext(ctx, "Couldn't rehome the BYOH agent, skipping the host", logger.Error(err))
+			skipped = append(skipped, fmt.Sprintf("%s: %v", h.address, err))
+		default:
+			expected[hostName] = h.pool
 		}
-		expected[hostName] = h.pool
 	}
 
-	if err := waitForByoHosts(ctx, target.Client, target.Namespace, expected); err != nil {
-		return err
+	if len(expected) > 0 {
+		// Rehoming doesn't move hosts between pools (onboarding does), so any pool will do.
+		registered := Inventory{}
+		for hostName := range expected {
+			registered[hostName] = anyPool
+		}
+		if err := waitForByoHosts(ctx, target.Client, target.Namespace, registered); err != nil {
+			return skipped, err
+		}
+		if err := waitForMachineRefs(ctx, target.Client, target.Namespace, expected); err != nil {
+			return skipped, err
+		}
 	}
-	return waitForMachineRefs(ctx, target.Client, target.Namespace)
+	return skipped, nil
 }
+
+// errNotOnboarded : the host has no BYOH agent configuration.
+var errNotOnboarded = errors.New("the BYOH agent isn't installed")
 
 func (b *BYOH) rehomeHost(ctx context.Context, h host, target Target) (string, error) {
 	sess, err := b.dial(ctx, h)
@@ -141,6 +166,17 @@ func (b *BYOH) rehomeHost(ctx context.Context, h host, target Target) (string, e
 
 	hostName, err := readHostName(sess)
 	if err != nil {
+		return "", err
+	}
+
+	onboarded, err := ask(sess, agentKubeconfigExistsQuery)
+	if err != nil {
+		return "", err
+	}
+	if !onboarded {
+		return "", errNotOnboarded
+	}
+	if err := setAgentPool(sess, h.pool); err != nil {
 		return "", err
 	}
 
@@ -184,10 +220,11 @@ func rehomeAgent(ctx context.Context, sess session, target Target, hostName, fro
 	return nil
 }
 
-// waitForMachineRefs waits until every ByoHost attached to a Machine (it has the byomachine-name
-// label) has status.machineRef again. Until then the agent leaves the node alone, and deleting,
+// waitForMachineRefs waits until every ByoHost of the expected hosts that's attached to a Machine
+// (it has the byomachine-name label) has status.machineRef again. A skipped host's agent can't
+// restore it. Until then the agent leaves the node alone, and deleting,
 // upgrading or scaling down its Machine would skip `kubeadm reset`.
-func waitForMachineRefs(ctx context.Context, c client.Client, namespace string) error {
+func waitForMachineRefs(ctx context.Context, c client.Client, namespace string, expected Inventory) error {
 	var missing []string
 	err := poll(ctx, registrationTimeout, func() (bool, error) {
 		byoHosts, err := listByoHosts(ctx, c, namespace)
@@ -198,6 +235,9 @@ func waitForMachineRefs(ctx context.Context, c client.Client, namespace string) 
 		missing = missing[:0]
 		for _, byoHost := range byoHosts {
 			if byoHost.GetLabels()[byoMachineNameLabel] == "" {
+				continue
+			}
+			if _, ok := expected[hostNameOf(byoHost.GetName(), expected)]; !ok {
 				continue
 			}
 			if name, _, _ := unstructured.NestedString(byoHost.Object, "status", "machineRef", "name"); name == "" {

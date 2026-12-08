@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
@@ -487,7 +488,10 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 	}
 
 	if provider := byohProvider(); provider != nil && isClusterPivoted(ctx) {
-		rehomeBYOHHosts(ctx, provider, byohWorkloadTarget(ctx), "main cluster")
+		skipped := rehomeBYOHHosts(ctx, provider, byohWorkloadTarget(ctx), "main cluster")
+		assert.Assert(ctx, len(skipped) == 0,
+			"Couldn't point these hosts' BYOH agents at the main cluster (fix them and run bootstrap again):\n  "+
+				strings.Join(skipped, "\n  "))
 	}
 
 	// Sync cluster-autoscaler on AWS or Azure workload clusters.

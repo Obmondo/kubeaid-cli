@@ -46,7 +46,11 @@ func fastPolling(t *testing.T) {
 
 func providerFor(sessions map[string]*fakeSession) *BYOH {
 	return &BYOH{dial: func(_ context.Context, h host) (session, error) {
-		return sessions[h.address], nil
+		sess, ok := sessions[h.address]
+		if !ok {
+			return nil, errors.New("dial tcp " + h.address + ":22: i/o timeout")
+		}
+		return sess, nil
 	}}
 }
 
@@ -198,18 +202,21 @@ func TestRehomeHosts(t *testing.T) {
 	defer cancel()
 	fakeBYOHController(ctx, t, c, sessions)
 
-	err := providerFor(sessions).RehomeHosts(ctx, Target{
+	skipped, err := providerFor(sessions).RehomeHosts(ctx, Target{
 		Client:     c,
 		RestConfig: &rest.Config{TLSClientConfig: rest.TLSClientConfig{CAData: []byte("ca")}},
 		Namespace:  "capi-cluster",
 		APIServer:  workload,
 	})
 	require.NoError(t, err)
+	assert.Empty(t, skipped)
 
 	require.Len(t, sessions["10.97.0.11"].scripts, 1)
 	assert.Contains(t, sessions["10.97.0.11"].scripts[0], "byohctl rehome --bootstrap-kubeconfig")
 	assert.Equal(t, workload, sessions["10.97.0.11"].server)
 	assert.Empty(t, sessions["10.97.0.21"].scripts, "an agent already on the target is left alone")
+	assert.Equal(t, "control-plane", sessions["10.97.0.11"].pool)
+	assert.Equal(t, "workers", sessions["10.97.0.21"].pool, "its pool still follows general.yaml")
 
 	// The new BootstrapKubeconfig points the agent at the virtual IP.
 	bootstrapKubeconfig := &unstructured.Unstructured{}
@@ -227,12 +234,60 @@ func TestWaitForMachineRefs(t *testing.T) {
 		attachedTo("m1", true)(u)
 		_ = unstructured.SetNestedField(u.Object, "m1", "status", "machineRef", "name")
 	}))
-	require.NoError(t, waitForMachineRefs(ctx, restored, "capi-cluster"))
+	cp1 := Inventory{"cp1": "control-plane"}
+	require.NoError(t, waitForMachineRefs(ctx, restored, "capi-cluster", cp1))
 
 	shortCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
 	lost := fakeClientWith(t, newByoHost("cp1-aaaaa", "control-plane", attachedTo("m1", true)))
-	require.Error(t, waitForMachineRefs(shortCtx, lost, "capi-cluster"))
+	require.Error(t, waitForMachineRefs(shortCtx, lost, "capi-cluster", cp1))
+
+	// A host that wasn't rehomed can't get its machineRef back : it isn't waited for.
+	require.NoError(t, waitForMachineRefs(ctx, lost, "capi-cluster", Inventory{"w1": "workers"}))
+}
+
+// One host that can't be rehomed doesn't stop the others : cluster delete would otherwise leave
+// the agents split between two clusters.
+func TestRehomeHostsSkipsHostsItCantRehome(t *testing.T) {
+	fastPolling(t)
+	byohConfig := labCluster()
+	byohConfig.NodeGroups[0].Hosts = append(byohConfig.NodeGroups[0].Hosts,
+		&config.BYOHHost{Address: "10.97.0.22"}, // unreachable
+		&config.BYOHHost{Address: "10.97.0.23"}, // never onboarded
+		&config.BYOHHost{Address: "10.97.0.24"}, // after the others
+	)
+	withBYOHConfig(t, byohConfig)
+
+	management := "https://10.97.0.1:6550"
+	workload := WorkloadAPIServer(config.ParsedGeneralConfig.Cloud.BYOH)
+	sessions := map[string]*fakeSession{
+		"10.97.0.11": {hostName: "cp1", agentRunning: true, server: workload, rehomeTo: management},
+		"10.97.0.21": {hostName: "w1", agentRunning: true, server: workload, rehomeTo: management},
+		"10.97.0.23": {hostName: "w3"},
+		"10.97.0.24": {hostName: "w4", agentRunning: true, server: workload, rehomeTo: management},
+	}
+
+	// The unreachable host's ByoHost is attached to a Machine, and its agent can't restore its
+	// machineRef.
+	c := fakeClientWith(t, newByoHost("w2-bbbbb", "workers", attachedTo("m2", true)))
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	fakeBYOHController(ctx, t, c, sessions)
+
+	skipped, err := providerFor(sessions).RehomeHosts(ctx, Target{
+		Client:     c,
+		RestConfig: &rest.Config{TLSClientConfig: rest.TLSClientConfig{CAData: []byte("ca")}},
+		Namespace:  "capi-cluster",
+		APIServer:  management,
+	})
+	require.NoError(t, err)
+
+	require.Len(t, skipped, 1)
+	assert.Contains(t, skipped[0], "10.97.0.22: ")
+	for _, address := range []string{"10.97.0.11", "10.97.0.21", "10.97.0.24"} {
+		assert.Equal(t, management, sessions[address].server, address)
+	}
+	assert.Empty(t, sessions["10.97.0.23"].scripts, "a host without the agent has nothing to rehome")
 }
 
 func TestCheckHosts(t *testing.T) {
