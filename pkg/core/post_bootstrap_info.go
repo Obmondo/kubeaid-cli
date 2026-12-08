@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"time"
+
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
@@ -136,6 +139,33 @@ func generalKubeconfigPath() string {
 	return constants.OutputPathMainClusterKubeconfig
 }
 
+// An existing cluster keeps its old address, so check the kubeconfig, not general.yaml.
+func lanAccessLines(kubeconfigPath string) []string {
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		return nil
+	}
+	lanAddress := config.ParsedGeneralConfig.Cloud.Local.LANAddress
+	if lanAddress == "" {
+		return nil
+	}
+
+	restConfig, err := clientcmd.BuildConfigFromFlags("", kubeconfigPath)
+	if err != nil {
+		return nil
+	}
+	serverURL, err := url.Parse(restConfig.Host)
+	if err != nil {
+		return nil
+	}
+	if serverURL.Hostname() == lanAddress {
+		return []string{"       Other machines on your LAN can use a copy of this kubeconfig"}
+	}
+	return []string{
+		"       ⚠ This cluster was created before lanAddress was " + lanAddress + ", so only this machine reaches it.",
+		"         Delete it and bootstrap again to use the LAN address.",
+	}
+}
+
 // generalNextStepsLines is the closing panel for every non-VPN cluster : how to talk to the
 // cluster, where its state lives, and how day-2 changes flow. When the cluster didn't answer,
 // it says so above the kubectl commands, and points at the log for why.
@@ -155,6 +185,9 @@ func generalNextStepsLines(kubeconfigPath string, clusterReachable bool) []strin
 	lines = append(lines,
 		"       export KUBECONFIG="+absolutePath(kubeconfigPath),
 		"       kubectl get nodes && kubectl get pods -A",
+	)
+	lines = append(lines, lanAccessLines(kubeconfigPath)...)
+	lines = append(lines,
 		"",
 		"  2. Manage everything via GitOps",
 		"",
@@ -183,6 +216,7 @@ func generalNextStepsLines(kubeconfigPath string, clusterReachable bool) []strin
 		"       kubectl -n argocd port-forward svc/argocd-server 8080:443",
 		"       kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d",
 		"       Open https://localhost:8080  (user: admin)",
+		"       The browser warns about ArgoCD's self-signed cert : continue past it",
 		"",
 	)
 }
