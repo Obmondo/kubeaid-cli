@@ -23,6 +23,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // runHetznerBareMetalForm collects bare-metal config in three phases:
@@ -163,7 +164,7 @@ func runBareMetalPhase(cfg *PromptedConfig, sess *bareMetalSession, p bmPhase, c
 // option; (goBack=false, nil) on Continue.
 func promptPhaseTransition(title, continueLabel, backLabel string) (bool, error) {
 	cont := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title(title).
@@ -393,7 +394,7 @@ func promptVSwitchConfig(cfg *PromptedConfig) error {
 	// Reusing an existing vSwitch — Robot already told us its name and
 	// VLAN ID, so the subnet is the only open question left.
 	if reuse {
-		return huh.NewForm(
+		return ui.NewForm(
 			huh.NewGroup(subnetField).
 				Title("Hetzner Bare Metal — vSwitch network").
 				Description(fmt.Sprintf(
@@ -403,7 +404,7 @@ func promptVSwitchConfig(cfg *PromptedConfig) error {
 		).Run()
 	}
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("vSwitch name:").
@@ -459,7 +460,7 @@ func promptVSwitchReuse(cfg *PromptedConfig, existing []robotVSwitch) (bool, err
 		}
 	}
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("vSwitch:").
@@ -645,7 +646,7 @@ func addServerLoop(
 				Suggestions(sess.knownIDs)
 		}
 
-		if err := huh.NewForm(
+		if err := ui.NewForm(
 			huh.NewGroup(
 				idInput,
 				huh.NewInput().
@@ -809,7 +810,7 @@ const (
 
 func promptLookupFailureAction(id string, lookupErr error) (lookupAction, error) {
 	retry := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title(fmt.Sprintf("Robot rejected server %s", id)).
@@ -850,7 +851,7 @@ func promptStatusGuard(id string, info *robotServerInfo) (lookupAction, error) {
 	}
 
 	useAnyway := false
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Heads-up — Robot status check").
@@ -886,7 +887,7 @@ func confirmAcceptedServer(
 	}
 
 	keep := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title(fmt.Sprintf("Server %s confirmed by Robot", id)).
@@ -908,7 +909,7 @@ func promptAddAnother(cfg *PromptedConfig, r role) (bool, error) {
 		count = len(cfg.HetznerBMNodeGroupServerIDs)
 	}
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title(fmt.Sprintf("Add another %s server?", r.label())).
@@ -964,7 +965,7 @@ func promptWorkerNodeGroupName(cfg *PromptedConfig) error {
 	if cfg.HetznerBMNodeGroupName == "" {
 		cfg.HetznerBMNodeGroupName = defaultWorkerNodeGroupName
 	}
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Worker node-group name:").
@@ -991,7 +992,7 @@ func promptBareMetalEndpoint(cfg *PromptedConfig) error {
 		cfg.HetznerBMEndpointIsFailoverIP = true
 	}
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title("Is the kube-apiserver endpoint a Hetzner Failover IP?").

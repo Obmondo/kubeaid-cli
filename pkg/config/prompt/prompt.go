@@ -20,6 +20,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 var (
@@ -599,7 +600,7 @@ func runSecurityForm(cfg *PromptedConfig) error {
 	vulnerabilityScanning := true
 	runtimeDetection := false
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Risk exposure monitoring").
@@ -644,7 +645,7 @@ var runLockdownForm = runWorkloadLockdownForm
 // earlier by the NetBird join form, so this only records the lockdown choice.
 func runWorkloadLockdownForm(cfg *PromptedConfig) error {
 	lockdown := false
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Host Firewall (CCNP)").
@@ -715,7 +716,7 @@ func runBasicsForm(cfg *PromptedConfig) error {
 		return cfg.CloudProvider != constants.CloudProviderHetzner
 	})
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Cloud provider:").
@@ -801,7 +802,7 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	// Only show the client-secret field when external mode is selected; we
 	// can't use WithHideFunc here because it's per-group not per-field, so
 	// we collect the secret in a separate one-field form run after mode is known.
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(fields...).
 			Title("VPN — Keycloak setup").
 			Description("Step 2a/4"),
@@ -819,7 +820,7 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	// Collect the external client secret in its own run so it can be
 	// shown only when the mode is external — huh has no per-field hide.
 	if cfg.KeycloakMode == constants.KeycloakModeExternal {
-		return huh.NewForm(
+		return ui.NewForm(
 			huh.NewGroup(
 				huh.NewNote().
 					Title("External Keycloak as NetBird's IdP").
@@ -841,7 +842,7 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 // runVPNEndpointsForm shows Step 2b — NetBird DNS, CP endpoint, ACME email.
 // These are pre-filled by applyVPNDefaults before this form renders.
 func runVPNEndpointsForm(cfg *PromptedConfig) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("NetBird Mgmt DNS (e.g. netbird.vpn.acme.com):").
@@ -895,7 +896,7 @@ func netBirdZoneValidator(cfg *PromptedConfig) func(string) error {
 // runNetBirdDNSZoneForm asks a VPN cluster for the required mesh DNS zone
 // (NetBird --dns-domain). Operator-supplied, no pre-filled default.
 func runNetBirdDNSZoneForm(cfg *PromptedConfig) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Internal domain for apps on the VPN (e.g. mesh.acme.com):").
@@ -914,7 +915,7 @@ func runNetBirdDNSZoneForm(cfg *PromptedConfig) error {
 // no netbird-operator. Returns whether the cluster joined.
 func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 	joining := netBirdJoinDefault(cfg)
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("NetBird mesh").
@@ -945,7 +946,7 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 			"    (the token is shown only once — copy it)",
 		cfg.ClusterName,
 	)
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("NetBird operator API key").
@@ -1126,7 +1127,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (string, e
 		).WithHideFunc(func() bool { return pushKeyChoice != keyAgent }))
 	}
 
-	if err := huh.NewForm(groups...).Run(); err != nil {
+	if err := ui.NewForm(groups...).Run(); err != nil {
 		return "", err
 	}
 
@@ -1164,7 +1165,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (string, e
 
 func runObmondoSupportForm(cfg *PromptedConfig) error {
 	obmondoSupport := obmondoSupportEnabled(cfg)
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title("Do you want Obmondo support?").
@@ -1183,7 +1184,7 @@ func runObmondoSupportForm(cfg *PromptedConfig) error {
 	obmondo := ensureObmondoConfig(cfg)
 	obmondo.Monitoring = true
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Obmondo mTLS cert path:").
@@ -1213,7 +1214,7 @@ func ensureObmondoConfig(cfg *PromptedConfig) *configpkg.ObmondoConfig {
 // runConfirm shows the "Looks good?" confirm and returns the operator's choice.
 func runConfirm() (bool, error) {
 	confirmed := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title("Looks good?").

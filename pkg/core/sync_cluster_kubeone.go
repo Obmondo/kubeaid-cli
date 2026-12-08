@@ -20,6 +20,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 type SyncKubeOneClusterArgs struct {
@@ -293,7 +294,7 @@ func confirmClusterSync(ctx context.Context, bar *progress.Bar, currentVersion s
 	bar.PauseForInput()
 	defer bar.Resume()
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Sync cluster with general.yaml").
@@ -340,7 +341,7 @@ func confirmKubeletReconcile(bar *progress.Bar, driftedHosts []kubeletFlagDrift)
 	bar.PauseForInput()
 	defer bar.Resume()
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Kubelet flags differ from general.yaml").
