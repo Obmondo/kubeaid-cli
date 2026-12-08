@@ -170,6 +170,13 @@ func TestValidateSSHPrivateKeyAtPath(t *testing.T) {
 	notAKey := sshTestTempFile(t, "notes.txt", []byte("this is not a key\n"))
 	assert.Error(t, validateSSHPrivateKeyAtPath(notAKey))
 
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	encryptedBlock, err := ssh.MarshalPrivateKeyWithPassphrase(privateKey, "", []byte("secret"))
+	require.NoError(t, err)
+	encryptedKey := sshTestTempFile(t, "id_encrypted", pem.EncodeToMemory(encryptedBlock))
+	assert.ErrorIs(t, validateSSHPrivateKeyAtPath(encryptedKey), errSSHKeyHasPassphrase)
+
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 	assert.Error(t, validateSSHPrivateKeyAtPath("~/"+filepath.Base(t.TempDir())+"/definitely-absent"),
