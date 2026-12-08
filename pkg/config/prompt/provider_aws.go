@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // Canonical's unauthenticated simplestreams index for released AWS images.
@@ -437,7 +438,7 @@ func chooseAWSProfile(cfg *PromptedConfig) (promptForKeys bool, err error) {
 		selected = 0
 	}
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[int]().
 				Title("AWS profile to use for this cluster:").
@@ -483,7 +484,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 	// same either way, but every question after them differs — EKS has no HA /
 	// replica choice (AWS runs the control plane multi-AZ), no AMI (CAPA
 	// resolves the EKS optimized AL2023 image itself) and no SSH key name.
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[bool]().
 				Title("Control plane:").
@@ -531,7 +532,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 		return cfg.AWSEKS
 	})
 
-	err = huh.NewForm(
+	err = ui.NewForm(
 		credGroup,
 		haGroup.Title("AWS credentials").Description("Step 3/4 (cont.)"),
 	).Run()
@@ -594,7 +595,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 			Validate(nonEmpty))
 	}
 	if len(amiInputs) > 0 {
-		if err := huh.NewForm(
+		if err := ui.NewForm(
 			huh.NewGroup(amiInputs...).Title("AWS AMI").Description("Step 3/4 (cont.)"),
 		).Run(); err != nil {
 			return err

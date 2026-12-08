@@ -19,6 +19,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // KubeOne drains each node during an upgrade. On a single-node cluster no evicted pod can
@@ -200,7 +201,7 @@ func confirmPDBRemoval(bar *progress.Bar, blockingPDBs []policyV1.PodDisruptionB
 	bar.PauseForInput()
 	defer bar.Resume()
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("PodDisruptionBudgets block the single-node drain").

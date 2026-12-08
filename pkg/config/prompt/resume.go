@@ -17,6 +17,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 const promptStateFileName = ".kubeaid-prompt-state.yaml"
@@ -90,7 +91,7 @@ var confirmLoadExistingConfig = promptLoadExistingConfig
 
 func promptLoadExistingConfig(configsDirectory string) (bool, error) {
 	loadExisting := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title("Existing config found. Load it and continue the prompt?").

@@ -25,6 +25,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 var errSSHKeyHasPassphrase = errors.New("this SSH private key has a passphrase, which kubeaid-cli can't ask for. " +
@@ -193,7 +194,7 @@ func askForSSHPrivateKeyPath(ctx context.Context) string {
 // not a readable SSH private key — better to correct it here than to accept it
 // and fail on the next line.
 func runSSHPrivateKeyPathForm(path *string) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Path to your SSH private key:").
