@@ -18,8 +18,10 @@ Cluster API providers the cluster ends up managing itself.
    the cluster's Cluster API objects.
 3. **Onboarding.** For every host, kubeaid-cli creates a `BootstrapKubeconfig` for the host's name
    and installs Platform9's agent package with it. The agent registers the host as a `ByoHost`
-   labelled `kubeaid.io/byoh-pool: <pool>` : `control-plane`, or the node group's name. Hosts already
-   running the agent are skipped.
+   labelled `kubeaid.io/byoh-pool: <pool>` : `control-plane`, or the node group's name. Hosts whose
+   agent already talks to this cluster are skipped, and ones talking to another cluster with no node
+   running are rehomed. A host that runs a Kubernetes node without the agent (another cluster's, or a
+   typo in `general.yaml`) is refused before anything is installed on it.
 4. **Provisioning.** Cluster API claims hosts from each pool. BYOH installs Kubernetes on them from
    Platform9's bundles and runs kubeadm; kube-vip holds the control-plane endpoint as a virtual IP;
    the first control-plane host installs Cilium.
@@ -89,7 +91,9 @@ version's bundle on it.
 The control plane is upgraded first; the node groups follow one at a time once it's done (a kubelet
 mustn't be newer than its API server), and `cluster upgrade` waits for each.
 
-A control plane of 3 or more nodes is replaced in place. A smaller one is replaced by adding the new
+The control plane runs etcd, so it needs an odd number of nodes (1, 3, 5) : `replicas` defaults to
+the number of hosts, so set it when you add a spare host. A control plane of 3 or more nodes is
+replaced in place. A smaller one is replaced by adding the new
 node first, so it needs a spare host : list one more host under `controlPlane.hosts` than
 `controlPlane.replicas`. `cluster upgrade` refuses to start without one.
 
@@ -112,9 +116,12 @@ asks once (`--yes` skips the question), then :
   warning to run `dpkg --purge pf9-byohost-agent` on it by hand;
 - moves a free host to the pool `general.yaml` now lists it in. A host that still runs a node of its
   old pool is refused : remove it, sync, then add it to the new pool;
+- deletes the MachineDeployment and templates of a node group taken out of `general.yaml` (ArgoCD
+  doesn't prune them : Cluster API owns them), and decommissions its hosts like removed ones;
 - applies `kubelet` changes, which replaces every node one host at a time (only the node groups
-  whose settings changed; a replica change alone replaces nothing). Like `cluster upgrade`, it
-  refuses to push such a change for a control plane under 3 nodes without a spare host;
+  whose settings changed; a replica change alone replaces nothing) : the control plane first, then
+  one node group at a time, like `cluster upgrade`. It also refuses to push such a change for a
+  control plane under 3 nodes without a spare host;
 - waits until every rollout has finished before reporting the cluster in sync.
 
 ### Deleting the cluster
