@@ -137,16 +137,31 @@ func TestGeneralNextStepsLinesWarnWhenTheClusterDidNotAnswer(t *testing.T) {
 
 func TestLANAccessLines(t *testing.T) {
 	tests := []struct {
-		name, lanAddress, kubeconfigServer, want string
+		name, lanAddress, hostServer, lanServer, want string
 	}{
-		{name: "no lanAddress", kubeconfigServer: "https://127.0.0.1:35993"},
+		{name: "local only", hostServer: "https://127.0.0.1:35993"},
 		{
 			name: "cluster created with the lanAddress", lanAddress: "192.168.1.251",
-			kubeconfigServer: "https://192.168.1.251:35993", want: "Other machines on your LAN can use a copy",
+			hostServer: "https://127.0.0.1:35993", lanServer: "https://192.168.1.251:35993",
+			want: "Other machines on your LAN: use a copy of",
 		},
 		{
-			name: "cluster created before the lanAddress", lanAddress: "192.168.1.251",
-			kubeconfigServer: "https://0.0.0.0:35993", want: "created before lanAddress was 192.168.1.251",
+			name: "lanAddress set after the cluster was created", lanAddress: "192.168.1.251",
+			hostServer: "https://127.0.0.1:35993", want: "created before lanAddress was 192.168.1.251",
+		},
+		{
+			name: "older cluster on 0.0.0.0", hostServer: "https://0.0.0.0:35993",
+			want: "listens on every network interface",
+		},
+		{
+			name: "lanAddress changed", lanAddress: "192.168.1.252",
+			hostServer: "https://127.0.0.1:35993", lanServer: "https://192.168.1.251:35993",
+			want: "still listens on the LAN at 192.168.1.251, not at lanAddress 192.168.1.252",
+		},
+		{
+			name:       "lanAddress removed",
+			hostServer: "https://127.0.0.1:35993", lanServer: "https://192.168.1.251:35993",
+			want: "still listens on the LAN at 192.168.1.251, lanAddress is no longer set",
 		},
 	}
 
@@ -156,7 +171,11 @@ func TestLANAccessLines(t *testing.T) {
 				Cloud: config.CloudConfig{Local: &config.LocalConfig{LANAddress: tc.lanAddress}},
 			})
 
-			lines := strings.Join(lanAccessLines(writeKubeconfigWithServer(t, tc.kubeconfigServer)), "\n")
+			lanKubeconfig := filepath.Join(t.TempDir(), "lan.yaml")
+			if tc.lanServer != "" {
+				lanKubeconfig = writeKubeconfigWithServer(t, tc.lanServer)
+			}
+			lines := strings.Join(lanAccessLines(writeKubeconfigWithServer(t, tc.hostServer), lanKubeconfig), "\n")
 			if tc.want == "" {
 				assert.Empty(t, lines)
 				return

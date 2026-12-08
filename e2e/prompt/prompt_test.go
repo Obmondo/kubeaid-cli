@@ -292,7 +292,7 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	assert.NotContains(t, general, "dns: netbird")
 
 	// Local provider specific details — rest of the flow completed normally.
-	assert.Contains(t, general, "local:\n    lanAddress: kubeaid.lan")
+	assert.Contains(t, general, "local:\n    lanAddress: \"kubeaid.lan\"")
 	assert.Contains(t, general, "forkURLs:")
 	assert.Contains(t, general, "kubeaidConfig:")
 	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")

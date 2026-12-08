@@ -874,6 +874,6 @@ type (
 type (
 	LocalConfig struct {
 		// Address other machines on the LAN reach this one on. Empty means only this machine.
-		LANAddress string `yaml:"lanAddress" validate:"omitempty,ipv4|hostname_rfc1123"`
+		LANAddress string `yaml:"lanAddress" validate:"omitempty,lan_address"`
 	}
 )

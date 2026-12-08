@@ -370,7 +370,7 @@ cloud:
 {{- if eq .CloudProvider "local" }}
 {{- if .LocalLANAddress }}
   local:
-    lanAddress: {{ .LocalLANAddress }}
+    lanAddress: "{{ .LocalLANAddress }}"
 {{- else }}
   local: {}
 {{- end }}

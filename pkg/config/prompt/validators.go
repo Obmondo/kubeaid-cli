@@ -22,9 +22,8 @@ import (
 	"strconv"
 	"strings"
 
-	validatorV10 "github.com/go-playground/validator/v10"
-
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
+	"github.com/Obmondo/kubeaid-cli/pkg/config/validate"
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
 )
 
@@ -39,14 +38,12 @@ func NonEmpty(s string) error {
 	return nil
 }
 
-var tagValidator = validatorV10.New()
-
 // IPv4OrHostname matches the lanAddress check in general.yaml.
 func IPv4OrHostname(s string) error {
-	if err := tagValidator.Var(s, "required,ipv4|hostname_rfc1123"); err != nil {
-		return errors.New("enter an IPv4 address or a hostname")
+	if err := NonEmpty(s); err != nil {
+		return err
 	}
-	return nil
+	return validate.LANAddress(strings.TrimSpace(s))
 }
 
 // rfc1123Label matches a single DNS-1123 label — the shape Kubernetes

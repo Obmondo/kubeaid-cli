@@ -227,9 +227,11 @@ cloud:
     lanAddress: 192.168.1.251
 ```
 
-The API then listens on every interface, and the address goes in the
-kubeconfig and the API certificate, so a copy of
-`kubeconfigs/management/host.yaml` works from the other machines. Give a
+The API then listens on every interface of this machine, not only on that
+address, so anything that reaches this machine on the API port reaches it.
+The address goes in the API certificate and in
+`kubeconfigs/management/lan.yaml`; give other machines a copy of that file.
+`host.yaml` keeps pointing at `127.0.0.1` for use on this machine. Give a
 hostname or a fixed IPv4 address; IPv6 isn't supported. If the address
 changes, the kubeconfig and the certificate stop matching.
 

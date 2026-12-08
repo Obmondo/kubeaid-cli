@@ -18,6 +18,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
@@ -139,31 +140,61 @@ func generalKubeconfigPath() string {
 	return constants.OutputPathMainClusterKubeconfig
 }
 
-// An existing cluster keeps its old address, so check the kubeconfig, not general.yaml.
-func lanAccessLines(kubeconfigPath string) []string {
+// An existing cluster keeps the address it was created with, so read it from the kubeconfigs, not general.yaml.
+func lanAccessLines(hostKubeconfigPath, lanKubeconfigPath string) []string {
 	if globals.CloudProviderName != constants.CloudProviderLocal {
 		return nil
 	}
 	lanAddress := config.ParsedGeneralConfig.Cloud.Local.LANAddress
-	if lanAddress == "" {
-		return nil
+
+	address := kubeconfigServerHost(lanKubeconfigPath)
+	if address == "" {
+		address = kubeconfigServerHost(hostKubeconfigPath)
 	}
 
+	switch {
+	case address == "0.0.0.0":
+		return []string{
+			"       ⚠ An older kubeaid-cli created this cluster: its API listens on every network interface,",
+			"         but this kubeconfig only works on this machine. Delete it and bootstrap again to fix that.",
+		}
+
+	case !k3d.IsLANHost(address):
+		if lanAddress == "" {
+			return nil
+		}
+		return []string{
+			"       ⚠ This cluster was created before lanAddress was " + lanAddress + ", so only this machine reaches it.",
+			"         Delete it and bootstrap again to use the LAN address.",
+		}
+
+	case address == lanAddress:
+		return []string{"       Other machines on your LAN: use a copy of " + absolutePath(lanKubeconfigPath)}
+
+	default:
+		wanted := "lanAddress is no longer set"
+		if lanAddress != "" {
+			wanted = "not at lanAddress " + lanAddress
+		}
+		return []string{
+			"       ⚠ This cluster still listens on the LAN at " + address + ", " + wanted + ".",
+			"         Delete it and bootstrap again to change that. Until then other machines can use " +
+				absolutePath(lanKubeconfigPath),
+		}
+	}
+}
+
+// kubeconfigServerHost is the server host in a kubeconfig, or "" when the file can't be read.
+func kubeconfigServerHost(kubeconfigPath string) string {
 	restConfig, err := clientcmd.BuildConfigFromFlags("", kubeconfigPath)
 	if err != nil {
-		return nil
+		return ""
 	}
 	serverURL, err := url.Parse(restConfig.Host)
 	if err != nil {
-		return nil
+		return ""
 	}
-	if serverURL.Hostname() == lanAddress {
-		return []string{"       Other machines on your LAN can use a copy of this kubeconfig"}
-	}
-	return []string{
-		"       ⚠ This cluster was created before lanAddress was " + lanAddress + ", so only this machine reaches it.",
-		"         Delete it and bootstrap again to use the LAN address.",
-	}
+	return serverURL.Hostname()
 }
 
 // generalNextStepsLines is the closing panel for every non-VPN cluster : how to talk to the
@@ -186,7 +217,7 @@ func generalNextStepsLines(kubeconfigPath string, clusterReachable bool) []strin
 		"       export KUBECONFIG="+absolutePath(kubeconfigPath),
 		"       kubectl get nodes && kubectl get pods -A",
 	)
-	lines = append(lines, lanAccessLines(kubeconfigPath)...)
+	lines = append(lines, lanAccessLines(kubeconfigPath, constants.OutputPathManagementClusterLANKubeconfig)...)
 	lines = append(lines,
 		"",
 		"  2. Manage everything via GitOps",
