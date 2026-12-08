@@ -137,16 +137,16 @@ With a key file, `git.useSSHAgent` is `false`, and
 
 ### Which K3s image the cluster runs
 
-The `local` provider runs [K3s](https://k3s.io/), whose images trail
-Kubernetes patch releases by a few days. At bootstrap the CLI looks up the
-`rancher/k3s` images on Docker Hub and runs the newest one of your minor
-version that isn't newer than `cluster.k8sVersion`. So when K3s hasn't
-published your patch yet, the cluster runs an earlier patch. Bootstrap says so
-on screen, for example `K3s has no image for v1.36.8 yet, so using v1.36.7-k3s1`.
-If Docker Hub can't be reached, it tries `rancher/k3s:<k8sVersion>-k3s1`.
+The `local` provider runs [K3s](https://k3s.io/). kubeaid-cli carries one
+`rancher/k3s` image for each Kubernetes minor version it supports. Bootstrap
+runs the built-in image for the minor version in `cluster.k8sVersion`, without
+looking anything up.
 
-Bootstrap stops only when K3s has no image for that minor version yet. Then
-set `cluster.k8sVersion` in `general.yaml` to an older minor version.
+If `cluster.k8sVersion` names another patch of that minor version, the cluster
+runs the built-in patch, and bootstrap says so when it creates the cluster. If
+the minor version isn't built in, bootstrap stops before it creates the
+cluster and lists the versions this kubeaid-cli runs. A cluster that already
+exists is reused as it is. Newer images come with newer kubeaid-cli releases.
 
 ## 4. Bootstrap
 
@@ -236,7 +236,7 @@ bootstrap pushed to your fork stay there too; delete the fork, or the
 |---|---|
 | `no config source` | `cluster bootstrap` was run without `--configs-directory "$DEMO_DIR"`. With exactly one other saved config there is no error: the CLI uses that cluster instead. See [4. Bootstrap](#4-bootstrap) |
 | `useSSHAgent=true but SSH_AUTH_SOCK is unset` | The config was generated with an SSH agent present, and bootstrap is running without one. Start the agent. To use a key file instead, run `config generate` again with `SSH_AUTH_SOCK` unset and choose **Start fresh**, or set `git.useSSHAgent: false` and `git.privateKeyFilePath` in `general.yaml` |
-| `K3s has no image for K8s <version> yet` | K3s hasn't released that minor version yet. Set `cluster.k8sVersion` in `general.yaml` to an older minor version. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
+| `this kubeaid-cli runs Kubernetes … on Local` | The minor version in `cluster.k8sVersion` isn't built into this kubeaid-cli. Set it to one of the listed versions, or update kubeaid-cli. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
 | `✗ Commit … isn't on "<branch>" yet` after you merged | The pull request was merged with **Squash and merge** or **Rebase and merge**, so the CLI's commit never reaches the default branch. Merge with **Create a merge commit** |
 | `ssh: unable to authenticate` while cloning or pushing | GitHub doesn't accept the operator key. See [Git and SSH keys](git-ssh-keys.md) |
 

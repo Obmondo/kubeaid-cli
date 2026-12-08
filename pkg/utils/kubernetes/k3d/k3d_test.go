@@ -5,13 +5,10 @@ package k3d
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	k3dConfigTypes "github.com/k3d-io/k3d/v5/pkg/config/v1alpha5"
@@ -21,56 +18,26 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 )
 
-func newFakeReleasesServer(t *testing.T, tagName string) *httptest.Server {
+func overrideBuiltInK3sImages(t *testing.T, images map[string]parser.K3sImage, err error) {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		rel := GitHubRelease{TagName: tagName}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(rel)
-	}))
-	t.Cleanup(srv.Close)
-	return srv
+	original := builtInK3sImagesFn
+	builtInK3sImagesFn = func() (map[string]parser.K3sImage, error) { return images, err }
+	t.Cleanup(func() { builtInK3sImagesFn = original })
 }
 
-func overrideK3sReleasesURL(t *testing.T, url string) {
-	t.Helper()
-	original := k3sReleasesURL
-	k3sReleasesURL = url
-	t.Cleanup(func() { k3sReleasesURL = original })
+var testBuiltInImages = map[string]parser.K3sImage{
+	"1.35": {K8sVersion: "v1.35.11", Tag: "v1.35.11-k3s1"},
+	"1.36": {K8sVersion: "v1.36.7", Tag: "v1.36.7-k3s1"},
+	"1.37": {K8sVersion: "v1.37.3", Tag: "v1.37.3-k3s2"},
 }
 
-// newFakeK3sTagsServer serves tags like Docker Hub, two per page.
-func newFakeK3sTagsServer(t *testing.T, tags []string) string {
-	t.Helper()
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		start := min(page*2, len(tags))
-		end := min(start+2, len(tags))
-		next := ""
-		if end < len(tags) {
-			next = fmt.Sprintf("%s?page=%d", srv.URL, page+1)
-		}
-		results := []map[string]string{}
-		for _, tag := range tags[start:end] {
-			results = append(results, map[string]string{"name": tag})
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"next": next, "results": results})
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL
-}
-
-func overrideK3sImageTagsURL(t *testing.T, url string) {
-	t.Helper()
-	original := k3sImageTagsURL
-	k3sImageTagsURL = url
-	t.Cleanup(func() { k3sImageTagsURL = original })
-}
+const testMissingMinor = "this kubeaid-cli runs Kubernetes v1.35.11, v1.36.7 or v1.37.3 on Local; " +
+	"set cluster.k8sVersion to one of them, or update kubeaid-cli"
 
 func readFileContent(t *testing.T, path string) string {
 	t.Helper()
@@ -145,7 +112,6 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 		name               string
 		cloudProvider      string
 		k8sVersion         string
-		k3sTags            []string
 		clusters           []*k3dTypes.Cluster
 		clusterListErr     error
 		clusterCreateErr   error
@@ -154,6 +120,7 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 		wantCreateCalled   bool
 		wantErr            bool
 		wantInConfig       []string
+		wantNoConfigFile   bool
 	}{
 		{
 			name:             "cluster list empty — creates cluster and renders config",
@@ -162,7 +129,7 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 			wantInConfig: []string{
 				"name: test-cluster",
 				"network: k3d-test-cluster",
-				"rancher/k3s:v1.30.0-k3s1",
+				"rancher/k3s:v1.36.7-k3s1",
 			},
 		},
 		{
@@ -214,10 +181,18 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 			wantInConfig:     []string{"rancher/k3s:" + constants.ManagementClusterK3sVersion},
 		},
 		{
-			name:       "returns error when getK3sVersion fails",
+			name:       "stops when the minor isn't built in",
 			k8sVersion: "v1.38.0",
-			k3sTags:    []string{"v1.38.0-rc1-k3s1"},
 			wantErr:    true,
+		},
+		{
+			name:       "existing cluster whose minor isn't built in is reused",
+			k8sVersion: "v1.38.0",
+			clusters: []*k3dTypes.Cluster{
+				{Name: "test-cluster"},
+			},
+			wantCreateCalled: false,
+			wantNoConfigFile: true,
 		},
 		{
 			name:               "returns error when config path is invalid",
@@ -235,15 +210,13 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 				*config.ParsedGeneralConfig = origConfig
 			})
 
-			k8sVersion, k3sTags := "v1.30.0", []string{"v1.30.0-k3s1"}
+			k8sVersion := "v1.36.7"
 			if tc.k8sVersion != "" {
-				k8sVersion, k3sTags = tc.k8sVersion, tc.k3sTags
+				k8sVersion = tc.k8sVersion
 			}
 			globals.CloudProviderName = constants.CloudProviderLocal
 			config.ParsedGeneralConfig.Cluster.K8sVersion = k8sVersion
-			overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, k3sTags))
-			// Unreachable: cloud providers must not look up a K3s version.
-			overrideK3sReleasesURL(t, "http://127.0.0.1:0")
+			overrideBuiltInK3sImages(t, testBuiltInImages, nil)
 			if tc.cloudProvider != "" {
 				globals.CloudProviderName = tc.cloudProvider
 			}
@@ -276,16 +249,19 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 			}
 
 			err := createK3DClusterWithParams(context.Background(), "test-cluster", params)
+			assert.Equal(t, tc.wantCreateCalled, rt.createCalled)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
 
-			assert.Equal(t, tc.wantCreateCalled, rt.createCalled)
 			require.True(t, rt.writeKubeconfigCalled)
 			assert.Equal(t, hostKubeconfig, rt.writeKubeconfigPath)
 
+			if tc.wantNoConfigFile {
+				assert.NoFileExists(t, configPath)
+			}
 			if len(tc.wantInConfig) > 0 {
 				content := readFileContent(t, configPath)
 				for _, want := range tc.wantInConfig {
@@ -324,8 +300,8 @@ func TestCreateK3DCluster(t *testing.T) {
 	DockerRuntime = rt
 	fixControlPlaneNodeLabelsFn = func(_ context.Context, _ string) error { return nil }
 	globals.CloudProviderName = constants.CloudProviderLocal
-	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.30.0"
-	overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, []string{"v1.30.0-k3s1"}))
+	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.36.7"
+	overrideBuiltInK3sImages(t, testBuiltInImages, nil)
 
 	err := CreateK3DCluster(context.Background(), "test-cluster")
 	require.NoError(t, err)
@@ -409,24 +385,17 @@ func TestK3DClusterExists(t *testing.T) {
 }
 
 func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
-	// Mutates globals and config — sequential only.
+	// Mutates globals — sequential only.
 	origProvider := globals.CloudProviderName
-	origK8sVersion := config.ParsedGeneralConfig.Cluster.K8sVersion
-	t.Cleanup(func() {
-		globals.CloudProviderName = origProvider
-		config.ParsedGeneralConfig.Cluster.K8sVersion = origK8sVersion
-	})
+	t.Cleanup(func() { globals.CloudProviderName = origProvider })
 	globals.CloudProviderName = constants.CloudProviderLocal
-	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.36.6"
-	overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, []string{"v1.36.6-k3s1"}))
 
 	configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
-	k3sVersion, err := generateK3DClusterConfigFile(context.Background(), "test", configPath)
-	require.NoError(t, err)
-	assert.Equal(t, "v1.36.6-k3s1", k3sVersion)
+	require.NoError(t, generateK3DClusterConfigFile(context.Background(), "test", configPath, "v1.36.6-k3s1"))
 
 	contents, err := os.ReadFile(configPath)
 	require.NoError(t, err)
+	assert.Contains(t, string(contents), "image: rancher/k3s:v1.36.6-k3s1")
 
 	var k3dConfig k3dConfigTypes.SimpleConfig
 	require.NoError(t, yaml.Unmarshal(contents, &k3dConfig))
@@ -437,215 +406,85 @@ func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
 	assert.NotContains(t, registry.Image, ":v0.8", "v0.8 can serve incomplete image layers")
 }
 
-func TestGetK3sVersion(t *testing.T) {
-	// Mutates globals, config, and the K3s lookup URLs — sequential only.
+func TestGetK3sImage(t *testing.T) {
+	// Mutates globals and builtInK3sImagesFn, so it runs sequentially.
+	notRead := errors.New("must not be read")
 
 	tests := []struct {
-		name          string
-		cloudProvider string
-		k8sVer        string
-		k3sTags       []string
-		setupServer   func(t *testing.T) string
-		want          string
-		wantErr       bool
+		name, provider, k8sVersion string
+		images                     map[string]parser.K3sImage
+		imagesErr                  error
+		wantTag, wantNote, wantErr string
 	}{
 		{
-			name:          "local provider uses the image for the config K8sVersion",
-			cloudProvider: constants.CloudProviderLocal,
-			k8sVer:        "v1.29.4",
-			k3sTags:       []string{"v1.29.3-k3s1", "v1.29.4-k3s1", "v1.29.4-k3s1-amd64"},
-			want:          "v1.29.4-k3s1",
+			name:       "runs the built-in image for the minor",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.36.7",
+			images:     testBuiltInImages,
+			wantTag:    "v1.36.7-k3s1",
 		},
 		{
-			name:          "local provider picks the newest K3s build of a patch",
-			cloudProvider: constants.CloudProviderLocal,
-			k8sVer:        "v1.34.3",
-			k3sTags: []string{
-				"v1.34.3-k3s1", "v1.34.3-k3s3", "v1.34.3-rc1-k3s4", "v1.34.4-k3s1", "v1.34.30-k3s1",
-			},
-			want: "v1.34.3-k3s3",
+			name:       "runs the built-in image for another patch",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.36.5",
+			images:     testBuiltInImages,
+			wantTag:    "v1.36.7-k3s1",
+			wantNote:   "general.yaml asks for Kubernetes v1.36.5; this kubeaid-cli runs v1.36.7",
 		},
 		{
-			name:          "local provider falls back to an older patch before K3s publishes it",
-			cloudProvider: constants.CloudProviderLocal,
-			k8sVer:        "v1.36.8",
-			k3sTags:       []string{"v1.36.6-k3s1", "v1.36.7-k3s1", "v1.36.8-rc1-k3s1", "v1.37.0-k3s1"},
-			want:          "v1.36.7-k3s1",
+			name:       "stops for a minor that isn't built in",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.38.0",
+			images:     testBuiltInImages,
+			wantErr:    testMissingMinor,
 		},
 		{
-			name:          "local provider fails when the minor version has no image",
-			cloudProvider: constants.CloudProviderLocal,
-			k8sVer:        "v1.38.0",
-			k3sTags:       []string{"v1.38.0-rc1-k3s1"},
-			wantErr:       true,
+			name:       "stops for a version without a patch",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.36",
+			images:     testBuiltInImages,
+			wantErr:    testMissingMinor,
 		},
 		{
-			name:          "local provider keeps an unusual K8s version as it is",
-			cloudProvider: constants.CloudProviderLocal,
-			k8sVer:        "v1.36",
-			want:          "v1.36-k3s1",
+			name:       "stops when the built-in images can't be read",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.36.7",
+			imagesErr:  errors.New("broken table"),
+			wantErr:    "broken table",
 		},
 		{
-			name:          "local provider guesses -k3s1 when Docker Hub is down",
-			cloudProvider: constants.CloudProviderLocal,
-			k8sVer:        "v1.30.0",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.WriteHeader(http.StatusTooManyRequests)
-				}))
-				t.Cleanup(srv.Close)
-				return srv.URL
-			},
-			want: "v1.30.0-k3s1",
+			name:      "AWS uses the management cluster pin",
+			provider:  constants.CloudProviderAWS,
+			imagesErr: notRead,
+			wantTag:   constants.ManagementClusterK3sVersion,
 		},
 		{
-			name:          "AWS provider uses the pinned management cluster K3s version",
-			cloudProvider: constants.CloudProviderAWS,
-			want:          constants.ManagementClusterK3sVersion,
-		},
-		{
-			name:          "Hetzner provider uses the pinned management cluster K3s version",
-			cloudProvider: constants.CloudProviderHetzner,
-			want:          constants.ManagementClusterK3sVersion,
+			name:      "Hetzner uses the management cluster pin",
+			provider:  constants.CloudProviderHetzner,
+			imagesErr: notRead,
+			wantTag:   constants.ManagementClusterK3sVersion,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			origProvider := globals.CloudProviderName
-			origK8sVer := config.ParsedGeneralConfig.Cluster.K8sVersion
+			origProvider, origK8s := globals.CloudProviderName, config.ParsedGeneralConfig.Cluster.K8sVersion
 			t.Cleanup(func() {
 				globals.CloudProviderName = origProvider
-				config.ParsedGeneralConfig.Cluster.K8sVersion = origK8sVer
+				config.ParsedGeneralConfig.Cluster.K8sVersion = origK8s
 			})
+			globals.CloudProviderName = tc.provider
+			config.ParsedGeneralConfig.Cluster.K8sVersion = tc.k8sVersion
+			overrideBuiltInK3sImages(t, tc.images, tc.imagesErr)
 
-			globals.CloudProviderName = tc.cloudProvider
-			config.ParsedGeneralConfig.Cluster.K8sVersion = tc.k8sVer
-
-			// Unreachable unless a case serves them: cloud providers must not look up a K3s version.
-			overrideK3sReleasesURL(t, "http://127.0.0.1:0")
-			tagsURL := "http://127.0.0.1:0"
-			if tc.cloudProvider == constants.CloudProviderLocal {
-				tagsURL = newFakeK3sTagsServer(t, tc.k3sTags)
-			}
-			if tc.setupServer != nil {
-				tagsURL = tc.setupServer(t)
-			}
-			overrideK3sImageTagsURL(t, tagsURL)
-
-			got, err := getK3sVersion(t.Context())
-			if tc.wantErr {
-				require.Error(t, err)
+			tag, note, err := getK3sImage(t.Context())
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
-
-func TestGetMaxK3sSupportedK8sVersion(t *testing.T) {
-	tests := []struct {
-		name        string
-		setupServer func(t *testing.T) string
-		wantK8sVer  string
-		wantErr     bool
-	}{
-		{
-			name: "extracts version before dash from standard tag",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return newFakeReleasesServer(t, "v1.29.4+k3s1").URL
-			},
-			wantK8sVer: "v1.29.4",
-		},
-		{
-			name: "works with double-digit patch version",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return newFakeReleasesServer(t, "v1.28.12+k3s1").URL
-			},
-			wantK8sVer: "v1.28.12",
-		},
-		{
-			name: "works when already hyphenated (no plus in source)",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return newFakeReleasesServer(t, "v1.30.0-k3s2").URL
-			},
-			wantK8sVer: "v1.30.0",
-		},
-		{
-			name: "replaces every plus sign before extracting the version",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return newFakeReleasesServer(t, "v1.29.4+k3s1+extra").URL
-			},
-			wantK8sVer: "v1.29.4",
-		},
-		{
-			name: "returns error when the release has no tag",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return newFakeReleasesServer(t, "").URL
-			},
-			wantErr: true,
-		},
-		{
-			name: "returns error when server returns bad JSON",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write([]byte("not valid json"))
-				}))
-				t.Cleanup(srv.Close)
-				return srv.URL
-			},
-			wantErr: true,
-		},
-		{
-			name: "returns error when server is unreachable",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return "http://127.0.0.1:0"
-			},
-			wantErr: true,
-		},
-		{
-			name: "returns error when version has no dash separator",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				return newFakeReleasesServer(t, "v1.29.4").URL
-			},
-			wantErr: true,
-		},
-		{
-			name: "returns error when getLatestK3sVersion fails",
-			setupServer: func(t *testing.T) string {
-				t.Helper()
-				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-					w.WriteHeader(http.StatusInternalServerError)
-				}))
-				t.Cleanup(srv.Close)
-				return srv.URL
-			},
-			wantErr: true,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			overrideK3sReleasesURL(t, tc.setupServer(t))
-
-			got, err := GetMaxK3sSupportedK8sVersion(context.Background())
-			if tc.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantK8sVer, got)
+			assert.Equal(t, tc.wantTag, tag)
+			assert.Equal(t, tc.wantNote, note)
 		})
 	}
 }
@@ -701,22 +540,4 @@ func TestConfiguredClusterName(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
-}
-
-func TestOlderK3sPatchNote(t *testing.T) {
-	origProvider := globals.CloudProviderName
-	origConfig := *config.ParsedGeneralConfig
-	t.Cleanup(func() {
-		globals.CloudProviderName = origProvider
-		*config.ParsedGeneralConfig = origConfig
-	})
-	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.36.8"
-
-	globals.CloudProviderName = constants.CloudProviderLocal
-	assert.Equal(t, "K3s has no image for v1.36.8 yet, so using v1.36.7-k3s1", olderK3sPatchNote("v1.36.7-k3s1"))
-	assert.Empty(t, olderK3sPatchNote("v1.36.8-k3s2"), "same patch, newer K3s build")
-	assert.Empty(t, olderK3sPatchNote("v1.36.8"), "not a K3s tag, like the Docker Hub fallback")
-
-	globals.CloudProviderName = constants.CloudProviderAWS
-	assert.Empty(t, olderK3sPatchNote(constants.ManagementClusterK3sVersion))
 }
