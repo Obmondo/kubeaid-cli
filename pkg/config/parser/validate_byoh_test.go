@@ -93,6 +93,19 @@ func TestValidateBYOHConfig(t *testing.T) {
 		require.NoError(t, validateBYOHConfig(context.Background()))
 	})
 
+	t.Run("refuses an even control plane, also when replicas default to the hosts", func(t *testing.T) {
+		cfg := validBYOHConfig()
+		cfg.ControlPlane.Hosts = append(cfg.ControlPlane.Hosts, &config.BYOHHost{Address: "10.97.0.14"}) // 4 hosts
+		cfg.ControlPlane.Replicas = nil
+		withBYOHConfig(t, cfg, nil)
+
+		err := validateBYOHConfig(context.Background())
+		require.ErrorContains(t, err, "it needs an odd number (1, 3, 5)")
+
+		cfg.ControlPlane.Replicas = ptrUint(uint(len(cfg.ControlPlane.Hosts) - 1)) // The last host is a spare.
+		require.NoError(t, validateBYOHConfig(context.Background()))
+	})
+
 	t.Run("only warns when the registry can't be reached", func(t *testing.T) {
 		withBYOHConfig(t, validBYOHConfig(), errors.New("dial tcp: no route to host"))
 

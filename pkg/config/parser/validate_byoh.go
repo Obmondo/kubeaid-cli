@@ -50,6 +50,22 @@ func validateBYOHScriptValues(byohConfig *config.BYOHConfig) error {
 	return nil
 }
 
+// validateBYOHControlPlaneReplicas checks the control plane's replicas against its hosts.
+func validateBYOHControlPlaneReplicas(controlPlane *config.BYOHControlPlane) error {
+	if err := validateBYOHReplicas(controlPlane.Replicas, len(controlPlane.Hosts),
+		"cloud.byoh.controlPlane"); err != nil {
+		return err
+	}
+	// The control plane runs stacked etcd, so Cluster API refuses an even number of nodes : ArgoCD
+	// couldn't apply the KubeadmControlPlane. Replicas default to the number of hosts, so adding a
+	// spare host without setting replicas gets here too.
+	if replicas := controlPlane.DesiredReplicas(); replicas%2 == 0 {
+		return fmt.Errorf("the control plane would run %d nodes, but it needs an odd number (1, 3, 5), "+
+			"since etcd runs on it : set cloud.byoh.controlPlane.replicas (hosts beyond it are spares)", replicas)
+	}
+	return nil
+}
+
 func validateBYOHConfig(ctx context.Context) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 
@@ -90,8 +106,7 @@ func validateBYOHConfig(ctx context.Context) error {
 	if err := checkHosts(byohConfig.ControlPlane.Hosts, "controlPlane"); err != nil {
 		return err
 	}
-	if err := validateBYOHReplicas(byohConfig.ControlPlane.Replicas, len(byohConfig.ControlPlane.Hosts),
-		"cloud.byoh.controlPlane"); err != nil {
+	if err := validateBYOHControlPlaneReplicas(&byohConfig.ControlPlane); err != nil {
 		return err
 	}
 
