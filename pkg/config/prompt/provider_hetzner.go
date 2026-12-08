@@ -122,6 +122,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 	// Only pre-fill a file path default when we'll actually ask for
 	// one. With an SSH agent reachable, the path stays empty and the
 	// hetzner block of general.yaml renders useSSHAgent: true instead.
+	cfg.HetznerUseSSHAgent = detected.SSHAgentAvail
 	if !detected.SSHAgentAvail && cfg.HetznerSSHKeyPath == "" {
 		cfg.HetznerSSHKeyPath = detectSSHKeyPath()
 	}

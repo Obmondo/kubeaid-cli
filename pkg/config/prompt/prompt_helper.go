@@ -5,11 +5,13 @@ package prompt
 
 import (
 	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -48,18 +50,15 @@ func printSummary(cfg *PromptedConfig, state *promptState) {
 		lines = append(lines, workloadNetBirdSummaryLines(cfg)...)
 	}
 
-	if cfg.CloudProvider != constants.CloudProviderLocal {
-		gitAuth := "SSH key: " + cfg.SSHKeyPath
-		if cfg.UseSSHAgent {
-			gitAuth = "SSH agent (yubikey)"
-		}
-
-		lines = append(
-			lines,
-			fmt.Sprintf("  Deploy key:    %s", cfg.KubeaidConfigDeployKeyPath),
-			fmt.Sprintf("  Git push:      %s", gitAuth),
-		)
+	pushKey := cfg.SSHKeyPath
+	if cfg.UseSSHAgent {
+		pushKey = "SSH agent"
 	}
+	lines = append(
+		lines,
+		fmt.Sprintf("  ArgoCD key:    %s", cfg.KubeaidConfigDeployKeyPath),
+		fmt.Sprintf("  Push key:      %s", pushKey),
+	)
 	if state != nil && state.ObmondoSupport {
 		lines = append(lines, fmt.Sprintf("  Obmondo:       %t", obmondoSupportEnabled(cfg)))
 	}
@@ -242,19 +241,33 @@ func validateSSHKeyPath(p string) error {
 	if strings.TrimSpace(p) == "" {
 		return errRequired
 	}
+	if repoURLPattern.MatchString(p) {
+		return errRepoURLNotKeyPath
+	}
 
 	keyPath := expandTilde(p)
 
+	info, err := os.Stat(keyPath)
+	if err != nil {
+		return fmt.Errorf("no file at %s", keyPath)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%s is a directory: enter the private key file in it", keyPath)
+	}
+
 	data, err := os.ReadFile(keyPath)
 	if err != nil {
-		return fmt.Errorf("file not found: %s", keyPath)
+		return fmt.Errorf("reading %s: %w", keyPath, err)
+	}
+	if publicKeyPattern.Match(data) {
+		return errors.New("this is a public key: enter the private key file, without .pub")
 	}
 
-	if err := validateSSHPrivateKey(data); err != nil {
-		return fmt.Errorf("not a valid SSH private key: %w", err)
+	err = validateSSHPrivateKey(data)
+	if errors.Is(err, errOldKeyFormat) {
+		return fmt.Errorf("%w: convert it with ssh-keygen -p -f %s", err, keyPath)
 	}
-
-	return nil
+	return err
 }
 
 func validateObmondoCertPath(p string) error {
@@ -291,15 +304,21 @@ func validateObmondoKeyPath(certPath, keyPath string) error {
 	return nil
 }
 
-// validateSSHPrivateKey parses the given bytes as an SSH private key. Encrypted
-// keys are considered valid — the passphrase will be supplied later.
+// Matches the start of a public key line: ssh-ed25519, ecdsa-sha2-*, sk-ssh-ed25519@openssh.com...
+var publicKeyPattern = regexp.MustCompile(`^(sk-)?(ssh|ecdsa)-`)
+
 func validateSSHPrivateKey(data []byte) error {
-	if _, err := ssh.ParseRawPrivateKey(data); err != nil {
-		var missing *ssh.PassphraseMissingError
-		if errors.As(err, &missing) {
-			return nil
-		}
-		return err
+	_, err := ssh.ParseRawPrivateKey(data)
+	var passphraseMissing *ssh.PassphraseMissingError
+	if errors.As(err, &passphraseMissing) {
+		return errKeyHasPassphrase
+	}
+	if err != nil {
+		return fmt.Errorf("not a valid SSH private key: %w", err)
+	}
+	// The config parser reads OpenSSH keys only.
+	if block, _ := pem.Decode(data); block == nil || block.Type != constants.PEMBlockTypeOpenSSHPrivateKey {
+		return errOldKeyFormat
 	}
 	return nil
 }

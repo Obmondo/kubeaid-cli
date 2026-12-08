@@ -18,6 +18,7 @@ import (
 	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 )
 
@@ -205,6 +206,9 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 		return PromptResult{}, err
 	}
 
+	// Before expandPaths, so the printed paths keep their ~.
+	keys := keysToAdd(cfg, session.agentPushKey)
+
 	// Expand tilde in all file paths so that paths are absolute.
 	expandPaths(cfg)
 
@@ -232,6 +236,7 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 		return PromptResult{}, fmt.Errorf("removing prompt state: %w", err)
 	}
 
+	fmt.Fprint(os.Stderr, deployKeysToAdd(cfg.KubeaidConfigForkURL, keys))
 	printWorkloadNetBirdNextSteps(cfg)
 
 	return target, nil
@@ -242,7 +247,6 @@ func defaultPromptedConfig(detected *autoDetectedConfig) *PromptedConfig {
 		ClusterType:           constants.ClusterTypeWorkload,
 		SSHUsername:           "git",
 		KubeaidForkURL:        constants.KubeAidPublicHTTPSURL,
-		KubeaidConfigForkURL:  "git@github.com:Obmondo/kubeaid-config.git",
 		K8sVersion:            detected.K8sVersion,
 		KubePrometheusVersion: detected.KubePrometheusVersion,
 		KubeaidVersion:        detected.KubeAidVersion,
@@ -259,6 +263,8 @@ type promptSession struct {
 	cfg              *PromptedConfig
 	state            *promptState
 	dockerErr        error
+	// The agent key picked to push in this run, "" when none was.
+	agentPushKey string
 }
 
 func (s *promptSession) loadExistingConfigIfRequested() error {
@@ -376,9 +382,6 @@ func (s *promptSession) runPromptSteps() error {
 		return err
 	}
 
-	if aws, ok := prompter.(*awsPrompter); ok {
-		aws.postProcess(s.cfg)
-	}
 	if azure, ok := prompter.(*azurePrompter); ok {
 		if err := azure.postProcess(s.cfg); err != nil {
 			return err
@@ -538,12 +541,20 @@ func (s *promptSession) collectGitSSHIfNeeded() error {
 		return nil
 	}
 
-	if err := runGitSSHForm(s.cfg, s.detected); err != nil {
-		return fmt.Errorf("collecting Git/SSH config: %w", err)
+	for {
+		agentKey, err := runGitSSHForm(s.cfg, s.detected)
+		// A full disk or read-only folder shouldn't cost the answers to every earlier step.
+		if errors.Is(err, errKeyNotWritten) {
+			fmt.Fprintf(os.Stderr, "\n  %v\n  Pick another path.\n", err)
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("collecting Git/SSH config: %w", err)
+		}
+		s.agentPushKey = agentKey
+		s.state.GitSSH = true
+		return nil
 	}
-	s.state.GitSSH = true
-
-	return nil
 }
 
 func (s *promptSession) collectObmondoSupportIfNeeded() error {
@@ -961,29 +972,14 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 	return true, nil
 }
 
-// runGitSSHForm shows Step 4 — ArgoCD deploy key, config repo URL, and (when
-// no SSH agent is available) a separate Git SSH private key.
-//
-// kubeaid-cli pushes to the kubeaid-config fork, so the URL must be SSH form —
-// the auth resolver in pkg/utils/git/auth.go only speaks SSH (agent or key file),
-// not PAT-based HTTPS. The default and description below reflect that constraint.
-//
-// The deploy key label clarifies it must be read-only (ArgoCD in-cluster clone);
-// the optional SSH key label clarifies it needs write access (kubeaid-cli push).
 // gitSSHFormPlan is which of the step's key questions are still open.
 type gitSSHFormPlan struct {
 	deployKey bool
-	gitKey    bool
+	pushKey   bool
 }
 
-// planGitSSHForm decides what the Git/SSH step still has to ask for, before any
-// auto-detected default is filled in — a detected path is a suggestion to
-// confirm, a configured one is already an answer.
-//
-// The step re-runs whenever any single one of its fields is missing, so
-// without this every re-run dragged the whole form back onto the screen and
-// asked again for keys general.yaml already named.
-func planGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (gitSSHFormPlan, error) {
+// planGitSSHForm skips the key questions general.yaml already answers, since the step re-runs when any field is missing.
+func planGitSSHForm(cfg *PromptedConfig) (gitSSHFormPlan, error) {
 	deployKeyConfigured, err := configuredSSHKeyPath(
 		"cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath",
 		cfg.KubeaidConfigDeployKeyPath,
@@ -992,85 +988,178 @@ func planGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (gitSSHFo
 		return gitSSHFormPlan{}, err
 	}
 
-	gitKeyConfigured, err := configuredSSHKeyPath("git.privateKeyFilePath", cfg.SSHKeyPath)
+	pushKeyConfigured, err := configuredSSHKeyPath("git.privateKeyFilePath", cfg.SSHKeyPath)
 	if err != nil {
 		return gitSSHFormPlan{}, err
 	}
 
 	return gitSSHFormPlan{
 		deployKey: !deployKeyConfigured,
-		// An agent operator never supplies a key file at all.
-		gitKey: !detected.SSHAgentAvail && !gitKeyConfigured,
+		pushKey:   !cfg.UseSSHAgent && !pushKeyConfigured,
 	}, nil
 }
 
-// prefillGitSSHKeys suggests the operator's own key file for pushing. The
-// deploy key is never pre-filled: it's sealed into the cluster, where the
-// operator's personal key would give Argo CD their account's access.
-func prefillGitSSHKeys(cfg *PromptedConfig, plan gitSSHFormPlan) {
-	if plan.gitKey {
-		cfg.SSHKeyPath = detectSSHKeyPath()
+// keyChoice offers a key left by an earlier run as the existing key, instead of creating it again.
+func keyChoice(newKeyPath, configuredPath string) (choice, existingPath string) {
+	if configuredPath == "" && validateNewKeyPath(newKeyPath) != nil {
+		return keyExisting, newKeyPath
+	}
+	return keyCreate, configuredPath
+}
+
+func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitle string,
+	validateNew, validateExisting func(string) error,
+) []*huh.Group {
+	return []*huh.Group{
+		huh.NewGroup(
+			huh.NewInput().
+				Title(newTitle).
+				Value(newPath).
+				Validate(validateNew),
+		).WithHideFunc(func() bool { return *choice != keyCreate }),
+		huh.NewGroup(
+			huh.NewInput().
+				Title(existingTitle).
+				Value(existingPath).
+				Validate(validateExisting),
+		).WithHideFunc(func() bool { return *choice != keyExisting }),
 	}
 }
 
-func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
-	cfg.UseSSHAgent = detected.SSHAgentAvail
-
-	plan, err := planGitSSHForm(cfg, detected)
+// runGitSSHForm is Step 4. Both keys are deploy keys of the one repo, so no key with access to the whole account is needed.
+// It returns the agent key picked to push, when the agent pushes.
+func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (string, error) {
+	plan, err := planGitSSHForm(cfg)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	// Before the inputs are built: huh seeds each field from the value its
-	// pointer holds at construction, so a path assigned after that never
-	// reaches the screen.
-	prefillGitSSHKeys(cfg, plan)
+	// huh seeds each field from the value its pointer holds when the field is
+	// built, so the defaults are set first.
+	newDeployKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "argocd")
+	deployKeyChoice, existingDeployKeyPath := keyChoice(newDeployKeyPath, cfg.KubeaidConfigDeployKeyPath)
+	newPushKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "push")
+	pushKeyChoice, existingPushKeyPath := keyChoice(newPushKeyPath, cfg.SSHKeyPath)
 
-	// This step re-runs whenever any one of its fields is missing, so every
-	// field left on the screen is one the operator answers again. Leaving out
-	// the keys the config already supplies means only the open questions —
-	// the fork host, and a key that genuinely has not been given — remain.
-	fields := []huh.Field{}
+	var agentKeys []string
+	if detected.SSHAgentAvail {
+		agentKeys = agentPublicKeys()
+	}
+	agentKey := ""
+	if len(agentKeys) > 0 {
+		agentKey = agentKeys[0]
+	}
+
+	// The push key fields come after the ArgoCD ones, so they check against its answer.
+	argoCDKeyPath := func() string {
+		switch {
+		case !plan.deployKey:
+			return cfg.KubeaidConfigDeployKeyPath
+		case deployKeyChoice == keyCreate:
+			return newDeployKeyPath
+		default:
+			return existingDeployKeyPath
+		}
+	}
+	notArgoCDKey := func(validate func(string) error) func(string) error {
+		return func(keyPath string) error {
+			if utils.SamePath(keyPath, argoCDKeyPath()) {
+				return errSameKey
+			}
+			return validate(keyPath)
+		}
+	}
+
+	fields := []huh.Field{
+		huh.NewInput().
+			Title("Your kubeaid-config repo (SSH URL):").
+			Description("A repo you own. It can be private and empty. kubeaid-cli pushes the cluster's config into it.").
+			Placeholder("git@github.com:YOUR_USER/kubeaid-config.git").
+			Value(&cfg.KubeaidConfigForkURL).
+			Validate(validateKubeaidConfigRepoURL),
+	}
 	if plan.deployKey {
-		// ArgoCD deploy key: read-only SSH key for in-cluster clone.
-		// MUST NOT have write access — GitHub Deploy Keys are read-only
-		// by default, which is the correct posture here.
-		fields = append(fields, huh.NewInput().
-			Title("ArgoCD deploy key — read-only SSH key for in-cluster clone (private key file path):").
-			Placeholder("~/.ssh/kubeaid-argocd").
-			Value(&cfg.KubeaidConfigDeployKeyPath).
-			Validate(validateSSHKeyPath))
+		fields = append(fields, huh.NewSelect[string]().
+			Title("ArgoCD deploy key:").
+			Description("ArgoCD reads the repo with its own read-only key. It lives in the cluster, so it can't be your SSH agent or YubiKey.").
+			Options(
+				huh.NewOption("Create a new key (recommended)", keyCreate),
+				huh.NewOption("Use a key file I already have", keyExisting),
+			).
+			Value(&deployKeyChoice))
 	}
-	fields = append(fields, huh.NewInput().
-		Title("KubeAid Config fork URL:").
-		// Not "the key collected below" — that field is skipped when the
-		// config already supplies one, and it never appears for an agent.
-		Description("SSH form — uses your yubikey via SSH agent, or your configured SSH key.").
-		Value(&cfg.KubeaidConfigForkURL).
-		Validate(sshGitURL))
+	if plan.pushKey {
+		options := []huh.Option[string]{
+			huh.NewOption("Create a new key (recommended)", keyCreate),
+			huh.NewOption("Use a key file I already have", keyExisting),
+		}
+		if detected.SSHAgentAvail {
+			options = append(options, huh.NewOption("Use my SSH agent", keyAgent))
+		}
+		fields = append(fields, huh.NewSelect[string]().
+			Title("Push key:").
+			Description("kubeaid-cli pushes with a deploy key that can write to this repo only, not with your account's key.").
+			Options(options...).
+			Value(&pushKeyChoice))
+	}
 
 	groups := []*huh.Group{
 		huh.NewGroup(fields...).Title("Git / SSH").Description("Step 4/4"),
 	}
-	if plan.gitKey {
+	if plan.deployKey {
+		groups = append(groups, keyPathGroups(&deployKeyChoice, &newDeployKeyPath, &existingDeployKeyPath,
+			"Save the new ArgoCD deploy key as:", "ArgoCD deploy key's private key file:",
+			validateNewKeyPath, validateDeployKeyPath)...)
+	}
+	if plan.pushKey {
+		groups = append(groups, keyPathGroups(&pushKeyChoice, &newPushKeyPath, &existingPushKeyPath,
+			"Save the new push key as:", "Push key's private key file:",
+			notArgoCDKey(validateNewKeyPath), notArgoCDKey(validatePushKeyPath))...)
+	}
+	if plan.pushKey && len(agentKeys) > 1 {
 		groups = append(groups, huh.NewGroup(
-			huh.NewInput().
-				Title("Your SSH private key (with write access to kubeaid-config — used by kubeaid-cli to push):").
-				Value(&cfg.SSHKeyPath).
-				Validate(validateSSHKeyPath),
-		))
+			huh.NewSelect[string]().
+				Title("Which key in your SSH agent pushes?").
+				Description("The key screen at the end shows it, to add to the repo unless it's already on your account.").
+				Options(agentKeyOptions(agentKeys)...).
+				Value(&agentKey),
+		).WithHideFunc(func() bool { return pushKeyChoice != keyAgent }))
 	}
 
 	if err := huh.NewForm(groups...).Run(); err != nil {
-		return err
+		return "", err
 	}
 
+	if plan.deployKey {
+		cfg.KubeaidConfigDeployKeyPath = existingDeployKeyPath
+		if deployKeyChoice == keyCreate {
+			if err := createClusterKey(newDeployKeyPath, clusterKeyName(cfg.ClusterName, "argocd")); err != nil {
+				return "", err
+			}
+			cfg.KubeaidConfigDeployKeyPath = newDeployKeyPath
+		}
+	}
+	pushAgentKey := ""
+	if plan.pushKey {
+		cfg.SSHKeyPath = existingPushKeyPath
+		switch pushKeyChoice {
+		case keyCreate:
+			if err := createClusterKey(newPushKeyPath, clusterKeyName(cfg.ClusterName, "push")); err != nil {
+				return "", err
+			}
+			cfg.SSHKeyPath = newPushKeyPath
+		case keyAgent:
+			cfg.UseSSHAgent = true
+			cfg.SSHKeyPath = ""
+			pushAgentKey = agentKey
+		}
+	}
 	// Auto-populate git.knownHosts for self-hosted forge URLs whose
 	// host keys aren't shipped in the embedded common-providers
 	// list. Silent for HTTPS / public-forge URLs.
 	populateGitKnownHosts(cfg)
 
-	return nil
+	return pushAgentKey, nil
 }
 
 func runObmondoSupportForm(cfg *PromptedConfig) error {

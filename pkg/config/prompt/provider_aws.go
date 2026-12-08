@@ -526,6 +526,11 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 		huh.NewConfirm().
 			Title("Enable high availability for the control plane?").
 			Value(&haChoice),
+		huh.NewInput().
+			Title("EC2 key pair name:").
+			Description("An existing key pair in this region, for SSH to the nodes. kubeaid-cli doesn't create it.").
+			Value(&cfg.AWSSSHKeyName).
+			Validate(nonEmpty),
 	).WithHideFunc(func() bool {
 		// EKS control planes are HA by design — nothing to ask.
 		return cfg.AWSEKS
@@ -601,28 +606,5 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 		}
 	}
 
-	// Derive the SSH key name from the deploy key file path after Step 4 fills
-	// it. We set a post-process hook via the caller's expandPaths call, but the
-	// key name is derived from the basename so we do it after RunCredentialsForm
-	// in the PromptConfig override below.
 	return nil
-}
-
-// postProcess derives AWSSSHKeyName after the Git/SSH step has populated the key path.
-// Called by ConfigFromPrompt after runGitSSHForm.
-// EKS clusters skip it : workers stay keyless (SSM Session Manager covers
-// debugging) and the rendered config must not carry an sshKeyName.
-func (p *awsPrompter) postProcess(cfg *PromptedConfig) {
-	if cfg.AWSEKS {
-		return
-	}
-
-	keyPath := cfg.KubeaidConfigDeployKeyPath
-	if keyPath == "" {
-		keyPath = cfg.SSHKeyPath
-	}
-	cfg.AWSSSHKeyName = strings.TrimSuffix(
-		filepath.Base(keyPath),
-		filepath.Ext(keyPath),
-	)
 }

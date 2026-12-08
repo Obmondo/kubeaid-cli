@@ -72,26 +72,21 @@ func TestConfiguredSSHKeyPath(t *testing.T) {
 }
 
 func TestPlanGitSSHForm(t *testing.T) {
-	gitKey := writeSSHKey(t, "id_ed25519")
+	pushKey := writeSSHKey(t, "id_ed25519")
 	deployKey := writeSSHKey(t, "deploy")
 	missing := filepath.Join(t.TempDir(), "gone")
-
-	noAgent := &autoDetectedConfig{}
-	withAgent := &autoDetectedConfig{SSHAgentAvail: true}
 
 	tests := []struct {
 		name      string
 		cfg       *PromptedConfig
-		detected  *autoDetectedConfig
 		want      gitSSHFormPlan
 		wantErr   string
 		wantErrIn string
 	}{
 		{
-			name:     "nothing configured asks for both",
-			cfg:      &PromptedConfig{},
-			detected: noAgent,
-			want:     gitSSHFormPlan{deployKey: true, gitKey: true},
+			name: "nothing configured asks for both",
+			cfg:  &PromptedConfig{},
+			want: gitSSHFormPlan{deployKey: true, pushKey: true},
 		},
 		{
 			// The reported bug: general.yaml names a usable git key, but the
@@ -99,42 +94,38 @@ func TestPlanGitSSHForm(t *testing.T) {
 			// deploy key only — not for the key already on disk.
 			name: "a missing deploy key does not drag the git key back",
 			cfg: &PromptedConfig{
-				SSHKeyPath: gitKey,
+				SSHKeyPath: pushKey,
 			},
-			detected: noAgent,
-			want:     gitSSHFormPlan{deployKey: true, gitKey: false},
+			want: gitSSHFormPlan{deployKey: true, pushKey: false},
 		},
 		{
 			name: "both configured asks for neither",
 			cfg: &PromptedConfig{
-				SSHKeyPath:                 gitKey,
+				SSHKeyPath:                 pushKey,
 				KubeaidConfigDeployKeyPath: deployKey,
 			},
-			detected: noAgent,
-			want:     gitSSHFormPlan{},
+			want: gitSSHFormPlan{},
 		},
 		{
-			name: "an agent operator is never asked for a git key",
+			name: "a config that pushes with the agent asks for no git key",
 			cfg: &PromptedConfig{
+				UseSSHAgent:                true,
 				KubeaidConfigDeployKeyPath: deployKey,
 			},
-			detected: withAgent,
-			want:     gitSSHFormPlan{},
+			want: gitSSHFormPlan{},
 		},
 		{
-			name:     "an agent operator is still asked for the deploy key",
-			cfg:      &PromptedConfig{},
-			detected: withAgent,
-			want:     gitSSHFormPlan{deployKey: true},
+			name: "a config that pushes with the agent still asks for the deploy key",
+			cfg:  &PromptedConfig{UseSSHAgent: true},
+			want: gitSSHFormPlan{deployKey: true},
 		},
 		{
 			// Given but not there is a broken config, not an open question.
 			name: "a deploy key pointing nowhere fails the run",
 			cfg: &PromptedConfig{
-				SSHKeyPath:                 gitKey,
+				SSHKeyPath:                 pushKey,
 				KubeaidConfigDeployKeyPath: missing,
 			},
-			detected:  noAgent,
 			wantErr:   "cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath",
 			wantErrIn: missing,
 		},
@@ -144,7 +135,6 @@ func TestPlanGitSSHForm(t *testing.T) {
 				SSHKeyPath:                 missing,
 				KubeaidConfigDeployKeyPath: deployKey,
 			},
-			detected:  noAgent,
 			wantErr:   "git.privateKeyFilePath",
 			wantErrIn: missing,
 		},
@@ -152,7 +142,7 @@ func TestPlanGitSSHForm(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := planGitSSHForm(tc.cfg, tc.detected)
+			plan, err := planGitSSHForm(tc.cfg)
 
 			if tc.wantErr != "" {
 				require.Error(t, err)
@@ -173,7 +163,7 @@ func TestPlanGitSSHForm(t *testing.T) {
 func TestRunGitSSHFormFailsBeforeOpeningTheFormOnABrokenKey(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "gone")
 
-	err := runGitSSHForm(
+	_, err := runGitSSHForm(
 		&PromptedConfig{KubeaidConfigDeployKeyPath: missing},
 		&autoDetectedConfig{SSHAgentAvail: true},
 	)
@@ -181,21 +171,4 @@ func TestRunGitSSHFormFailsBeforeOpeningTheFormOnABrokenKey(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath")
 	assert.NotContains(t, err.Error(), "TTY")
-}
-
-// The deploy key is sealed into the cluster, so the operator's personal key is
-// only ever suggested for pushing, never as the deploy key.
-func TestPrefillGitSSHKeysNeverSuggestsAPersonalDeployKey(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("SSH_AUTH_SOCK", "")
-
-	require.NoError(t, os.MkdirAll(filepath.Join(home, ".ssh"), 0o700))
-	require.NoError(t, os.Rename(writeSSHKey(t, "id_ed25519"), filepath.Join(home, ".ssh", "id_ed25519")))
-
-	cfg := &PromptedConfig{}
-	prefillGitSSHKeys(cfg, gitSSHFormPlan{deployKey: true, gitKey: true})
-
-	assert.Equal(t, "~/.ssh/id_ed25519", cfg.SSHKeyPath)
-	assert.Empty(t, cfg.KubeaidConfigDeployKeyPath)
 }

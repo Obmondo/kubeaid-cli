@@ -6,6 +6,7 @@ package prompt
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -178,6 +179,22 @@ func TestValidateSSHKeyPath(t *testing.T) {
 	junkPath := filepath.Join(dir, "junk")
 	require.NoError(t, os.WriteFile(junkPath, []byte("not a key"), 0o600))
 
+	publicKeyPath := filepath.Join(dir, "id_ed25519.pub")
+	require.NoError(t, os.WriteFile(publicKeyPath, []byte("ssh-ed25519 AAAA test\n"), 0o600))
+	securityKeyPublicKeyPath := filepath.Join(dir, "id_ed25519_sk.pub")
+	require.NoError(t, os.WriteFile(securityKeyPublicKeyPath, []byte("sk-ssh-ed25519@openssh.com AAAA test\n"), 0o600))
+
+	encryptedBlock, err := ssh.MarshalPrivateKeyWithPassphrase(priv, "", []byte("secret"))
+	require.NoError(t, err)
+	encryptedKeyPath := filepath.Join(dir, "id_encrypted")
+	require.NoError(t, os.WriteFile(encryptedKeyPath, pem.EncodeToMemory(encryptedBlock), 0o600))
+
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	oldFormatKeyPath := filepath.Join(dir, "id_rsa")
+	oldFormatKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(rsaKey)})
+	require.NoError(t, os.WriteFile(oldFormatKeyPath, oldFormatKey, 0o600))
+
 	tests := []struct {
 		name      string
 		path      string
@@ -187,11 +204,20 @@ func TestValidateSSHKeyPath(t *testing.T) {
 		{name: "valid PEM passes", path: validKeyPath},
 		{name: "empty path is required", path: "", wantErr: true, errSubstr: "required"},
 		{
-			name:      "missing file fails with file-not-found",
+			name:      "missing file",
 			path:      filepath.Join(dir, "nope"),
 			wantErr:   true,
-			errSubstr: "file not found",
+			errSubstr: "no file at",
 		},
+		{name: "directory", path: dir, wantErr: true, errSubstr: "is a directory"},
+		{
+			name: "repo URL typed into the key field", path: "git@github.com:you/kubeaid-config.git",
+			wantErr: true, errSubstr: "repository URL",
+		},
+		{name: "public key", path: publicKeyPath, wantErr: true, errSubstr: "public key"},
+		{name: "security key public key", path: securityKeyPublicKeyPath, wantErr: true, errSubstr: "public key"},
+		{name: "key with a passphrase", path: encryptedKeyPath, wantErr: true, errSubstr: "passphrase"},
+		{name: "old PEM format", path: oldFormatKeyPath, wantErr: true, errSubstr: "ssh-keygen -p -f " + oldFormatKeyPath},
 		{
 			name:      "non-key contents fail",
 			path:      junkPath,
