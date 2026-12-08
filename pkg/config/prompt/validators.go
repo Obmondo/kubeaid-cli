@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 
+	validatorV10 "github.com/go-playground/validator/v10"
+
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
 )
@@ -33,6 +35,16 @@ var ErrRequired = errors.New("value is required")
 func NonEmpty(s string) error {
 	if strings.TrimSpace(s) == "" {
 		return ErrRequired
+	}
+	return nil
+}
+
+var tagValidator = validatorV10.New()
+
+// IPv4OrHostname matches the lanAddress check in general.yaml.
+func IPv4OrHostname(s string) error {
+	if err := tagValidator.Var(s, "required,ipv4|hostname_rfc1123"); err != nil {
+		return errors.New("enter an IPv4 address or a hostname")
 	}
 	return nil
 }

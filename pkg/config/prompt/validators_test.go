@@ -126,6 +126,15 @@ func TestIPv4(t *testing.T) {
 	}
 }
 
+func TestIPv4OrHostname(t *testing.T) {
+	for _, in := range []string{"192.168.1.251", "kubeaid", "kubeaid.lan"} {
+		assert.NoError(t, IPv4OrHostname(in), in)
+	}
+	for _, in := range []string{"", "fd00::12", "192.168.1.251:6443", "https://kubeaid.lan", "kube aid"} {
+		assert.Error(t, IPv4OrHostname(in), in)
+	}
+}
+
 func TestCIDRv4(t *testing.T) {
 	tests := []struct {
 		name    string

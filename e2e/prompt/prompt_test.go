@@ -156,7 +156,9 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c.expectString("service-user token")
 	c.sendLine("nbp_e2etoken")
 
-	// Step 3 — Local has no credential form.
+	// Step 3 — Local cluster access.
+	c.expectString("Who should reach the cluster's API?")
+	c.acceptDefault()
 
 	// Security apps form: accept both defaults.
 	c.expectString("Enable risk exposure monitoring?")
@@ -244,7 +246,12 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	c.expectString("joining a NetBird mesh")
 	c.send("n\r")
 
-	// Step 3 — Local has no credential form.
+	// Step 3 — Local cluster access, on the LAN. Ctrl+U clears the detected address.
+	c.expectString("Who should reach the cluster's API?")
+	c.selectOption(1)
+	c.expectString("LAN address of this machine:")
+	c.send("\x15")
+	c.sendLine("kubeaid.lan")
 
 	// Security apps form: accept both defaults.
 	c.expectString("Enable risk exposure monitoring?")
@@ -285,7 +292,7 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	assert.NotContains(t, general, "dns: netbird")
 
 	// Local provider specific details — rest of the flow completed normally.
-	assert.Contains(t, general, "local: {}")
+	assert.Contains(t, general, "local:\n    lanAddress: kubeaid.lan")
 	assert.Contains(t, general, "forkURLs:")
 	assert.Contains(t, general, "kubeaidConfig:")
 	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")

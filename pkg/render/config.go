@@ -263,6 +263,9 @@ type PromptedConfig struct {
 	BareMetalWorkerHosts       []string
 	BareMetalNodeGroupName     string
 
+	// Local.
+	LocalLANAddress string
+
 	Obmondo *ObmondoConfig
 }
 
