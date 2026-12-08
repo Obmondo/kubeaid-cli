@@ -52,7 +52,7 @@ var securityApps = []securityApp{
 
 // TestSecurityApps covers the ArgoCD Application manifests for the optional
 // security Apps: each must point at its KubeAid chart, land in its own
-// namespace, and read its values file out of the kubeaid-config fork.
+// namespace, and read its values file out of the kubeaid-config repo.
 func TestSecurityApps(t *testing.T) {
 	for _, app := range securityApps {
 		t.Run(app.name+" Application manifest", func(t *testing.T) {
@@ -69,7 +69,7 @@ func TestSecurityApps(t *testing.T) {
 			assert.Equal(t, "kubeaid", labels["kubeaid.io/managed-by"],
 				"the root App selects on this label")
 			assert.Equal(t, "master", labels["kubeaid.io/version"],
-				"pinned to the KubeAid fork version, not the chart version")
+				"pinned to the KubeAid version, not the chart version")
 
 			spec := subMap(t, manifest, "spec")
 			assert.Equal(t, "kubeaid", spec["project"])
@@ -95,7 +95,7 @@ func TestSecurityApps(t *testing.T) {
 			assert.Equal(t,
 				"$values/k8s/demo/argocd-apps/"+app.valuesFile,
 				valueFiles[0],
-				"values must resolve through the $values ref into the config fork")
+				"values must resolve through the $values ref into the config repo")
 
 			valuesSource, ok := sources[1].(map[string]any)
 			require.True(t, ok)

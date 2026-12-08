@@ -78,9 +78,9 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 		// This will later come handy in a lot of places.
 		// Both URLs are required by the config schema (validate:"required").
 		forks.KubeaidFork.ParsedURL, err = git.ParseURL(forks.KubeaidFork.URL)
-		assert.AssertErrNil(ctx, err, "Failed parsing KubeAid fork URL")
+		assert.AssertErrNil(ctx, err, "Failed parsing the KubeAid repo URL")
 		forks.KubeaidConfigFork.ParsedURL, err = git.ParseURL(forks.KubeaidConfigFork.URL)
-		assert.AssertErrNil(ctx, err, "Failed parsing KubeAid Config fork URL")
+		assert.AssertErrNil(ctx, err, "Failed parsing the kubeaid-config repo URL")
 
 		// When the user has provided a custom CA certificate path,
 		// read and store the custom CA certificate in config.
