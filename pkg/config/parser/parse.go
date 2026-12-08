@@ -330,8 +330,7 @@ func hydrateCABundle(ctx context.Context) {
 
 // hydrateHetznerZFSSizes fills every unset bare-metal zfs.size: the top-level one with the
 // built-in default, each control-plane / node-group entry with the top-level one.
-// Done here, not via the default tag: defaults.Set silently skips node-group entries whose
-// labels are unset.
+// Done here, not via the default tag: a tag can't make a group inherit the top-level size.
 func hydrateHetznerZFSSizes() {
 	hetznerConfig := config.ParsedGeneralConfig.Cloud.Hetzner
 	if hetznerConfig == nil || hetznerConfig.BareMetal == nil {

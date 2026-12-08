@@ -380,7 +380,7 @@ type (
 		//   3. Belongs to node.cluster.x-k8s.io domain.
 		//
 		// REFER : https://cluster-api.sigs.k8s.io/developer/architecture/controllers/metadata-propagation#machine.
-		Labels map[string]string `yaml:"labels" default:"[]"`
+		Labels map[string]string `yaml:"labels" default:"{}"`
 
 		// Taints that you want to be propagated to each node in the nodegroup.
 		Taints []*Taint `yaml:"taints" default:"[]"`
