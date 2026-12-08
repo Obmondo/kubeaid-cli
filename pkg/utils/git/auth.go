@@ -55,22 +55,7 @@ func gitAuthModeFor(gitConfig config.GitConfig) gitAuthMode {
 // Returns the Git authentication method which KubeAid CLI will use to interact with the
 // KubeAid Config and / or KubeAid repositories.
 //
-// The operator-supplied private key (file path) is expected to be
-// UNENCRYPTED — we pass an empty passphrase to gossh.NewPublicKeysFromFile.
-// Encrypted keys (BEGIN OPENSSH ENCRYPTED ...) fail at construction
-// time. Operators who need a passphrased key should use the SSH agent
-// path instead, which holds the decrypted material in memory.
-//
-// TODO : Support passphrased private keys by prompting the operator
-// at runtime via golang.org/x/term.ReadPassword (no echo) and passing
-// the captured passphrase to gossh.NewPublicKeysFromFile. Setup-time
-// validation in pkg/config/prompt/prompt_helper.go:validateSSHPrivateKey
-// already accepts encrypted keys ("the passphrase will be supplied
-// later") but the runtime never wires up the prompt — encrypted keys
-// pass setup and then fail at first git op. Adding the prompt here
-// closes that gap without storing the passphrase in general.yaml.
-//
-//nolint:godox
+// The config parser refuses a key file with a passphrase; such keys go through the SSH agent.
 func GetGitAuthMethod(ctx context.Context) transport.AuthMethod {
 	slog.InfoContext(ctx, "Determining Git auth method")
 
