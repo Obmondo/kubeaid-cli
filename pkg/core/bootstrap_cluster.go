@@ -26,7 +26,6 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 )
@@ -52,42 +51,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	bar.SetTotalSteps(bootstrapStepCount(args))
 	ctx = progress.WithBar(ctx, bar)
 
-	// Stop before changing anything when an earlier clusterctl move didn't finish.
-	if kubernetes.UsingClusterAPI() {
-		requireSettledPivot(ctx)
-	}
-
-	// No NetBird preflight here: the control-plane endpoint is public
-	// for the whole bootstrap. Hetzner clusters bring the LB up with
-	// its public interface enabled (preCreateControlPlaneLB) — a re-run
-	// re-enables it — and only DisableControlPlaneLBPublicInterface, the
-	// very last step, flips it private-via-mesh, and only for VPN /
-	// VPN-connected clusters. So the operator's laptop reaches the
-	// apiserver publicly throughout provisioning whether or not they're
-	// on the mesh; the post-bootstrap panel prints the `netbird up`
-	// connect line for day-2 access.
-
-	// When using Hetzner, ensure that prerequisite infrastructure is provisioned.
-	// NOTE : Though HCloud has an official Terraform provider which can be imported into a
-	//        CrossPlane provider, Hetzner Bare Metal doesn't have any. So, we can't use CrossPlane
-	//        as of now.
-	if globals.CloudProviderName == constants.CloudProviderHetzner {
-		bar.Describe("Provisioning Hetzner infrastructure")
-
-		hetznerCloudProvider, ok := globals.CloudProvider.(*hetzner.Hetzner)
-		assert.Assert(ctx, ok, "Failed type-casting globals.CloudProvider to *hetzner.Hetzner")
-
-		assert.AssertErrNil(
-			ctx,
-			hetznerCloudProvider.ProvisionPrerequisiteInfrastructure(ctx),
-			"Failed provisioning prerequisite Hetzner infrastructure",
-		)
-	}
-
-	// Detect git authentication method. Fast (no network), so no
-	// separate spinner step — folded into the next step, which is the
-	// first one that actually uses it.
-	gitAuthMethod := git.GetGitAuthMethod(ctx)
+	gitAuthMethod := prepareBootstrap(ctx, args.CreateDevEnvArgs)
 
 	// Create and setup the management cluster. The capi-cluster sync
 	// is folded into SetupCluster so it runs before the
@@ -326,9 +290,61 @@ func disasterRecoveryEnabled() bool {
 // bootstrapStepCount returns how many major steps (bar.Describe calls)
 // BootstrapCluster makes, so their headers can read "[2/4]". Keep it in
 // step with BootstrapCluster and provisionAndSetupMainCluster.
+// Seams for TestPrepareBootstrapChecksGitAccessFirst.
+var (
+	checkGitAccessFn                 = checkGitAccess
+	provisionHetznerInfrastructureFn = provisionHetznerInfrastructure
+)
+
+// prepareBootstrap runs the checks that need nothing created yet, then provisions Hetzner's prerequisites.
+func prepareBootstrap(ctx context.Context, devEnvArgs *CreateDevEnvArgs) transport.AuthMethod {
+	// Stop before changing anything when an earlier clusterctl move didn't finish.
+	if kubernetes.UsingClusterAPI() {
+		requireSettledPivot(ctx)
+	}
+
+	// Before anything is created: Hetzner provisioning below bills from the first call.
+	progress.FromCtx(ctx).Describe("Checking access to kubeaid-config")
+	gitAuthMethod := checkGitAccessFn(ctx)
+	devEnvArgs.GitAccessChecked = true
+
+	// No NetBird preflight here: the control-plane endpoint is public
+	// for the whole bootstrap. Hetzner clusters bring the LB up with
+	// its public interface enabled (preCreateControlPlaneLB) — a re-run
+	// re-enables it — and only DisableControlPlaneLBPublicInterface, the
+	// very last step, flips it private-via-mesh, and only for VPN /
+	// VPN-connected clusters. So the operator's laptop reaches the
+	// apiserver publicly throughout provisioning whether or not they're
+	// on the mesh; the post-bootstrap panel prints the `netbird up`
+	// connect line for day-2 access.
+
+	// When using Hetzner, ensure that prerequisite infrastructure is provisioned.
+	// NOTE : Though HCloud has an official Terraform provider which can be imported into a
+	//        CrossPlane provider, Hetzner Bare Metal doesn't have any. So, we can't use CrossPlane
+	//        as of now.
+	if globals.CloudProviderName == constants.CloudProviderHetzner {
+		progress.FromCtx(ctx).Describe("Provisioning Hetzner infrastructure")
+
+		provisionHetznerInfrastructureFn(ctx)
+	}
+
+	return gitAuthMethod
+}
+
+func provisionHetznerInfrastructure(ctx context.Context) {
+	hetznerCloudProvider, ok := globals.CloudProvider.(*hetzner.Hetzner)
+	assert.Assert(ctx, ok, "Failed type-casting globals.CloudProvider to *hetzner.Hetzner")
+
+	assert.AssertErrNil(
+		ctx,
+		hetznerCloudProvider.ProvisionPrerequisiteInfrastructure(ctx),
+		"Failed provisioning prerequisite Hetzner infrastructure",
+	)
+}
+
 func bootstrapStepCount(args BootstrapClusterArgs) int {
-	// Creating the management cluster, or preparing kubeaid-config.
-	steps := 1
+	// Checking access to kubeaid-config, then creating the management cluster or preparing kubeaid-config.
+	steps := 2
 
 	if globals.CloudProviderName == constants.CloudProviderHetzner {
 		steps++ // Provisioning Hetzner infrastructure.
