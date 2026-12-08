@@ -1392,7 +1392,7 @@ func TestValidateConfigHelpers(t *testing.T) {
 			wantErrSub: "Hetzner",
 		},
 		{
-			name: "KubeAid fork version is required for non-local providers",
+			name: "KubeAid version is required for non-local providers",
 			validate: func() error {
 				return validateKubeAidForkVersion(t.Context(),
 					config.KubeAidForkConfig{Version: ""}, constants.CloudProviderAWS)
@@ -1401,14 +1401,14 @@ func TestValidateConfigHelpers(t *testing.T) {
 			wantErrSub: "non-local",
 		},
 		{
-			name: "KubeAid fork version is optional for local provider",
+			name: "KubeAid version is optional for local provider",
 			validate: func() error {
 				return validateKubeAidForkVersion(t.Context(),
 					config.KubeAidForkConfig{Version: ""}, constants.CloudProviderLocal)
 			},
 		},
 		{
-			name: "KubeAid fork version rejects literal latest",
+			name: "KubeAid version rejects literal latest",
 			validate: func() error {
 				return validateKubeAidForkVersion(t.Context(),
 					config.KubeAidForkConfig{Version: "latest"}, constants.CloudProviderLocal)
@@ -1417,7 +1417,7 @@ func TestValidateConfigHelpers(t *testing.T) {
 			wantErrSub: "latest",
 		},
 		{
-			name: "KubeAid fork version rejects 40-char hex commit hash",
+			name: "KubeAid version rejects 40-char hex commit hash",
 			validate: func() error {
 				return validateKubeAidForkVersion(t.Context(),
 					config.KubeAidForkConfig{Version: "0123456789abcdef0123456789abcdef01234567"},
@@ -1427,7 +1427,7 @@ func TestValidateConfigHelpers(t *testing.T) {
 			wantErrSub: "commit hash",
 		},
 		{
-			name: "KubeAid fork version rejects 64-char hex commit hash",
+			name: "KubeAid version rejects 64-char hex commit hash",
 			validate: func() error {
 				return validateKubeAidForkVersion(t.Context(),
 					config.KubeAidForkConfig{Version: strings.Repeat("a", 64)},
@@ -1605,4 +1605,10 @@ func testCertPEM(t *testing.T, cn string) []byte {
 	require.NoError(t, err)
 
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func TestValidateKubeaidConfigRepoURL(t *testing.T) {
+	assert.NoError(t, validateKubeaidConfigRepoURL("git@github.com:you/kubeaid-config.git"))
+	assert.NoError(t, validateKubeaidConfigRepoURL("ssh://git@gitea.example.com:2222/you/kubeaid-config.git"))
+	assert.ErrorContains(t, validateKubeaidConfigRepoURL("https://github.com/you/kubeaid-config.git"), "SSH URL")
 }
