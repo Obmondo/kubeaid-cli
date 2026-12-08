@@ -48,6 +48,10 @@ type (
 		ControlPlaneHostname,
 		ControlPlaneLBBootstrapPublicIP string
 
+		// Empty keeps k3d's defaults.
+		APIHostIP,
+		APIHost string
+
 		WorkloadIdentity *WorkloadIdentity
 	}
 
@@ -146,7 +150,7 @@ Keep in mind :
 	(1) From inside the container, we can access the K3D cluster's API server using
 	    https://k3d-management-cluster-server-0:6443.
 
-	(2) And from outside the container, we can use https://0.0.0.0:<whatever the random port is>.
+	(2) And from outside the container, we can use the address in the host kubeconfig.
 */
 func CreateK3DCluster(ctx context.Context, name string) error {
 	return createK3DClusterWithParams(ctx, name, &createK3DClusterParams{
@@ -172,8 +176,7 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 		return fmt.Errorf("creating intermediate dirs for k3d kubeconfig: %w", err)
 	}
 
-	// Create the K3D management cluster's host kubeconfig.
-	// Use https://0.0.0.0:<whatever the random port is> as the API server address.
+	// Create the K3D cluster's host kubeconfig.
 	if err := params.Runtime.WriteKubeconfig(ctx, name, params.HostKubeconfigPath); err != nil {
 		return fmt.Errorf("writing k3d cluster kubeconfig: %w", err)
 	}
@@ -261,6 +264,14 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath, 
 
 		ControlPlaneHostname:            globals.ControlPlaneHostname,
 		ControlPlaneLBBootstrapPublicIP: globals.ControlPlaneLBBootstrapPublicIP,
+	}
+	// On Local, only this machine reaches the API unless there's a LAN address.
+	if globals.CloudProviderName == constants.CloudProviderLocal {
+		k3dConfigTemplateValues.APIHostIP = "127.0.0.1"
+		if lanAddress := config.ParsedGeneralConfig.Cloud.Local.LANAddress; lanAddress != "" {
+			k3dConfigTemplateValues.APIHostIP = "0.0.0.0"
+			k3dConfigTemplateValues.APIHost = lanAddress
+		}
 	}
 	// AKS clusters skip the workload-identity mounts : CAPZ authenticates with
 	// the AAD service principal directly, so the management cluster hosts no
