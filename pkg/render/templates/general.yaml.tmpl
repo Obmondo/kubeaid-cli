@@ -374,7 +374,8 @@ cloud:
       port: {{ .BareMetalSSHPort }}
     managementCluster:
       # This machine, as the hosts see it. The hosts' BYOH agents talk to the K3D management
-      # cluster's API here for as long as the cluster exists.
+      # cluster's API here until clusterctl move (for as long as the cluster exists with
+      # --skip-clusterctl-move).
       apiServerHost: {{ .BYOHManagementAPIHost }}
     os:
       version: "{{ .BYOHOSVersion }}"

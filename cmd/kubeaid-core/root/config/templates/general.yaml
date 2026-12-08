@@ -489,7 +489,8 @@ cloud:
       # private keys never need to be exported.
       useSSHAgent:
     # How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every
-    # host talks to it for as long as the cluster exists.
+    # host talks to it until clusterctl move, or for as long as the cluster exists with
+    # --skip-clusterctl-move.
     managementCluster:
       # Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).
       # When it's an IPv4 address of this machine, the API listens only there; otherwise (a

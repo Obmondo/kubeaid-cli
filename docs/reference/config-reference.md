@@ -265,7 +265,7 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | ssh | [`BareMetalSSHConfig`](#baremetalsshconfig) |  | SSH settings for reaching the hosts as root. Each host can override them.<br> |
-| managementCluster | [`BYOHManagementClusterConfig`](#byohmanagementclusterconfig) |  | How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every<br>host talks to it for as long as the cluster exists.<br> |
+| managementCluster | [`BYOHManagementClusterConfig`](#byohmanagementclusterconfig) |  | How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every<br>host talks to it until clusterctl move, or for as long as the cluster exists with<br>--skip-clusterctl-move.<br> |
 | os | [`BYOHOSConfig`](#byohosconfig) |  | Ubuntu release on the hosts. Platform9 builds Kubernetes bundles per release.<br> |
 | bundleRegistry | `string` | quay.io/platform9 | Registry Platform9's Kubernetes bundles are pulled from.<br> |
 | installKubernetes | `bool` | true | Install Kubernetes from those bundles. Set to false for golden images that already have<br>containerd, kubeadm and kubelet at the cluster's Kubernetes version.<br> |

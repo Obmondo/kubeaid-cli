@@ -879,7 +879,8 @@ type (
 		SSH BareMetalSSHConfig `yaml:"ssh"`
 
 		// How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every
-		// host talks to it for as long as the cluster exists.
+		// host talks to it until clusterctl move, or for as long as the cluster exists with
+		// --skip-clusterctl-move.
 		ManagementCluster BYOHManagementClusterConfig `yaml:"managementCluster" validate:"required"`
 
 		// Ubuntu release on the hosts. Platform9 builds Kubernetes bundles per release.
