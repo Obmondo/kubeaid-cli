@@ -5,6 +5,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -22,20 +23,17 @@ import (
 )
 
 func RecoverCluster(ctx context.Context, managementClusterName string, skipPRWorkflow bool) {
-	switch globals.CloudProviderName {
-	case constants.CloudProviderHetzner:
-	case constants.CloudProviderBareMetal:
-	case constants.CloudProviderLocal:
-		panic("unimplemented")
-
-	case constants.CloudProviderBYOH:
-		assert.Assert(ctx, false, "Disaster recovery isn't supported for the BYOH provider yet")
-
-	default:
-		assert.AssertNotNil(ctx,
-			config.ParsedGeneralConfig.Cloud.DisasterRecovery,
-			"disasterRecovery section in the config file, can't be empty",
-		)
+	if globals.CloudProviderName != constants.CloudProviderAWS &&
+		globals.CloudProviderName != constants.CloudProviderAzure {
+		stop(ctx, fmt.Sprintf("`cluster recover` doesn't support %s clusters: it restores from "+
+			"the disaster-recovery backups that kubeaid-cli sets up only on AWS and Azure.",
+			globals.CloudProviderName,
+		))
+		return
+	}
+	if config.ParsedGeneralConfig.Cloud.DisasterRecovery == nil {
+		stop(ctx, "disasterRecovery section in the config file, can't be empty")
+		return
 	}
 
 	/*

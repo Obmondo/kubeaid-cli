@@ -63,21 +63,27 @@ run-generators: ## Generate config artifacts
 		./pkg/config/general.go ./pkg/config/secrets.go
 
 .PHONY: fetch-k8s-eol
-fetch-k8s-eol: ## Refresh embedded K8s EOL data from endoflife.date
+fetch-k8s-eol: ## Refresh embedded K8s EOL data and the built-in K3s images
 	@./tools/generators/cmd/fetch-k8s-eol.sh
 
 .PHONY: check-k8s-eol
-check-k8s-eol: ## Check that pkg/config/parser/k8s-eol.json is up to date with endoflife.date
+check-k8s-eol: ## Check that the embedded K8s EOL data and built-in K3s images are up to date
 	@./tools/generators/cmd/fetch-k8s-eol.sh
-	@if ! git diff --quiet -- pkg/config/parser/k8s-eol.json; then \
+	@stale=0; \
+	for file in pkg/config/parser/k8s-eol.json pkg/config/parser/k3s-images.json; do \
+		if ! git diff --quiet -- "$$file"; then \
+			echo ""; \
+			echo "$$file is out of date."; \
+			git --no-pager diff -- "$$file"; \
+			stale=1; \
+		fi; \
+	done; \
+	if [ "$$stale" -eq 1 ]; then \
 		echo ""; \
-		echo "pkg/config/parser/k8s-eol.json is out of date relative to endoflife.date."; \
-		echo "Run 'make fetch-k8s-eol' locally and commit the refreshed file."; \
-		echo ""; \
-		git --no-pager diff -- pkg/config/parser/k8s-eol.json; \
+		echo "Run 'make fetch-k8s-eol' locally and commit the refreshed files."; \
 		exit 1; \
 	fi
-	@echo "pkg/config/parser/k8s-eol.json is up to date with endoflife.date"
+	@echo "The K8s EOL data and built-in K3s images are up to date"
 
 .PHONY: check-generated
 check-generated: ## Check that generated config artifacts are up to date with the config structs

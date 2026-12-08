@@ -139,6 +139,14 @@ func SetupKubeAidConfig(ctx context.Context, args SetupKubeAidConfigArgs) {
 		}
 
 	default:
+		// Building kube-prometheus runs a container, which takes a minute
+		// or two, so say what the wait is.
+		waitText := "Rendering kubeaid-config files"
+		if !args.SkipMonitoringSetup {
+			waitText = "Rendering kubeaid-config files and building kube-prometheus"
+		}
+		release := bar.InProgress(waitText)
+
 		templateValues := getTemplateValues(ctx)
 
 		// Create / update non Secret files.
@@ -146,6 +154,8 @@ func SetupKubeAidConfig(ctx context.Context, args SetupKubeAidConfigArgs) {
 
 		// Create / update Secret files.
 		createOrUpdateSealedSecretFiles(ctx, templateValues, clusterDir)
+
+		release()
 	}
 	bar.Substep("Rendered kubeaid-config files")
 

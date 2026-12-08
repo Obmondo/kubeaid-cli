@@ -135,6 +135,10 @@ const (
 	CloudProviderBareMetal = "bare-metal"
 	CloudProviderBYOH      = "byoh"
 	CloudProviderLocal     = "local"
+
+	// CloudProviderLocalDescription says what the Local provider runs, where
+	// users pick it and when bootstrap starts.
+	CloudProviderLocalDescription = "K3s in Docker, on this machine"
 )
 
 // Platform9 BYOH (Cluster API Provider Bring Your Own Host).
@@ -613,9 +617,6 @@ const (
 
 // K3s related.
 const (
-	K3sReleasesAPIURL  = "https://api.github.com/repos/k3s-io/k3s/releases/latest"
-	K3sImageTagsAPIURL = "https://hub.docker.com/v2/repositories/rancher/k3s/tags"
-
 	// Cluster API runs in the K3d management cluster until 'clusterctl move', so this must be a
 	// management cluster version KubeAid's Cluster API supports.
 	ManagementClusterK3sVersion = "v1.37.3-k3s1"

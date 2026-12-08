@@ -39,8 +39,18 @@ type BootstrapClusterArgs struct {
 
 func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	bootstrapStarted := time.Now()
+	printBootstrapIntro()
+
+	// A disaster recovery returns before the closing panel, so only a full
+	// bootstrap can leave the ArgoCD access steps to it. Copied, so the
+	// caller's args stay as they were.
+	devEnvArgs := *args.CreateDevEnvArgs
+	devEnvArgs.ClosingPanelFollows = !devEnvArgs.IsPartOfDisasterRecovery
+	args.CreateDevEnvArgs = &devEnvArgs
+
 	bar := progress.New("Bootstrapping cluster")
 	defer bar.Finish()
+	bar.SetTotalSteps(bootstrapStepCount(args))
 	ctx = progress.WithBar(ctx, bar)
 
 	// Stop before changing anything when an earlier clusterctl move didn't finish.
@@ -76,8 +86,8 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	}
 
 	// Detect git authentication method. Fast (no network), so no
-	// separate spinner step — folded into "Creating management
-	// cluster" which is the first step that actually uses it.
+	// separate spinner step — folded into the next step, which is the
+	// first one that actually uses it.
 	gitAuthMethod := git.GetGitAuthMethod(ctx)
 
 	// Create and setup the management cluster. The capi-cluster sync
@@ -86,9 +96,15 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	//
 	// The Bare Metal (KubeOne) provider skips the management cluster entirely - its phase
 	// only clones kubeaid-config and renders the KubeOne manifest.
+	//
+	// The Local provider's K3D cluster is the user's cluster, not a
+	// management one: it doesn't run Cluster API.
 	devEnvPhaseTitle := "Creating management cluster"
-	if globals.CloudProviderName == constants.CloudProviderBareMetal {
+	switch globals.CloudProviderName {
+	case constants.CloudProviderBareMetal:
 		devEnvPhaseTitle = "Preparing kubeaid-config"
+	case constants.CloudProviderLocal:
+		devEnvPhaseTitle = "Creating your K3s cluster"
 	}
 	bar.Describe(devEnvPhaseTitle)
 
@@ -98,7 +114,10 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 
 	CreateDevEnv(ctx, args.CreateDevEnvArgs)
 
-	bar.Describe("Provisioning main cluster")
+	// The Local provider's cluster was created in the previous step.
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		bar.Describe("Provisioning main cluster")
+	}
 	provisionAndSetupMainCluster(ctx, ProvisionAndSetupMainClusterArgs{
 		BootstrapClusterArgs: &args,
 		GitAuthMethod:        gitAuthMethod,
@@ -125,7 +144,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	}
 
 	// Setup Disaster Recovery, if the user wants.
-	if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil && globals.CloudProvider != nil {
+	if disasterRecoveryEnabled() {
 		bar.Describe("Setting up disaster recovery")
 		err = globals.CloudProvider.SetupDisasterRecovery(ctx)
 		assert.AssertErrNil(ctx, err, "Failed setting up disaster recovery")
@@ -210,7 +229,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 
 	// When we have setup Disaster Recovery,
 	// trigger the first Velero and SealedSecret backups.
-	if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil && globals.CloudProvider != nil {
+	if disasterRecoveryEnabled() {
 		bar.Describe("Creating initial backups")
 
 		// Create the first Velero backup.
@@ -302,6 +321,66 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	// so the "Bootstrap complete in …" header never lies about a
 	// run that didn't actually complete.
 	printPostBootstrapNextSteps(ctx, keycloakAdminPassword, time.Since(bootstrapStarted))
+}
+
+// disasterRecoveryEnabled reports whether bootstrap sets up disaster
+// recovery and takes the first backups.
+func disasterRecoveryEnabled() bool {
+	return (config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil) && (globals.CloudProvider != nil)
+}
+
+// bootstrapStepCount returns how many major steps (bar.Describe calls)
+// BootstrapCluster makes, so their headers can read "[2/4]". Keep it in
+// step with BootstrapCluster and provisionAndSetupMainCluster.
+func bootstrapStepCount(args BootstrapClusterArgs) int {
+	// Creating the management cluster, or preparing kubeaid-config.
+	steps := 1
+
+	if globals.CloudProviderName == constants.CloudProviderHetzner {
+		steps++ // Provisioning Hetzner infrastructure.
+	}
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		steps += 2 // Provisioning and setting up the main cluster.
+	}
+	if disasterRecoveryEnabled() {
+		steps++ // Setting up disaster recovery.
+	}
+	if args.IsPartOfDisasterRecovery {
+		return steps
+	}
+
+	steps++ // Syncing ArgoCD applications.
+	if disasterRecoveryEnabled() {
+		steps++ // Creating initial backups.
+	}
+	return steps
+}
+
+// printBootstrapIntro says what's about to be bootstrapped and where its
+// config, outputs and log are, before the first step starts.
+func printBootstrapIntro() {
+	cluster := config.ParsedGeneralConfig.Cluster.Name
+	provider := globals.CloudProviderName
+	if provider == constants.CloudProviderLocal {
+		provider += ": " + constants.CloudProviderLocalDescription
+	}
+
+	fmt.Fprintf(os.Stderr, "Bootstrapping cluster %s (%s)\n\n", cluster, provider)
+	fmt.Fprintf(os.Stderr, "  Config   %s\n", absolutePath(globals.GeneralConfigFilePath()))
+	fmt.Fprintf(os.Stderr, "  Outputs  %s\n", absolutePath(constants.OutputsDirectory))
+	if globals.LogFilePath != "" {
+		fmt.Fprintf(os.Stderr, "  Log      %s\n", absolutePath(globals.LogFilePath))
+	}
+	fmt.Fprintln(os.Stderr)
+}
+
+// absolutePath makes a path copy-pasteable from any directory, or returns
+// it as it is when it can't.
+func absolutePath(filePath string) string {
+	if absolute, err := utils.ToAbsolutePath(filePath); err == nil {
+		return absolute
+	}
+	return filePath
 }
 
 // readKeycloakAdminPasswordForPanel reads the Keycloak admin password

@@ -6,17 +6,13 @@ package k3d
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"os"
 	"regexp"
-	"strconv"
+	"sort"
 	"strings"
-	"time"
 
 	"github.com/k3d-io/k3d/v5/cmd/cluster"
 	k3dClient "github.com/k3d-io/k3d/v5/pkg/client"
@@ -24,16 +20,19 @@ import (
 	k3dTypes "github.com/k3d-io/k3d/v5/pkg/types"
 	coreV1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/version"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
 )
 
@@ -172,11 +171,6 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 		slog.String("cluster-name", name),
 	})
 
-	// Generate the K3D cluster config file.
-	if err := generateK3DClusterConfigFile(ctx, name, params.ConfigPath); err != nil {
-		return fmt.Errorf("generating k3d cluster config file: %w", err)
-	}
-
 	// Ensure that the K3D cluster is created.
 	if err := createK3DCluster(ctx, name, params.ConfigPath, params.Runtime); err != nil {
 		return fmt.Errorf("creating k3d cluster: %w", err)
@@ -267,12 +261,9 @@ func fixControlPlaneNodeLabels(ctx context.Context, kubeconfigPath string) error
 	return nil
 }
 
-func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath string) error {
-	k3sVersion, err := getK3sVersion(ctx)
-	if err != nil {
-		return fmt.Errorf("getting k3s version: %w", err)
-	}
-
+// generateK3DClusterConfigFile writes the config of a K3D cluster running rancher/k3s:<k3sVersion>
+// to configPath.
+func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath, k3sVersion string) error {
 	k3dConfigTemplateValues := &K3DConfigTemplateValues{
 		Name:       clusterName,
 		K3sVersion: k3sVersion,
@@ -336,24 +327,44 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath s
 	return nil
 }
 
-// createK3DCluster creates the K3D cluster if it doesn't already exist.
+// createK3DCluster writes the K3D config to configPath and creates the cluster, unless it exists.
+// An existing cluster is reused as it is: its K3s image isn't looked up, and its config isn't
+// rewritten.
 func createK3DCluster(ctx context.Context, name, configPath string, rt K3DRuntime) error {
 	exists, err := doesK3dClusterExist(ctx, name, rt)
 	if err != nil {
 		return fmt.Errorf("checking if k3d cluster exists: %w", err)
 	}
 
+	bar := progress.FromCtx(ctx)
+
 	if exists {
-		slog.InfoContext(ctx, "Skipped creating the K3D management cluster")
+		slog.InfoContext(ctx, "Skipped creating the K3D cluster, since it exists")
+		bar.Substep("Using the existing k3d cluster " + name)
 		return nil
 	}
 
-	slog.InfoContext(ctx, "Creating the K3D management cluster")
+	k3sImage, imageNote, err := getK3sImage(ctx)
+	if err != nil {
+		return err
+	}
+	if err := generateK3DClusterConfigFile(ctx, name, configPath, k3sImage); err != nil {
+		return fmt.Errorf("generating k3d cluster config file: %w", err)
+	}
 
-	if err := rt.ClusterCreate(configPath); err != nil {
+	slog.InfoContext(ctx, "Creating the K3D cluster", slog.String("k3sImage", k3sImage))
+
+	if imageNote != "" {
+		bar.Substep(imageNote)
+	}
+	release := bar.InProgress("Creating k3d cluster " + name + " (the first run downloads its images)")
+	err = rt.ClusterCreate(configPath)
+	release()
+	if err != nil {
 		return fmt.Errorf("creating k3d cluster: %w", err)
 	}
 
+	bar.Substep("Created k3d cluster " + name)
 	return nil
 }
 
@@ -417,155 +428,58 @@ func deleteK3DClusterWithRuntime(ctx context.Context, name string, rt K3DRuntime
 	return nil
 }
 
-// Returns K3s version to be used for the cluster being spunup using K3D.
-func getK3sVersion(ctx context.Context) (string, error) {
-	// For the Local provider, the K3s cluster is the user's cluster, so it
-	// uses the K8s version from general.yaml.
-	if globals.CloudProviderName == constants.CloudProviderLocal {
-		return localK3sVersion(ctx, config.ParsedGeneralConfig.Cluster.K8sVersion)
+// builtInK3sImagesFn returns the K3s images built into kubeaid-cli. Tests replace it.
+var builtInK3sImagesFn = parser.BuiltInK3sImages
+
+// k8sVersionPattern matches K8s versions like v1.36.7, capturing the minor version, 1.36.
+var k8sVersionPattern = regexp.MustCompile(`^v(\d+\.\d+)\.\d+$`)
+
+// getK3sImage returns the rancher/k3s tag the K3D cluster runs. On Local, that's the image built
+// into kubeaid-cli for cluster.k8sVersion's minor version, with a note to show when it runs
+// another patch. A minor version without one is an error listing the versions this kubeaid-cli
+// runs. Elsewhere the K3D cluster is the temporary management cluster, with its pinned image.
+func getK3sImage(ctx context.Context) (tag, note string, err error) {
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		return constants.ManagementClusterK3sVersion, "", nil
 	}
 
-	// Otherwise it's the temporary management cluster, which runs Cluster API.
-	return constants.ManagementClusterK3sVersion, nil
-}
-
-var (
-	k3sImageTagsURL = constants.K3sImageTagsAPIURL
-
-	// Used for GitHub and Docker Hub, so a slow API can't stall bootstrap.
-	k3sHTTPClient = &http.Client{Timeout: 15 * time.Second}
-
-	// Matches K8s versions like v1.36.7.
-	k8sVersionPattern = regexp.MustCompile(`^(v\d+\.\d+)\.(\d+)$`)
-	// Matches K3s release tags like v1.36.7-k3s1, but not rc or per-architecture tags.
-	k3sImageTagPattern = regexp.MustCompile(`^(v\d+\.\d+)\.(\d+)-k3s(\d+)$`)
-)
-
-// localK3sVersion returns the newest rancher/k3s image for k8sVersion. K3s
-// publishes images a few days after a K8s patch release, so until then it
-// uses the newest earlier patch of the same minor version.
-func localK3sVersion(ctx context.Context, k8sVersion string) (string, error) {
-	// Used when the version is unusual or Docker Hub can't be reached.
-	defaultK3sVersion := k8sVersion + "-k3s1"
-
-	k8sVersionParts := k8sVersionPattern.FindStringSubmatch(k8sVersion)
-	if k8sVersionParts == nil {
-		return defaultK3sVersion, nil
-	}
-	minorVersion := k8sVersionParts[1]
-	wantedPatch, _ := strconv.Atoi(k8sVersionParts[2])
-
-	tags, err := listK3sImageTags(minorVersion + ".")
+	images, err := builtInK3sImagesFn()
 	if err != nil {
-		slog.WarnContext(ctx, "Couldn't check which K3s images exist", logger.Error(err))
-		return defaultK3sVersion, nil
+		return "", "", err
 	}
 
-	newestTag, newestPatch, newestBuild := "", -1, -1
-	for _, tag := range tags {
-		tagParts := k3sImageTagPattern.FindStringSubmatch(tag)
-		// Docker Hub matches the name anywhere in the tag, so check the minor version again.
-		if tagParts == nil || tagParts[1] != minorVersion {
-			continue
-		}
-		patch, _ := strconv.Atoi(tagParts[2])
-		build, _ := strconv.Atoi(tagParts[3])
-
-		if patch > wantedPatch {
-			continue
-		}
-		if patch > newestPatch || (patch == newestPatch && build > newestBuild) {
-			newestTag, newestPatch, newestBuild = tag, patch, build
-		}
+	k8sVersion := config.ParsedGeneralConfig.Cluster.K8sVersion
+	minorVersion := ""
+	if parts := k8sVersionPattern.FindStringSubmatch(k8sVersion); parts != nil {
+		minorVersion = parts[1]
+	}
+	image, ok := images[minorVersion]
+	if !ok {
+		return "", "", fmt.Errorf("this kubeaid-cli runs Kubernetes %s on Local; "+
+			"set cluster.k8sVersion to one of them, or update kubeaid-cli", joinK8sVersions(images))
 	}
 
-	if newestTag == "" {
-		return "", fmt.Errorf(
-			"K3s has no image for K8s %s yet, set cluster.k8sVersion in general.yaml to an older minor version",
-			k8sVersion,
-		)
+	if image.K8sVersion != k8sVersion {
+		note = fmt.Sprintf("general.yaml asks for Kubernetes %s; this kubeaid-cli runs %s", k8sVersion, image.K8sVersion)
+		slog.InfoContext(ctx, "Running another patch of the K8s minor version general.yaml asks for",
+			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", image.Tag))
 	}
-	if newestPatch != wantedPatch {
-		slog.WarnContext(ctx, "K3s has no image for this K8s version yet, so the local cluster uses an older patch",
-			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", newestTag))
-	}
-	return newestTag, nil
+	return image.Tag, note, nil
 }
 
-// listK3sImageTags returns the rancher/k3s tags on Docker Hub that contain nameFilter.
-func listK3sImageTags(nameFilter string) ([]string, error) {
-	pageURL := k3sImageTagsURL + "?page_size=100&name=" + url.QueryEscape(nameFilter)
-
-	tags := []string{}
-	// A minor version has about 60 tags, so 10 pages is plenty. Docker Hub
-	// lists the newest tags first.
-	for page := 0; pageURL != "" && page < 10; page++ {
-		response, err := k3sHTTPClient.Get(pageURL)
-		if err != nil {
-			return nil, fmt.Errorf("listing K3s image tags: %w", err)
-		}
-		var tagsPage struct {
-			Next    string `json:"next"`
-			Results []struct {
-				Name string `json:"name"`
-			} `json:"results"`
-		}
-		if response.StatusCode == http.StatusOK {
-			err = json.NewDecoder(response.Body).Decode(&tagsPage)
-		} else {
-			err = fmt.Errorf("unexpected status %d", response.StatusCode)
-		}
-		response.Body.Close()
-		if err != nil {
-			return nil, fmt.Errorf("listing K3s image tags: %w", err)
-		}
-
-		for _, result := range tagsPage.Results {
-			tags = append(tags, result.Name)
-		}
-		pageURL = tagsPage.Next
+// joinK8sVersions lists the K8s versions the given K3s images run, oldest first, like
+// "v1.35.11, v1.36.7 or v1.37.3".
+func joinK8sVersions(images map[string]parser.K3sImage) string {
+	versions := make([]string, 0, len(images))
+	for _, image := range images {
+		versions = append(versions, image.K8sVersion)
 	}
-	return tags, nil
-}
+	sort.Slice(versions, func(i, j int) bool {
+		return version.MustParseSemantic(versions[i]).LessThan(version.MustParseSemantic(versions[j]))
+	})
 
-// GetMaxK3sSupportedK8sVersion returns the max K8s version supported by K3s.
-func GetMaxK3sSupportedK8sVersion(ctx context.Context) (string, error) {
-	latestK3sVersion, err := getLatestK3sVersion()
-	if err != nil {
-		return "", fmt.Errorf("getting latest k3s version: %w", err)
+	if len(versions) < 2 {
+		return strings.Join(versions, "")
 	}
-
-	// Extract the corresponding K8s version (before '-k3s').
-	i := strings.Index(latestK3sVersion, "-")
-	if i <= 0 {
-		return "", fmt.Errorf("extracting k8s version from k3s version %q: no '-' separator found", latestK3sVersion)
-	}
-
-	return latestK3sVersion[:i], nil
-}
-
-type GitHubRelease struct {
-	TagName string `json:"tag_name"`
-}
-
-var k3sReleasesURL = constants.K3sReleasesAPIURL
-
-// getLatestK3sVersion returns the latest K3s version.
-func getLatestK3sVersion() (string, error) {
-	response, err := k3sHTTPClient.Get(k3sReleasesURL)
-	if err != nil {
-		return "", fmt.Errorf("fetching latest k3s release: %w", err)
-	}
-	if response.StatusCode != http.StatusOK {
-		response.Body.Close()
-		return "", fmt.Errorf("fetching latest k3s release: unexpected status %d", response.StatusCode)
-	}
-	defer response.Body.Close()
-
-	var release GitHubRelease
-	if err = json.NewDecoder(response.Body).Decode(&release); err != nil {
-		return "", fmt.Errorf("decoding k3s release JSON: %w", err)
-	}
-
-	return strings.ReplaceAll(release.TagName, "+", "-"), nil
+	return strings.Join(versions[:len(versions)-1], ", ") + " or " + versions[len(versions)-1]
 }

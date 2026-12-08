@@ -290,7 +290,7 @@ func confirmClusterSync(ctx context.Context, bar *progress.Bar, currentVersion s
 
 	proceed := false
 
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
 	err := huh.NewForm(
@@ -337,7 +337,7 @@ func confirmKubeletReconcile(bar *progress.Bar, driftedHosts []kubeletFlagDrift)
 
 	proceed := false
 
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
 	if err := huh.NewForm(

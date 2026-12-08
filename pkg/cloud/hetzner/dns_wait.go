@@ -64,7 +64,7 @@ func WaitForDNSResolution(ctx context.Context, fqdns []string, expectedIP string
 	// across the table). Resume on exit so the next bootstrap step
 	// picks up a live spinner.
 	bar := progress.FromCtx(ctx)
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
 	// Use the operator's OS resolver. If they have a stale NXDOMAIN

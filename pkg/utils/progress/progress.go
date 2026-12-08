@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
@@ -58,6 +59,9 @@ const (
 	// glyph from substepGlyph so the operator doesn't misread the
 	// transient row as finished work.
 	inProgressGlyph = "↻ "
+
+	// A finished substep that took at least this long shows its duration.
+	slowSubstepThreshold = 10 * time.Second
 )
 
 // completedSubstepStyle dims completed substep rows so the operator's
@@ -71,18 +75,19 @@ var majorStepHeaderStyle = lipgloss.NewStyle().Bold(true)
 
 // Bar is a section-style progress logger. The transcript reads as:
 //
-//	● Provisioning Hetzner infrastructure
-//	─────────────────────────────────────
+//	● [1/5] Provisioning Hetzner infrastructure
+//	───────────────────────────────────────────
 //	  ✓ Created Hetzner Network
 //	  ✓ Registered HCloud SSH key
-//	  ✓ Created control-plane Load Balancer
+//	  ✓ Created control-plane Load Balancer (1m 4s)
 //	⠴   [12s]
 //
 // Each major step opens a section: bold "● <step>" header on its own
-// line, then a horizontal rule the same width as the header. Substeps
-// stream below in faint "  ✓ <work>" rows as they complete. The bar's
-// spinner ticks on the line below the section to telegraph "still in
-// the middle of this section".
+// line, numbered once SetTotalSteps is called, then a horizontal rule the
+// same width as the header. Substeps stream below in faint "  ✓ <work>"
+// rows as they complete, with how long they took when that's 10s or more.
+// The bar's spinner ticks on the line below the section, timing the
+// current wait.
 //
 // A zero-value Bar{} (returned by FromCtx for contexts with no bar
 // attached) is silently a no-op — every method nil-guards so test
@@ -98,6 +103,19 @@ type Bar struct {
 	// RequestYubiKeyTouch so a software-key-only agent (or no card
 	// plugged in) doesn't trigger spurious touch sub-steps.
 	hasYubiKey bool
+
+	// currentStep and totalSteps number the major-step headers ("[2/4]").
+	// Headers are numbered only after SetTotalSteps sets totalSteps.
+	currentStep, totalSteps int
+
+	// lastProgressAt is when the last header or substep was printed, so the
+	// next substep can show how long it took.
+	lastProgressAt time.Time
+
+	// inputWaitStarted is when PauseForInput paused the bar, zero otherwise.
+	inputWaitStarted time.Time
+
+	finished bool
 }
 
 // New creates a spinner-style progress bar (unknown length) with
@@ -139,6 +157,19 @@ func (b *Bar) Pause() {
 	fmt.Fprint(os.Stderr, "\033[2K\r")
 }
 
+// PauseForInput is Pause for a wait on the operator: a prompt, or a change
+// they make by hand, like merging a PR. That time isn't bootstrap's, so
+// Resume leaves it out of the next substep's duration and restarts the
+// spinner's timer. Use plain Pause when the bar is paused for work, like
+// KubeOne printing its own output.
+func (b *Bar) PauseForInput() {
+	if b == nil || b.writer == nil {
+		return
+	}
+	b.Pause()
+	b.inputWaitStarted = time.Now()
+}
+
 // Resume re-enables the bar's writes. The spinner re-appears on the
 // next render (within ~100ms via the auto-tick goroutine, or sooner
 // if a Substep/Describe call triggers a render).
@@ -146,7 +177,25 @@ func (b *Bar) Resume() {
 	if b == nil || b.writer == nil {
 		return
 	}
+	b.leaveOutInputWait()
 	b.writer.paused.Store(false)
+}
+
+// leaveOutInputWait shifts the substep clock past a PauseForInput wait,
+// and restarts the spinner's timer. The spinner isn't on screen while
+// paused, so there's nothing to clear first.
+func (b *Bar) leaveOutInputWait() {
+	if b.inputWaitStarted.IsZero() {
+		return
+	}
+	if !b.lastProgressAt.IsZero() {
+		b.lastProgressAt = b.lastProgressAt.Add(time.Since(b.inputWaitStarted))
+	}
+	b.inputWaitStarted = time.Time{}
+
+	if (b.bar != nil) && !b.finished {
+		b.bar.Reset()
+	}
 }
 
 // detectYubiKeyInAgent dials $SSH_AUTH_SOCK and returns true if any
@@ -191,8 +240,8 @@ func detectYubiKeyInAgent() bool {
 //	  ✓ Created Hetzner Network
 //	  ✓ Created NAT Gateway
 //
-//	● Creating management cluster
-//	──────────────────────────────
+//	● [2/5] Creating management cluster
+//	───────────────────────────────────
 //	  ✓ Cloned kubeaid-config repo
 //	  ⠴   [12s]
 //
@@ -205,7 +254,7 @@ func (b *Bar) Describe(description string) {
 		return
 	}
 
-	_ = b.bar.Clear()
+	b.clearAndRestartTimer()
 	if b.currentDesc != "" {
 		// Blank line between sections; the underline is the section's
 		// own opener so we don't need a closing rule on the previous.
@@ -214,12 +263,74 @@ func (b *Bar) Describe(description string) {
 	b.currentDesc = description
 	b.lastSubstep = ""
 
-	header := majorStepGlyph + description
+	header := b.nextStepHeader(description)
 	fmt.Fprintln(os.Stderr, majorStepHeaderStyle.Render(header))
 	fmt.Fprintln(os.Stderr, strings.Repeat("─", utf8.RuneCountInString(header)))
 
 	b.refreshCaption()
+	b.lastProgressAt = time.Now()
 	_ = b.bar.Add(1)
+}
+
+// SetTotalSteps numbers the major-step headers from here on, as
+// "● [1/4] <step>". Call it before the first Describe.
+func (b *Bar) SetTotalSteps(total int) {
+	if b == nil {
+		return
+	}
+	b.totalSteps = total
+}
+
+// nextStepHeader counts one more major step and returns its header. If a
+// run has more steps than it planned, the total grows with it, so the
+// header never reads like "[5/4]".
+func (b *Bar) nextStepHeader(description string) string {
+	if b.totalSteps == 0 {
+		return majorStepGlyph + description
+	}
+	b.currentStep++
+	b.totalSteps = max(b.totalSteps, b.currentStep)
+	return fmt.Sprintf("%s[%d/%d] %s", majorStepGlyph, b.currentStep, b.totalSteps, description)
+}
+
+// clearAndRestartTimer clears the spinner line and restarts the spinner's
+// timer, so "⠴ [3m12s]" shows how long the current wait has taken. The
+// reset has to follow the clear: it forgets the spinner's line width, so a
+// clear after it wouldn't erase a spinner that was still on screen.
+func (b *Bar) clearAndRestartTimer() {
+	_ = b.bar.Clear()
+	if !b.finished {
+		b.bar.Reset()
+	}
+}
+
+// withDuration adds how long a substep took when that's long enough to
+// matter, e.g. "Installed and configured ArgoCD (4m 12s)".
+func withDuration(text string, took time.Duration) string {
+	if took < slowSubstepThreshold {
+		return text
+	}
+	return fmt.Sprintf("%s (%s)", text, FormatDuration(took))
+}
+
+// FormatDuration renders d as "1h 2m 3s", "2m 3s" or "3s".
+func FormatDuration(d time.Duration) string {
+	d = d.Round(time.Second)
+	hours := d / time.Hour
+	d -= hours * time.Hour
+	minutes := d / time.Minute
+	d -= minutes * time.Minute
+	seconds := d / time.Second
+
+	var b strings.Builder
+	if hours > 0 {
+		fmt.Fprintf(&b, "%dh ", hours)
+	}
+	if (minutes > 0) || (hours > 0) {
+		fmt.Fprintf(&b, "%dm ", minutes)
+	}
+	fmt.Fprintf(&b, "%ds", seconds)
+	return b.String()
 }
 
 // Substep prints "  ✓ <text>" in faint style under the active major-
@@ -234,9 +345,15 @@ func (b *Bar) Substep(text string) {
 	if b == nil || b.bar == nil {
 		return
 	}
-	_ = b.bar.Clear()
+	line := text
+	if !b.lastProgressAt.IsZero() {
+		line = withDuration(text, time.Since(b.lastProgressAt))
+	}
+	b.lastProgressAt = time.Now()
+
+	b.clearAndRestartTimer()
 	fmt.Fprintln(os.Stderr,
-		completedSubstepStyle.Render(substepIndent+substepGlyph+text),
+		completedSubstepStyle.Render(substepIndent+substepGlyph+line),
 	)
 	b.lastSubstep = text
 }
@@ -261,7 +378,9 @@ func (b *Bar) InProgress(text string) (release func()) {
 	}
 	prevSubstep := b.lastSubstep
 
-	_ = b.bar.Clear()
+	// The spinner below now times this wait. The substep printed after it
+	// still measures from the previous line, so it includes the wait.
+	b.clearAndRestartTimer()
 	fmt.Fprintln(os.Stderr, substepIndent+inProgressGlyph+text)
 	b.lastSubstep = inProgressGlyph + text
 
@@ -331,6 +450,7 @@ func (b *Bar) Finish() {
 	}
 	b.currentDesc = ""
 	b.lastSubstep = ""
+	b.finished = true
 	_ = b.bar.Finish()
 }
 

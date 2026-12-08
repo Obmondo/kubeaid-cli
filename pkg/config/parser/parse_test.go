@@ -353,3 +353,45 @@ cloud:
 	assert.Equal(t, uint(2222), byohConfig.ControlPlane.Hosts[0].SSH.Port, "a key-only override keeps the top-level port")
 	assert.Equal(t, uint(2200), byohConfig.NodeGroups[0].Hosts[0].SSH.Port, "an explicit port is kept")
 }
+
+// A node group that leaves `labels` out keeps the defaults after it, in its own entry and in
+// the entries that follow. Checked through zfs.size's default tag, without
+// hydrateHetznerZFSSizes, which fills that one in anyway.
+func TestNodeGroupsWithoutLabelsKeepLaterDefaults(t *testing.T) {
+	tests := []struct {
+		name        string
+		hetznerYAML string
+	}{
+		{
+			name: "in the same bare-metal group",
+			hetznerYAML: `
+    nodeGroups:
+      bareMetal:
+        - name: workers
+`,
+		},
+		{
+			name: "in a bare-metal group after an hcloud one",
+			hetznerYAML: `
+    nodeGroups:
+      hcloud:
+        - name: workers
+      bareMetal:
+        - name: storage
+          labels:
+            node-role.kubernetes.io/storage: ""
+`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			generalConfig := &config.GeneralConfig{}
+			//nolint:musttag
+			require.NoError(t, yaml.Unmarshal([]byte("cloud:\n  hetzner:"+tc.hetznerYAML), generalConfig))
+			require.NoError(t, defaults.Set(generalConfig))
+
+			assert.Equal(t, 220, generalConfig.Cloud.Hetzner.NodeGroups.BareMetal[0].ZFS.Size)
+		})
+	}
+}

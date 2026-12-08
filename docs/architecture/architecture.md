@@ -641,7 +641,7 @@ All build targets live in the [Makefile](../../Makefile). Version, commit, and b
 | `make check-coverage`      | Enforce `testcoverage.yaml` thresholds                   |
 | `make addlicense`          | Adds Apache-2.0 headers to any Go file that lacks one    |
 | `make run-generators`      | Regenerates config artifacts from the struct definitions |
-| `make fetch-k8s-eol`       | Refreshes embedded Kubernetes end-of-life data           |
+| `make fetch-k8s-eol`       | Refreshes embedded Kubernetes end-of-life data and the built-in K3s images |
 | `make management-cluster-delete` | Deletes the local K3D management cluster           |
 
 ### 12.2 Local dev loop
