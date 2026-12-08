@@ -6,6 +6,10 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
@@ -51,6 +55,9 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 
 	// Detect git authentication method.
 	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
+
+	checkArgoCDDeployKey(ctx)
+	checkPushAccess(ctx, gitAuthMethod)
 
 	// Any cloud specific tasks.
 	switch globals.CloudProviderName {
@@ -121,4 +128,33 @@ func resolveManagementClusterName(explicit string) string {
 		constants.ManagementClusterNamePrefix,
 		config.ParsedGeneralConfig.Cluster.Name,
 	)
+}
+
+// Without this check, a missing deploy key shows up only after the PR is merged, as an ArgoCD sync that never finishes.
+func checkArgoCDDeployKey(ctx context.Context) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
+
+	err := gitUtils.CheckDeployKeyCanRead(ctx, repoURL, deployKey)
+	assert.AssertErrNil(ctx, err,
+		"ArgoCD's deploy key can't read "+repoURL+". Add its public key to the repo as a deploy key, "+
+			"with write access off, then run this again: "+strings.TrimSpace(deployKey.PublicKey),
+		slog.String("deploy-key", deployKey.PrivateKeyFilePath),
+	)
+	progress.FromCtx(ctx).Substep("ArgoCD's deploy key can read kubeaid-config")
+}
+
+func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	gitConfig := config.ParsedGeneralConfig.Git
+
+	message := "kubeaid-cli can't push to " + repoURL + " with your SSH agent's keys"
+	if gitConfig.SSHKeyPairConfig != nil && !gitConfig.UseSSHAgent {
+		message = "kubeaid-cli can't push to " + repoURL + " with " + gitConfig.PrivateKeyFilePath +
+			". Add its public key to the repo as a deploy key, with write access on, then run this again: " +
+			strings.TrimSpace(gitConfig.PublicKey)
+	}
+	err := gitUtils.CheckCanPush(ctx, repoURL, gitAuthMethod)
+	assert.AssertErrNil(ctx, err, message)
+	progress.FromCtx(ctx).Substep("kubeaid-cli can push to kubeaid-config")
 }
