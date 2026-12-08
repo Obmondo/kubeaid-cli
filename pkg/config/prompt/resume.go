@@ -314,6 +314,7 @@ func applyHetznerConfigToPromptedConfig(hetzner *config.HetznerConfig, cfg *Prom
 	cfg.HetznerMode = firstNonEmpty(hetzner.Mode, cfg.HetznerMode)
 	cfg.HetznerSSHKeyName = firstNonEmpty(hetzner.SSHKeyPair.Name, cfg.HetznerSSHKeyName)
 	cfg.HetznerSSHKeyPath = firstNonEmpty(hetzner.SSHKeyPair.PrivateKeyFilePath, cfg.HetznerSSHKeyPath)
+	cfg.HetznerUseSSHAgent = hetzner.SSHKeyPair.UseSSHAgent
 
 	if hetzner.HCloud != nil {
 		cfg.HetznerHCloudZone = firstNonEmpty(hetzner.HCloud.Zone, cfg.HetznerHCloudZone)

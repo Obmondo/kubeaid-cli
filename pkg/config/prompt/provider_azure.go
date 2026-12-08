@@ -70,7 +70,7 @@ func rsaPublicKeyFromPrivateKeyFile(path string) string {
 	if path == "" {
 		return ""
 	}
-	contents, err := os.ReadFile(path)
+	contents, err := os.ReadFile(expandTilde(path))
 	if err != nil {
 		return ""
 	}

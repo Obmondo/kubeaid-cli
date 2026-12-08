@@ -186,6 +186,7 @@ type PromptedConfig struct {
 	HetznerMode          string
 	HetznerSSHKeyName    string
 	HetznerSSHKeyPath    string
+	HetznerUseSSHAgent   bool
 	HetznerHCloudZone    string
 	HetznerCPMachineType string
 	HetznerCPReplicas    string

@@ -306,6 +306,7 @@ func completePromptedConfig(cloudProvider string) *PromptedConfig {
 		K8sVersion:                 "v1.33.0",
 		SSHUsername:                "git",
 		UseSSHAgent:                true,
+		HetznerUseSSHAgent:         true,
 		KubeaidForkURL:             "https://github.com/Obmondo/KubeAid.git",
 		KubeaidVersion:             "v1.2.3",
 		KubeaidConfigForkURL:       "git@example.com:org/config.git",

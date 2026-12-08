@@ -175,7 +175,7 @@ cloud:
     mode: {{ .HetznerMode }}
     sshKeyPair:
       name: {{ .HetznerSSHKeyName }}
-{{- if .UseSSHAgent }}
+{{- if .HetznerUseSSHAgent }}
       useSSHAgent: true
 {{- else }}
       privateKeyFilePath: {{ .HetznerSSHKeyPath }}

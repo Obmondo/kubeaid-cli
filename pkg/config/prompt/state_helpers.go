@@ -101,7 +101,7 @@ func missingHetznerCredentials(cfg *PromptedConfig) bool {
 	if cfg.HetznerAPIToken == "" {
 		return true
 	}
-	if !cfg.UseSSHAgent && cfg.HetznerSSHKeyPath == "" {
+	if !cfg.HetznerUseSSHAgent && cfg.HetznerSSHKeyPath == "" {
 		return true
 	}
 	if missingHetznerRobotCredentials(cfg) {

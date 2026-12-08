@@ -145,7 +145,7 @@ type console struct {
 }
 
 // newConsole starts the binary under a PTY and returns the console for driving prompts.
-func newConsole(t *testing.T, binary, outputDir string) (*console, *exec.Cmd) {
+func newConsole(t *testing.T, binary, outputDir string, extraEnv ...string) (*console, *exec.Cmd) {
 	t.Helper()
 
 	cmd := exec.Command(binary, outputDir) //nolint:gosec // test-only fixed binary path.
@@ -154,7 +154,7 @@ func newConsole(t *testing.T, binary, outputDir string) (*console, *exec.Cmd) {
 	// and point HOME at a scratch dir so ~/.aws and ~/.ssh lookups come up
 	// empty.
 	env := filterEnv(os.Environ(), "SSH_AUTH_SOCK", "HOME")
-	cmd.Env = append(env, "HOME="+t.TempDir())
+	cmd.Env = append(append(env, "HOME="+t.TempDir()), extraEnv...)
 
 	ptmx, err := pty.Start(cmd)
 	require.NoError(t, err)

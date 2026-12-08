@@ -77,13 +77,16 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 
 	// Step 4 — Git/SSH form: deploy key + config URL in one group,
 	// then Git SSH key in a second group (no SSH agent).
-	c.expectString("ArgoCD deploy key")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
-
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("Push key's private key file:")
 	c.sendLine(sshKeyPath)
 
 	// Summary confirm.
@@ -128,7 +131,6 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 // TestLocal_PromptFlow tests the local provider prompt flow.
 func TestLocal_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
-	sshKeyPath := setupDummySSHKey(t)
 	certPath := setupDummyCert(t)
 	keyPath := setupDummyTLSKey(t)
 	outputDir := t.TempDir()
@@ -166,14 +168,18 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
+	// Create both keys, under the scratch HOME.
+	c.expectString("ArgoCD deploy key:")
 	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Push key:")
+	c.acceptDefault()
+	c.expectString("Save the new ArgoCD deploy key as:")
+	c.acceptDefault()
+	c.expectString("Save the new push key as:")
+	c.acceptDefault()
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
@@ -186,6 +192,11 @@ func TestLocal_PromptFlow(t *testing.T) {
 
 	c.expectString("Obmondo mTLS key path:")
 	c.sendLine(keyPath)
+
+	// The keys come last, after the config is written.
+	c.expectString("https://github.com/e2e/kubeaid-config/settings/keys/new")
+	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-argocd.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-argocd")
+	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-push.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-push --allow-write")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
@@ -203,8 +214,10 @@ func TestLocal_PromptFlow(t *testing.T) {
 	// Fork / git details that must not be empty.
 	assert.Contains(t, general, "forkURLs:")
 	assert.Contains(t, general, "kubeaidConfig:")
-	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")
-	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
+	assert.Contains(t, general, "url: git@github.com:e2e/kubeaid-config.git")
+	assert.Contains(t, general, "useSSHAgent: false")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-local-push\n")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-local-argocd\n")
 	assert.Contains(t, general, "obmondo:")
 	assert.Contains(t, general, "monitoring: true")
 	assert.Contains(t, general, "certPath: "+certPath)
@@ -254,13 +267,16 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
-
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("Push key's private key file:")
 	c.sendLine(sshKeyPath)
 
 	c.expectString("Looks good?")
@@ -288,7 +304,7 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	assert.Contains(t, general, "local: {}")
 	assert.Contains(t, general, "forkURLs:")
 	assert.Contains(t, general, "kubeaidConfig:")
-	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")
+	assert.Contains(t, general, "url: git@github.com:e2e/kubeaid-config.git")
 	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
 
 	// K8s version should still be auto-detected.
@@ -374,13 +390,16 @@ func TestAWS_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
-
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("Push key's private key file:")
 	c.sendLine(sshKeyPath)
 
 	c.expectString("Looks good?")
@@ -506,13 +525,16 @@ func TestAzure_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
-
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("Push key's private key file:")
 	c.sendLine(sshKeyPath)
 
 	// The dummy deploy key is ed25519, which Azure VMs can't use — so the
@@ -629,13 +651,16 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
-
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("Push key's private key file:")
 	c.sendLine(sshKeyPath)
 
 	c.expectString("Looks good?")
