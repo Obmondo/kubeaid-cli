@@ -34,6 +34,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 )
 
@@ -124,6 +125,10 @@ func validateConfigFields(
 		func() error {
 			return validateKubeAidForkVersion(ctx, generalConfig.Forks.KubeaidFork, cloudProviderName)
 		},
+		func() error { return validateKubeaidConfigRepoURL(generalConfig.Forks.KubeaidConfigFork.URL) },
+		func() error {
+			return validateSeparateGitKeys(generalConfig.Git, generalConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig)
+		},
 		func() error { return validateAdditionalUsers(generalConfig.Cluster.AdditionalUsers) },
 		func() error { return validateKnownHostsEntries(ctx, generalConfig.Git.KnownHosts) },
 		func() error { return validateObmondoMonitoring(generalConfig.Obmondo, stat) },
@@ -137,6 +142,27 @@ func validateConfigFields(
 	}
 
 	return nil
+}
+
+func validateKubeaidConfigRepoURL(repoURL string) error {
+	if repourl.UsingHTTPBasedProtocol(repoURL) {
+		return fmt.Errorf("forkURLs.kubeaidConfig.url is %s: use the repo's SSH URL, like git@github.com:you/kubeaid-config.git. "+
+			"kubeaid-cli pushes to it over SSH only", repoURL)
+	}
+	return nil
+}
+
+// ArgoCD's key goes into the cluster and must stay read-only, so it can't also be the push key.
+func validateSeparateGitKeys(gitConfig config.GitConfig, argoCDKey config.SSHKeyPairConfig) error {
+	if gitConfig.SSHKeyPairConfig == nil || gitConfig.UseSSHAgent || gitConfig.PrivateKeyFilePath == "" {
+		return nil
+	}
+	if !utils.SamePath(gitConfig.PrivateKeyFilePath, argoCDKey.PrivateKeyFilePath) {
+		return nil
+	}
+	return fmt.Errorf("git.privateKeyFilePath and cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath "+
+		"are both %s. ArgoCD's key goes into the cluster and must be read-only, so push with a separate key",
+		gitConfig.PrivateKeyFilePath)
 }
 
 // validateACMEDNS01 enforces the cross-field requirements of the
@@ -238,7 +264,7 @@ var commitHashPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}$|^[a-fA-F0-9]{64}$`
 func validateKubeAidForkVersion(ctx context.Context, kubeAidFork config.KubeAidForkConfig, cloudProviderName string) error {
 	version := kubeAidFork.Version
 	if cloudProviderName != constants.CloudProviderLocal && version == "" {
-		return errors.New("KubeAid fork version is required for non-local providers")
+		return errors.New("forkURLs.kubeaid.version is required for non-local providers")
 	}
 	if version == "" {
 		return nil
@@ -250,7 +276,7 @@ func validateKubeAidForkVersion(ctx context.Context, kubeAidFork config.KubeAidF
 	}
 	if commitHashPattern.MatchString(version) {
 		return fmt.Errorf(
-			"KubeAid fork version %q looks like a commit hash; pinning to a commit is no longer supported. Use a tag (e.g. v0.21.5) or a branch name (e.g. main); if you need a specific commit, tag it upstream first",
+			"KubeAid version %q looks like a commit hash; pinning to a commit is no longer supported. Use a tag (e.g. v0.21.5) or a branch name (e.g. main); if you need a specific commit, tag it upstream first",
 			version,
 		)
 	}
@@ -278,7 +304,7 @@ func probeKubeAidForkVersionExists(ctx context.Context, url, version string) err
 	refs, err := remote.ListContext(probeCtx, &gogit.ListOptions{})
 	if err != nil {
 		return fmt.Errorf(
-			"probing %s for KubeAid fork version %q: %w (network issue, or version refers to a private repo on an HTTPS URL)",
+			"probing %s for KubeAid version %q: %w (network issue, or version refers to a private repo on an HTTPS URL)",
 			url, version, err,
 		)
 	}
@@ -291,7 +317,7 @@ func probeKubeAidForkVersionExists(ctx context.Context, url, version string) err
 		}
 	}
 	return fmt.Errorf(
-		"KubeAid fork version %q not found as a tag or branch on %s — check for typos, or push the tag upstream first",
+		"KubeAid version %q not found as a tag or branch on %s — check for typos, or push the tag upstream first",
 		version, url,
 	)
 }
