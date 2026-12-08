@@ -4,6 +4,7 @@
 package core
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -196,4 +197,14 @@ byoh:
 	changed, err = byohControlPlaneChanged(nil, []byte(base))
 	require.NoError(t, err)
 	assert.True(t, changed, "no pushed file yet")
+}
+
+// Bootstrap stops before waiting on a BYOH controller the KubeAid version doesn't vendor.
+func TestCheckKubeAidHasBYOH(t *testing.T) {
+	kubeAidDir := t.TempDir()
+	err := checkKubeAidHasBYOH(kubeAidDir, "39.0.1")
+	require.ErrorContains(t, err, "KubeAid 39.0.1 doesn't have the BYOH controller "+constants.BYOHVersion)
+
+	require.NoError(t, os.MkdirAll(kubeAidBYOHControllerDir(kubeAidDir), 0o750))
+	require.NoError(t, checkKubeAidHasBYOH(kubeAidDir, "byoh-lab"))
 }

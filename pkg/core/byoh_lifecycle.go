@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -145,4 +147,26 @@ func rehomeBYOHHosts(ctx context.Context, provider *byoh.BYOH, target byoh.Targe
 	bar.Substep("BYOH agents talk to the " + where)
 
 	slog.InfoContext(ctx, "Rehomed the BYOH agents", slog.String("api-server", target.APIServer))
+}
+
+// kubeAidBYOHControllerDir is where KubeAid vendors the BYOH controller for the capi-cluster chart.
+func kubeAidBYOHControllerDir(kubeAidDir string) string {
+	return filepath.Join(kubeAidDir, "argocd-helm-charts", "capi-cluster", "files", "byoh", constants.BYOHVersion)
+}
+
+// checkKubeAidHasBYOH fails when the KubeAid checkout at kubeAidDir doesn't vendor the BYOH
+// controller version kubeaid-cli pins : the capi-cluster chart couldn't deploy it, and bootstrap
+// would wait for a provider Pod that never comes.
+func checkKubeAidHasBYOH(kubeAidDir, kubeAidVersion string) error {
+	dir := kubeAidBYOHControllerDir(kubeAidDir)
+	info, err := os.Stat(dir)
+	switch {
+	case err == nil && info.IsDir():
+		return nil
+	case err != nil && !os.IsNotExist(err):
+		return fmt.Errorf("checking %s: %w", dir, err)
+	}
+	return fmt.Errorf("KubeAid %s doesn't have the BYOH controller %s (argocd-helm-charts/capi-cluster/files/byoh/%s) : "+
+		"set forks.kubeaid.version to a KubeAid release with BYOH support", kubeAidVersion, constants.BYOHVersion,
+		constants.BYOHVersion)
 }

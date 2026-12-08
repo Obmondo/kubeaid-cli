@@ -47,6 +47,10 @@ type SetupClusterArgs struct {
 	SkipClusterAPI bool
 }
 
+// infrastructureProviderPodTimeout bounds the wait for the infrastructure provider's controller
+// Pod. A cold image pull takes a few minutes; a chart that can't deploy the provider never ends.
+const infrastructureProviderPodTimeout = 20 * time.Minute
+
 func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	slog.InfoContext(ctx, "Setting up cluster....", slog.String("cluster-type", args.ClusterType))
 
@@ -74,6 +78,14 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 			kubeAidRepo,
 			config.ParsedGeneralConfig.Forks.KubeaidFork.Version,
 		)
+
+		// Before anything waits on the BYOH controller, check this KubeAid version has it.
+		if globals.CloudProviderName == constants.CloudProviderBYOH {
+			kubeAidFork := config.ParsedGeneralConfig.Forks.KubeaidFork
+			assert.AssertErrNil(ctx,
+				checkKubeAidHasBYOH(gitUtils.GetRepoDir(kubeAidFork.ParsedURL), kubeAidFork.Version),
+				"This KubeAid version can't run BYOH")
+		}
 	}
 
 	// Create required namespaces before syncing all the ArgoCD Apps.
@@ -490,8 +502,8 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 	providerLabel := labels.SelectorFromSet(labels.Set{
 		"cluster.x-k8s.io/provider": fmt.Sprintf("infrastructure-%s", providerName),
 	})
-	err = wait.PollUntilContextCancel(
-		ctx, 15*time.Second, true,
+	err = wait.PollUntilContextTimeout(
+		ctx, 15*time.Second, infrastructureProviderPodTimeout, true,
 		func(ctx context.Context) (bool, error) {
 			podList := &coreV1.PodList{}
 			if err := clusterClient.List(ctx, podList, &client.ListOptions{
@@ -518,6 +530,11 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 		},
 	)
 	releaseWait()
+	if err != nil {
+		err = fmt.Errorf("no %s controller Pod was Running after %s (see the InfrastructureProvider's "+
+			"conditions above, and the Pods in %s): %w", providerName, infrastructureProviderPodTimeout,
+			capiClusterNamespace, err)
+	}
 	assert.AssertErrNil(
 		ctx, err,
 		"Failed waiting for the infrastructure provider component to come up",
