@@ -9,6 +9,8 @@ import (
 	"os"
 	"path"
 	"reflect"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -32,6 +34,10 @@ import (
 
 const capiClusterValuesTemplateName = "argocd-apps/values-capi-cluster.yaml.tmpl"
 
+// capiClusterSyncTimeout bounds applying values-capi-cluster.yaml. Applying takes seconds (the
+// rollouts it starts are waited for separately), so an App still not Synced after this never will.
+const capiClusterSyncTimeout = 10 * time.Minute
+
 // BYOH replaces one host at a time, each reset and reinstalled from the bundle.
 var (
 	byohRolloutTimeout      = 90 * time.Minute
@@ -44,6 +50,15 @@ var (
 	}
 	machineDeploymentGVK = schema.GroupVersionKind{
 		Group: "cluster.x-k8s.io", Version: "v1beta2", Kind: "MachineDeployment",
+	}
+	kubeadmConfigTemplateGVK = schema.GroupVersionKind{
+		Group: "bootstrap.cluster.x-k8s.io", Version: "v1beta2", Kind: "KubeadmConfigTemplate",
+	}
+	byoMachineTemplateGVK = schema.GroupVersionKind{
+		Group: "infrastructure.cluster.x-k8s.io", Version: "v1beta1", Kind: "ByoMachineTemplate",
+	}
+	k8sInstallerConfigTemplateGVK = schema.GroupVersionKind{
+		Group: "infrastructure.cluster.x-k8s.io", Version: "v1beta1", Kind: "K8sInstallerConfigTemplate",
 	}
 )
 
@@ -93,9 +108,11 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	assert.AssertErrNil(ctx, err, "Failed comparing general.yaml with the registered hosts")
 	poolMoves, err := byoh.PoolMoves(ctx, target, inventory)
 	assert.AssertErrNil(ctx, err, "Hosts can't change pools")
+	removedNodeGroups, err := removedBYOHNodeGroups(ctx, target, byohConfig)
+	assert.AssertErrNil(ctx, err, "Failed comparing general.yaml with the node groups")
 
 	if !args.Yes {
-		confirmBYOHSync(ctx, bar, currentVersion, added, removed, poolMoves)
+		confirmBYOHSync(ctx, bar, currentVersion, added, removed, poolMoves, removedNodeGroups)
 	}
 
 	// (3) Onboard new hosts, and the agent version everywhere.
@@ -111,6 +128,15 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	// (5) Push the re-rendered values-capi-cluster.yaml, then apply it.
 
 	pushBYOHCapiClusterValues(ctx, args.SkipPRWorkflow)
+
+	// ArgoCD never prunes a removed node group : Cluster API makes the Cluster own its objects, and
+	// ArgoCD leaves owned objects alone. Deleting the MachineDeployment deletes its nodes.
+	if len(removedNodeGroups) > 0 {
+		err = deleteBYOHMachineDeployments(ctx, target, removedNodeGroups)
+		assert.AssertErrNil(ctx, err, "Failed deleting the removed node groups")
+		bar.Substep("Deleted node group(s) " + strings.Join(removedNodeGroups, ", "))
+	}
+
 	applyBYOHCapiClusterValues(ctx, target, pivoted, byohConfig)
 
 	// (6) Retire the removed hosts once Cluster API has let go of them.
@@ -127,6 +153,10 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 		err = provider.Decommission(ctx, target, removed)
 		assert.AssertErrNil(ctx, err, "Failed decommissioning the removed hosts")
 		bar.Substep(fmt.Sprintf("Decommissioned %d host(s)", len(removed)))
+	}
+	if len(removedNodeGroups) > 0 {
+		err = deleteBYOHNodeGroupTemplates(ctx, target, removedNodeGroups)
+		assert.AssertErrNil(ctx, err, "Failed deleting the removed node groups' templates")
 	}
 
 	// (7) Wait for the rollouts : Machines are Running long before the last old one is gone.
@@ -163,7 +193,7 @@ func byohControlPlaneVersion(ctx context.Context, c client.Client) string {
 }
 
 func confirmBYOHSync(ctx context.Context, bar *progress.Bar, currentVersion string,
-	added []string, removed []byoh.RemovedHost, poolMoves []byoh.PoolMove,
+	added []string, removed []byoh.RemovedHost, poolMoves []byoh.PoolMove, removedNodeGroups []string,
 ) {
 	clusterName := config.ParsedGeneralConfig.Cluster.Name
 
@@ -180,6 +210,9 @@ func confirmBYOHSync(ctx context.Context, bar *progress.Bar, currentVersion stri
 	}
 	for _, move := range poolMoves {
 		changes = append(changes, fmt.Sprintf("  ~ move %s from %s to %s", move.HostName, move.From, move.To))
+	}
+	for _, machineDeployment := range removedNodeGroups {
+		changes = append(changes, "  - remove node group "+machineDeployment+" : its MachineDeployment and nodes are deleted")
 	}
 	if len(changes) == 0 {
 		changes = append(changes, "  no hosts added or removed")
@@ -302,8 +335,10 @@ func byohControlPlaneChanged(oldValues, newValues []byte) (bool, error) {
 }
 
 // applyBYOHCapiClusterValues syncs the capi-cluster ArgoCD App on the cluster that runs Cluster
-// API, and sets each MachineDeployment's replicas : the App ignores those, so the autoscaler (on
-// other providers) can own them.
+// API, one rollout at a time : first everything but the node groups (a control-plane change rolls
+// the control plane, waited for), then each node group, waiting for its nodes before the next. Two
+// node groups never lose a node at the same moment. It also sets each MachineDeployment's
+// replicas : the App ignores those, so the autoscaler (on other providers) can own them.
 func applyBYOHCapiClusterValues(ctx context.Context, target byoh.Target, pivoted bool,
 	byohConfig *config.BYOHConfig,
 ) {
@@ -320,18 +355,39 @@ func applyBYOHCapiClusterValues(ctx context.Context, target byoh.Target, pivoted
 	argoCDClient, err := kubernetes.NewArgoCDClient(ctx, target.Client)
 	assert.AssertErrNil(ctx, err, "Failed creating ArgoCD client")
 	globals.ArgoCDApplicationClientCloser, globals.ArgoCDApplicationClient = argoCDClient.NewApplicationClientOrDie()
-	defer globals.ArgoCDApplicationClientCloser.Close()
+	defer func() { _ = globals.ArgoCDApplicationClientCloser.Close() }() // The newest client, after any reconnect.
 
 	release := bar.InProgress("Applying values-capi-cluster.yaml")
-	err = kubernetes.SyncArgoCDApp(ctx, constants.ArgoCDAppCapiCluster, []*argoCDV1Aplha1.SyncOperationResource{})
+	resources, err := kubernetes.GetArgoCDAppResources(ctx, constants.ArgoCDAppCapiCluster)
+	assert.AssertErrNil(ctx, err, "Failed reading the capi-cluster ArgoCD App")
+	err = syncCapiClusterResources(ctx, sharedCapiClusterResources(resources, byohConfig))
 	release()
 	assert.AssertErrNil(ctx, err, "Failed syncing the capi-cluster ArgoCD App")
 
-	for _, nodeGroup := range byohConfig.NodeGroups {
+	release = bar.InProgress("Waiting for the control plane to finish rolling out")
+	err = waitForBYOHControlPlane(ctx, target.Client)
+	release()
+	assert.AssertErrNil(ctx, err, "The control plane didn't finish rolling out")
+
+	for i, nodeGroup := range byohConfig.NodeGroups {
 		name := byohMachineDeploymentName(nodeGroup.Name)
+		release = bar.InProgress("Applying node group " + nodeGroup.Name)
+
+		// Replacing the control plane (or the previous group's nodes) may have moved ArgoCD, which
+		// breaks the connection to it : reconnect once it answers again.
+		err = kubernetes.WaitForArgoCDServer(ctx, target.Client, byohRolloutTimeout)
+		assert.AssertErrNil(ctx, err, "ArgoCD didn't come back")
+		err = kubernetes.RecreateArgoCDApplicationClient(ctx, target.Client)
+		assert.AssertErrNil(ctx, err, "Failed reconnecting to ArgoCD")
+
+		kubeadmConfigTemplateName, err := byohKubeadmConfigTemplateName(ctx, name)
+		assert.AssertErrNil(ctx, err, "Failed finding node group "+nodeGroup.Name+"'s KubeadmConfigTemplate")
+		err = syncCapiClusterResources(ctx, nodeGroupSyncResources(kubeadmConfigTemplateName, name))
+		assert.AssertErrNil(ctx, err, "Failed syncing node group "+nodeGroup.Name)
+
 		machineDeployment := &unstructured.Unstructured{}
 		machineDeployment.SetGroupVersionKind(machineDeploymentGVK)
-		err := target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: name}, machineDeployment)
+		err = target.Client.Get(ctx, client.ObjectKey{Namespace: target.Namespace, Name: name}, machineDeployment)
 		assert.AssertErrNil(ctx, err, "Failed reading MachineDeployment "+name)
 
 		patch := client.MergeFrom(machineDeployment.DeepCopy())
@@ -339,8 +395,41 @@ func applyBYOHCapiClusterValues(ctx context.Context, target byoh.Target, pivoted
 		assert.AssertErrNil(ctx, err, "Failed setting the replicas of MachineDeployment "+name)
 		err = target.Client.Patch(ctx, machineDeployment, patch)
 		assert.AssertErrNil(ctx, err, "Failed scaling MachineDeployment "+name)
+
+		err = waitForBYOHMachineDeployments(ctx, target, &config.BYOHConfig{NodeGroups: byohConfig.NodeGroups[i : i+1]})
+		release()
+		assert.AssertErrNil(ctx, err, "Node group "+nodeGroup.Name+" didn't finish rolling out")
 	}
 	bar.Substep("Applied values-capi-cluster.yaml")
+}
+
+// syncCapiClusterResources syncs exactly these resources of the capi-cluster App, within
+// capiClusterSyncTimeout.
+func syncCapiClusterResources(ctx context.Context, resources []*argoCDV1Aplha1.SyncOperationResource) error {
+	if len(resources) == 0 {
+		return nil // An empty list would sync the whole App.
+	}
+	ctx, cancel := context.WithTimeout(ctx, capiClusterSyncTimeout)
+	defer cancel()
+	return kubernetes.SyncArgoCDApp(ctx, constants.ArgoCDAppCapiCluster, resources)
+}
+
+// sharedCapiClusterResources is every resource of the capi-cluster App but the node groups' rolling
+// objects, which are synced one node group at a time. Resources waiting to be pruned are left out :
+// they'd never read as Synced.
+func sharedCapiClusterResources(resources []argoCDV1Aplha1.ResourceStatus,
+	byohConfig *config.BYOHConfig,
+) []*argoCDV1Aplha1.SyncOperationResource {
+	var shared []*argoCDV1Aplha1.SyncOperationResource
+	for _, resource := range resources {
+		if resource.RequiresPruning || byohNodeGroupObject(resource, byohConfig) {
+			continue
+		}
+		shared = append(shared, &argoCDV1Aplha1.SyncOperationResource{
+			Group: resource.Group, Kind: resource.Kind, Name: resource.Name, Namespace: resource.Namespace,
+		})
+	}
+	return shared
 }
 
 // waitForBYOHMachineDeployments waits until every node group's MachineDeployment has rolled out.
@@ -358,10 +447,54 @@ func waitForBYOHMachineDeployments(ctx context.Context, target byoh.Target, byoh
 			}
 			if status, done := machineDeploymentRolledOut(machineDeployment); !done {
 				pending = append(pending, name+" "+status)
+				continue
+			}
+			if status, current := machineSetsCurrent(ctx, target, machineDeployment); !current {
+				pending = append(pending, name+" "+status)
 			}
 		}
 		return pending
 	})
+}
+
+// machineSetsCurrent reports whether every MachineSet of the MachineDeployment that still has
+// Machines was made from the MachineDeployment's current template. Right after the template
+// changes, Cluster API's status still counts the old Machines as up to date for a few seconds,
+// until the MachineSet controller looks at them : the status alone would end the wait before the
+// rollout starts.
+func machineSetsCurrent(ctx context.Context, target byoh.Target, machineDeployment *unstructured.Unstructured) (string, bool) {
+	machineSets := &unstructured.UnstructuredList{}
+	machineSets.SetGroupVersionKind(machineDeploymentGVK.GroupVersion().WithKind("MachineSetList"))
+	err := target.Client.List(ctx, machineSets, client.InNamespace(target.Namespace),
+		client.MatchingLabels{machineDeploymentNameLabel: machineDeployment.GetName()})
+	if err != nil {
+		return fmt.Sprintf("(listing its MachineSets: %v)", err), false
+	}
+
+	want := machineTemplateIdentity(machineDeployment.Object)
+	for _, machineSet := range machineSets.Items {
+		specReplicas, _, _ := unstructured.NestedInt64(machineSet.Object, "spec", "replicas")
+		statusReplicas, _, _ := unstructured.NestedInt64(machineSet.Object, "status", "replicas")
+		if specReplicas == 0 && statusReplicas == 0 {
+			continue // An old MachineSet with nothing left.
+		}
+		if machineTemplateIdentity(machineSet.Object) != want {
+			return fmt.Sprintf("(MachineSet %s still runs the previous template)", machineSet.GetName()), false
+		}
+	}
+	return "", true
+}
+
+// machineDeploymentNameLabel is the label Cluster API puts on a MachineDeployment's MachineSets.
+const machineDeploymentNameLabel = "cluster.x-k8s.io/deployment-name"
+
+// machineTemplateIdentity is what a node rollout changes in a MachineDeployment's or MachineSet's
+// Machine template : the Kubernetes version, and the bootstrap and infrastructure templates.
+func machineTemplateIdentity(object map[string]any) string {
+	version, _, _ := unstructured.NestedString(object, "spec", "template", "spec", "version")
+	bootstrap, _, _ := unstructured.NestedString(object, "spec", "template", "spec", "bootstrap", "configRef", "name")
+	infrastructure, _, _ := unstructured.NestedString(object, "spec", "template", "spec", "infrastructureRef", "name")
+	return version + "/" + bootstrap + "/" + infrastructure
 }
 
 // machineDeploymentRolledOut reports whether a v1beta2 MachineDeployment has caught up with its
@@ -377,4 +510,89 @@ func machineDeploymentRolledOut(machineDeployment *unstructured.Unstructured) (s
 	done := observed >= machineDeployment.GetGeneration() &&
 		replicas == desired && upToDate == desired && available == desired
 	return status, done
+}
+
+// removedBYOHNodeGroups returns the MachineDeployments of this cluster that no node group in
+// general.yaml renders any more.
+func removedBYOHNodeGroups(ctx context.Context, target byoh.Target, byohConfig *config.BYOHConfig) ([]string, error) {
+	desired := map[string]bool{}
+	for _, nodeGroup := range byohConfig.NodeGroups {
+		desired[byohMachineDeploymentName(nodeGroup.Name)] = true
+	}
+
+	machineDeployments := &unstructured.UnstructuredList{}
+	machineDeployments.SetGroupVersionKind(machineDeploymentGVK.GroupVersion().WithKind("MachineDeploymentList"))
+	err := target.Client.List(ctx, machineDeployments, client.InNamespace(target.Namespace),
+		client.MatchingLabels{clusterNameLabel: config.ParsedGeneralConfig.Cluster.Name})
+	if err != nil {
+		return nil, fmt.Errorf("listing MachineDeployments: %w", err)
+	}
+
+	var removed []string
+	for _, machineDeployment := range machineDeployments.Items {
+		if !desired[machineDeployment.GetName()] {
+			removed = append(removed, machineDeployment.GetName())
+		}
+	}
+	sort.Strings(removed)
+	return removed, nil
+}
+
+// clusterNameLabel is the label Cluster API puts on every object of a cluster.
+const clusterNameLabel = "cluster.x-k8s.io/cluster-name"
+
+func deleteBYOHMachineDeployments(ctx context.Context, target byoh.Target, names []string) error {
+	for _, name := range names {
+		if err := deleteIfExists(ctx, target, machineDeploymentGVK, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteBYOHNodeGroupTemplates deletes the templates of removed node groups, once their nodes are
+// gone : the ByoMachineTemplate and K8sInstallerConfigTemplate named after the MachineDeployment,
+// and every KubeadmConfigTemplate named after it with a content hash.
+func deleteBYOHNodeGroupTemplates(ctx context.Context, target byoh.Target, machineDeploymentNames []string) error {
+	templates := &unstructured.UnstructuredList{}
+	templates.SetGroupVersionKind(kubeadmConfigTemplateGVK.GroupVersion().WithKind("KubeadmConfigTemplateList"))
+	if err := target.Client.List(ctx, templates, client.InNamespace(target.Namespace)); err != nil {
+		return fmt.Errorf("listing KubeadmConfigTemplates: %w", err)
+	}
+
+	for _, name := range machineDeploymentNames {
+		for _, template := range templates.Items {
+			if isHashedTemplateOf(template.GetName(), name) {
+				if err := deleteIfExists(ctx, target, kubeadmConfigTemplateGVK, template.GetName()); err != nil {
+					return err
+				}
+			}
+		}
+		for _, gvk := range []schema.GroupVersionKind{byoMachineTemplateGVK, k8sInstallerConfigTemplateGVK} {
+			if err := deleteIfExists(ctx, target, gvk, name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// hashedTemplateName matches the 8 hex characters the capi-cluster chart appends to a node group's
+// KubeadmConfigTemplate name.
+var hashedTemplateName = regexp.MustCompile(`^[0-9a-f]{8}$`)
+
+func isHashedTemplateOf(templateName, machineDeploymentName string) bool {
+	suffix, ok := strings.CutPrefix(templateName, machineDeploymentName+"-")
+	return ok && hashedTemplateName.MatchString(suffix)
+}
+
+func deleteIfExists(ctx context.Context, target byoh.Target, gvk schema.GroupVersionKind, name string) error {
+	obj := &unstructured.Unstructured{}
+	obj.SetGroupVersionKind(gvk)
+	obj.SetNamespace(target.Namespace)
+	obj.SetName(name)
+	if err := target.Client.Delete(ctx, obj); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("deleting %s %s: %w", gvk.Kind, name, err)
+	}
+	return nil
 }

@@ -294,6 +294,12 @@ func upgradeNodeGroup(ctx context.Context,
 		       replica count.
 	*/
 	if len(args.NewKubernetesVersion) > 0 {
+		// BYOH names the KubeadmConfigTemplate after a hash of its content, so a change rolls the
+		// nodes : the name comes from the App.
+		if globals.CloudProviderName == constants.CloudProviderBYOH {
+			kubeadmConfigTemplateName, err = byohKubeadmConfigTemplateName(ctx, machineDeploymentName)
+			assert.AssertErrNil(ctx, err, "Failed finding the node group's KubeadmConfigTemplate")
+		}
 		syncErr := kubernetes.SyncArgoCDApp(ctx, constants.ArgoCDAppCapiCluster,
 			nodeGroupSyncResources(kubeadmConfigTemplateName, machineDeploymentName),
 		)
@@ -322,13 +328,9 @@ func needsRolloutRestart(args UpgradeClusterArgs) bool {
 }
 
 // nodeGroupSyncResources is what a node-group upgrade syncs in the capi-cluster ArgoCD App : the
-// node group's KubeadmConfigTemplate and MachineDeployment. BYOH names each KubeadmConfigTemplate
-// after a hash of its content (so a change rolls the nodes), so its name isn't known here : BYOH
-// syncs the whole App instead (an empty list), the MachineDeployments' replicas being ignored.
+// node group's KubeadmConfigTemplate and MachineDeployment, and nothing of the other node groups,
+// so they're upgraded one at a time.
 func nodeGroupSyncResources(kubeadmConfigTemplateName, machineDeploymentName string) []*argoCDV1Aplha1.SyncOperationResource {
-	if globals.CloudProviderName == constants.CloudProviderBYOH {
-		return []*argoCDV1Aplha1.SyncOperationResource{}
-	}
 	return []*argoCDV1Aplha1.SyncOperationResource{
 		{
 			Group: "bootstrap.cluster.x-k8s.io",

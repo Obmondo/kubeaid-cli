@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	argoCDV1Aplha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	clusterctlClientLib "sigs.k8s.io/cluster-api/cmd/clusterctl/client"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
@@ -153,4 +155,44 @@ func controlPlaneRolledOut(kcp *unstructured.Unstructured) (string, bool) {
 	done := observed >= kcp.GetGeneration() && replicas == desired &&
 		upToDate == desired && ready == desired && available == desired
 	return progress, done
+}
+
+// byohKubeadmConfigTemplateName returns the KubeadmConfigTemplate the capi-cluster App renders for
+// the node group of the given MachineDeployment. The chart names it after a hash of its content.
+func byohKubeadmConfigTemplateName(ctx context.Context, machineDeploymentName string) (string, error) {
+	resources, err := kubernetes.GetArgoCDAppResources(ctx, constants.ArgoCDAppCapiCluster)
+	if err != nil {
+		return "", err
+	}
+	return selectBYOHKubeadmConfigTemplate(resources, machineDeploymentName)
+}
+
+func selectBYOHKubeadmConfigTemplate(resources []argoCDV1Aplha1.ResourceStatus, machineDeploymentName string) (string, error) {
+	var names []string
+	for _, resource := range resources {
+		if resource.Kind == kubeadmConfigTemplateGVK.Kind && !resource.RequiresPruning &&
+			isHashedTemplateOf(resource.Name, machineDeploymentName) {
+			names = append(names, resource.Name)
+		}
+	}
+	if len(names) != 1 {
+		return "", fmt.Errorf("expected one KubeadmConfigTemplate for %s in the %s ArgoCD App, found %d: %v",
+			machineDeploymentName, constants.ArgoCDAppCapiCluster, len(names), names)
+	}
+	return names[0], nil
+}
+
+// byohNodeGroupObject reports whether an App resource is one of a node group's rolling objects :
+// its MachineDeployment, or its hash-named KubeadmConfigTemplate. Those are synced one node group
+// at a time.
+func byohNodeGroupObject(resource argoCDV1Aplha1.ResourceStatus, byohConfig *config.BYOHConfig) bool {
+	for _, nodeGroup := range byohConfig.NodeGroups {
+		name := byohMachineDeploymentName(nodeGroup.Name)
+		switch {
+		case resource.Kind == machineDeploymentGVK.Kind && resource.Name == name,
+			resource.Kind == kubeadmConfigTemplateGVK.Kind && isHashedTemplateOf(resource.Name, name):
+			return true
+		}
+	}
+	return false
 }

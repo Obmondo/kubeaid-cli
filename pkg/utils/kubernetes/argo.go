@@ -459,11 +459,17 @@ func (m *ArgoCDAppManager) isArgoCDAppHealthy(ctx context.Context, name string) 
 			break
 		}
 
+		if ctx.Err() != nil {
+			return false // The caller's deadline passed : its loop reports it.
+		}
 		slog.ErrorContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
 
 		if m.reconnect != nil {
 			m.reconnect(ctx)
@@ -708,6 +714,21 @@ func (m *ArgoCDAppManager) syncArgoCDAppWithProgress(
 	return nil
 }
 
+// GetArgoCDAppResources returns the resources the named App manages, after a hard refresh, so a
+// change just pushed to the App's source is in the list.
+func GetArgoCDAppResources(ctx context.Context, name string) ([]argoCDV1Aplha1.ResourceStatus, error) {
+	argoCDApp, err := globals.ArgoCDApplicationClient.Get(ctx, &application.ApplicationQuery{
+		Name:         &name,
+		Project:      []string{constants.ArgoCDProjectKubeAid},
+		AppNamespace: ptr.To(constants.NamespaceArgoCD),
+		Refresh:      ptr.To(string(argoCDV1Aplha1.RefreshTypeHard)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("getting ArgoCD App %s: %w", name, err)
+	}
+	return argoCDApp.Status.Resources, nil
+}
+
 func SyncArgoCDApp(ctx context.Context, name string, resources []*argoCDV1Aplha1.SyncOperationResource) error {
 	mgr := newGlobalArgoCDAppManager()
 	return mgr.syncArgoCDApp(ctx, name, resources)
@@ -774,6 +795,12 @@ For now, please restart them manually. Later, we'll make KubeAid CLI do it.
 
 	attempts := syncRetryAttempts{}
 	for {
+		// A caller bounds the sync with a context deadline : an App that never gets Synced
+		// otherwise keeps this loop going forever.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("ArgoCD App %s didn't get synced: %w", name, err)
+		}
+
 		_, err := m.client.Sync(ctx, applicationSyncRequest)
 		if err != nil {
 			retry, fatalErr := m.classifyAndHandleSyncError(ctx, err, name, appNamespace, &attempts)
@@ -820,7 +847,10 @@ For now, please restart them manually. Later, we'll make KubeAid CLI do it.
 		// hard refresh and never re-issued Sync, so a single failed
 		// operation wedged the bootstrap here indefinitely.
 		slog.InfoContext(ctx, "ArgoCD App not synced yet; re-triggering sync")
-		time.Sleep(argoCDSyncRetryInterval)
+		select {
+		case <-ctx.Done():
+		case <-time.After(argoCDSyncRetryInterval):
+		}
 	}
 }
 
@@ -1107,11 +1137,17 @@ func (m *ArgoCDAppManager) isArgoCDAppSynced(ctx context.Context, name string, r
 			break
 		}
 
+		if ctx.Err() != nil {
+			return false // The caller's deadline passed : its loop reports it.
+		}
 		slog.ErrorContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
 
 		// Port-forward the ArgoCD server pod and recreate the ArgoCD Application client.
 		if m.reconnect != nil {
