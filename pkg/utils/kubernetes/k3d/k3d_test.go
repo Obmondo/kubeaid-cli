@@ -421,7 +421,9 @@ func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
 	overrideK3sImageTagsURL(t, newFakeK3sTagsServer(t, []string{"v1.36.6-k3s1"}))
 
 	configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
-	require.NoError(t, generateK3DClusterConfigFile(context.Background(), "test", configPath))
+	k3sVersion, err := generateK3DClusterConfigFile(context.Background(), "test", configPath)
+	require.NoError(t, err)
+	assert.Equal(t, "v1.36.6-k3s1", k3sVersion)
 
 	contents, err := os.ReadFile(configPath)
 	require.NoError(t, err)
@@ -699,4 +701,22 @@ func TestConfiguredClusterName(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
+}
+
+func TestOlderK3sPatchNote(t *testing.T) {
+	origProvider := globals.CloudProviderName
+	origConfig := *config.ParsedGeneralConfig
+	t.Cleanup(func() {
+		globals.CloudProviderName = origProvider
+		*config.ParsedGeneralConfig = origConfig
+	})
+	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.36.8"
+
+	globals.CloudProviderName = constants.CloudProviderLocal
+	assert.Equal(t, "K3s has no image for v1.36.8 yet, so using v1.36.7-k3s1", olderK3sPatchNote("v1.36.7-k3s1"))
+	assert.Empty(t, olderK3sPatchNote("v1.36.8-k3s2"), "same patch, newer K3s build")
+	assert.Empty(t, olderK3sPatchNote("v1.36.8"), "not a K3s tag, like the Docker Hub fallback")
+
+	globals.CloudProviderName = constants.CloudProviderAWS
+	assert.Empty(t, olderK3sPatchNote(constants.ManagementClusterK3sVersion))
 }

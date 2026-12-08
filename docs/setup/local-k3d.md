@@ -100,7 +100,7 @@ The prompt asks these questions, in this order:
 | Question | Answer for this guide |
 |---|---|
 | K8s version profile | Keep the default, **Balanced**. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
-| Cloud provider | `local` |
+| Cloud provider | `local (K3s in Docker, on this machine)` |
 | Cluster name | Any name, for example `kubeaid-demo` |
 | Is this cluster joining a NetBird mesh? | No |
 | Enable risk exposure monitoring? | No |
@@ -141,8 +141,8 @@ The `local` provider runs [K3s](https://k3s.io/), whose images trail
 Kubernetes patch releases by a few days. At bootstrap the CLI looks up the
 `rancher/k3s` images on Docker Hub and runs the newest one of your minor
 version that isn't newer than `cluster.k8sVersion`. So when K3s hasn't
-published your patch yet, the cluster runs an earlier patch: the only signs
-are a warning in `$DEMO_DIR/logs/` and the version `kubectl get nodes` shows.
+published your patch yet, the cluster runs an earlier patch. Bootstrap says so
+on screen, for example `K3s has no image for v1.36.8 yet, so using v1.36.7-k3s1`.
 If Docker Hub can't be reached, it tries `rancher/k3s:<k8sVersion>-k3s1`.
 
 Bootstrap stops only when K3s has no image for that minor version yet. Then
@@ -183,8 +183,10 @@ Two flags are useful for a demo:
 | `--skip-pr-workflow` | Push straight to the default branch of your fork, with no pull request and no pause |
 | `--skip-monitoring-setup` | Leave out kube-prometheus. Saves a container image build, disk space and memory |
 
-The terminal shows progress and errors. The full log of the run is in
-`$DEMO_DIR/logs/`.
+Bootstrap starts by printing where the config, outputs and log of the run
+are. Then it shows each step as `[1/2]`, `[2/2]`, with what it's waiting for
+and for how long. When it finishes, it checks that the cluster answers and
+prints the next steps. The full log of the run is in `$DEMO_DIR/logs/`.
 
 ## 5. Use the cluster
 

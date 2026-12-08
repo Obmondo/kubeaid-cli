@@ -4,15 +4,25 @@
 package core
 
 import (
+	"context"
 	"fmt"
-	"strings"
+	"io"
+	"log/slog"
+	"os"
 	"time"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
+
+// clusterReachableTimeout bounds the check that the cluster answers before
+// the panel tells the operator to run kubectl against it.
+const clusterReachableTimeout = 15 * time.Second
 
 // printPostBootstrapNextSteps renders a "next steps" panel at the
 // end of a managed-Keycloak VPN bootstrap. It tells the operator
@@ -45,17 +55,36 @@ import (
 // alignment survive — slog handlers would add timestamp prefixes
 // to each line and break the box. Called after bar.Finish(), so
 // there's no live spinner to clash with.
-func printPostBootstrapNextSteps(keycloakAdminPassword string, elapsed time.Duration) {
+func printPostBootstrapNextSteps(ctx context.Context, keycloakAdminPassword string, elapsed time.Duration) {
 	lines := vpnClusterNextStepsLines(keycloakAdminPassword)
 	if lines == nil {
-		lines = generalNextStepsLines()
+		kubeconfigPath := generalKubeconfigPath()
+		reachErr := checkClusterReachableOnScreen(os.Stderr, func() error {
+			return kubernetes.CheckClusterReachable(ctx, kubeconfigPath, clusterReachableTimeout)
+		})
+		if reachErr != nil {
+			slog.WarnContext(ctx, "The cluster didn't answer with the kubeconfig the next steps use",
+				slog.String("kubeconfig", kubeconfigPath), logger.Error(reachErr))
+		}
+		lines = generalNextStepsLines(kubeconfigPath, reachErr == nil)
 	}
 
 	title := "Bootstrap complete — next steps"
 	if elapsed > 0 {
-		title = "Bootstrap complete in " + formatBootstrapDuration(elapsed) + " — next steps"
+		title = "Bootstrap complete in " + progress.FormatDuration(elapsed) + " — next steps"
 	}
 	ui.PrintNextStepsBox(title, lines)
+}
+
+// checkClusterReachableOnScreen runs check with a line on screen saying
+// what's being waited for, then erases the line. The bar is finished by
+// now, so without it the terminal would sit silent for up to
+// clusterReachableTimeout, as if hung.
+func checkClusterReachableOnScreen(w io.Writer, check func() error) error {
+	_, _ = fmt.Fprintf(w, "↻ Checking that the cluster answers (up to %s)", progress.FormatDuration(clusterReachableTimeout))
+	err := check()
+	_, _ = fmt.Fprint(w, "\033[2K\r")
+	return err
 }
 
 // vpnClusterNextStepsLines returns the managed-Keycloak VPN panel content, or nil when the
@@ -96,31 +125,46 @@ func vpnClusterNextStepsLines(keycloakAdminPassword string) []string {
 	return lines
 }
 
-// generalNextStepsLines is the closing panel for every non-VPN cluster : how to talk to the
-// cluster, where its state lives, and how day-2 changes flow.
-func generalNextStepsLines() []string {
-	// For the local provider the k3d cluster is both management and main, so the kubeconfig path is the management-cluster one
-	kubeconfigPath := constants.OutputPathMainClusterKubeconfig
+// generalKubeconfigPath is the kubeconfig the general panel tells the
+// operator to use.
+func generalKubeconfigPath() string {
+	// The Local provider's K3D cluster is the user's cluster. Its kubeconfig
+	// keeps the management path, so existing clusters keep working.
 	if globals.CloudProviderName == constants.CloudProviderLocal {
-		kubeconfigPath = constants.OutputPathManagementClusterHostKubeconfig
+		return constants.OutputPathManagementClusterHostKubeconfig
 	}
+	return constants.OutputPathMainClusterKubeconfig
+}
 
+// generalNextStepsLines is the closing panel for every non-VPN cluster : how to talk to the
+// cluster, where its state lives, and how day-2 changes flow. When the cluster didn't answer,
+// it says so above the kubectl commands, and points at the log for why.
+func generalNextStepsLines(kubeconfigPath string, clusterReachable bool) []string {
 	lines := []string{
 		"",
 		"  1. Talk to the cluster",
 		"",
-		"       export KUBECONFIG=" + kubeconfigPath,
+	}
+	if !clusterReachable {
+		lines = append(lines, "       ⚠ The cluster didn't answer just now, so these commands may fail.")
+		if globals.LogFilePath != "" {
+			lines = append(lines, "         Why it failed is in the log: "+absolutePath(globals.LogFilePath))
+		}
+		lines = append(lines, "")
+	}
+	lines = append(lines,
+		"       export KUBECONFIG="+absolutePath(kubeconfigPath),
 		"       kubectl get nodes && kubectl get pods -A",
 		"",
 		"  2. Manage everything via GitOps",
 		"",
-		"       Cluster state lives in " + config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL,
+		"       Cluster state lives in "+config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL,
 		"       Edit → PR → merge : ArgoCD reconciles it into the cluster",
 		"",
 		"  3. Day-2 changes",
 		"",
 		"       Bump cluster.k8sVersion in general.yaml, then run : kubeaid-cli cluster upgrade",
-	}
+	)
 
 	// 'cluster sync' only exists for the Bare Metal (KubeOne) provider - on the others,
 	// merged kubeaid-config changes get reconciled by ArgoCD (step 2 above).
@@ -141,29 +185,4 @@ func generalNextStepsLines() []string {
 		"       Open https://localhost:8080  (user: admin)",
 		"",
 	)
-}
-
-// formatBootstrapDuration renders d as a short, human-friendly
-// "Hh Mm Ss" / "Mm Ss" / "Ss" — what an operator wants to glance
-// at after a 30-minute run, not Go's stock "30m12.345678901s".
-//
-// Hours and minutes are elided when zero; seconds are always shown
-// so a fast (sub-minute) re-run still has a non-empty figure.
-func formatBootstrapDuration(d time.Duration) string {
-	d = d.Round(time.Second)
-	h := d / time.Hour
-	d -= h * time.Hour
-	m := d / time.Minute
-	d -= m * time.Minute
-	s := d / time.Second
-
-	var b strings.Builder
-	if h > 0 {
-		fmt.Fprintf(&b, "%dh ", h)
-	}
-	if m > 0 || h > 0 {
-		fmt.Fprintf(&b, "%dm ", m)
-	}
-	fmt.Fprintf(&b, "%ds", s)
-	return b.String()
 }

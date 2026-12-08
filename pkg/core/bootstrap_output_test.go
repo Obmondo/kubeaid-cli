@@ -1,0 +1,159 @@
+// Copyright 2026 Obmondo
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
+	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+)
+
+// useBootstrapGlobals sets the provider and parsed config for one test, and
+// restores them afterwards.
+func useBootstrapGlobals(t *testing.T, provider string, generalConfig *config.GeneralConfig) {
+	t.Helper()
+
+	savedProviderName, savedProvider, savedConfig := globals.CloudProviderName, globals.CloudProvider, config.ParsedGeneralConfig
+	t.Cleanup(func() {
+		globals.CloudProviderName, globals.CloudProvider, config.ParsedGeneralConfig = savedProviderName, savedProvider, savedConfig
+	})
+
+	globals.CloudProviderName = provider
+	globals.CloudProvider = nil
+	if provider == constants.CloudProviderHetzner {
+		globals.CloudProvider = &hetzner.Hetzner{}
+	}
+	config.ParsedGeneralConfig = generalConfig
+}
+
+// Each count is the number of bar.Describe calls BootstrapCluster makes for
+// that setup, so the step headers end at [n/n].
+func TestBootstrapStepCount(t *testing.T) {
+	withDisasterRecovery := &config.GeneralConfig{
+		Cloud: config.CloudConfig{DisasterRecovery: &config.DisasterRecoveryConfig{}},
+	}
+
+	tests := []struct {
+		name                   string
+		provider               string
+		generalConfig          *config.GeneralConfig
+		partOfDisasterRecovery bool
+		want                   int
+	}{
+		{
+			// Creating the K3s cluster, then syncing ArgoCD apps.
+			name:          "local",
+			provider:      constants.CloudProviderLocal,
+			generalConfig: &config.GeneralConfig{},
+			want:          2,
+		},
+		{
+			name:          "AWS",
+			provider:      constants.CloudProviderAWS,
+			generalConfig: &config.GeneralConfig{},
+			want:          4,
+		},
+		{
+			name:          "bare metal",
+			provider:      constants.CloudProviderBareMetal,
+			generalConfig: &config.GeneralConfig{},
+			want:          4,
+		},
+		{
+			name:          "Hetzner",
+			provider:      constants.CloudProviderHetzner,
+			generalConfig: &config.GeneralConfig{},
+			want:          5,
+		},
+		{
+			name:          "Hetzner with disaster recovery",
+			provider:      constants.CloudProviderHetzner,
+			generalConfig: withDisasterRecovery,
+			want:          7,
+		},
+		{
+			// Stops after setting up disaster recovery, to restore a backup.
+			name:                   "Hetzner, recovering from a disaster",
+			provider:               constants.CloudProviderHetzner,
+			generalConfig:          withDisasterRecovery,
+			partOfDisasterRecovery: true,
+			want:                   5,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			useBootstrapGlobals(t, tc.provider, tc.generalConfig)
+
+			args := BootstrapClusterArgs{
+				CreateDevEnvArgs: &CreateDevEnvArgs{IsPartOfDisasterRecovery: tc.partOfDisasterRecovery},
+			}
+			assert.Equal(t, tc.want, bootstrapStepCount(args))
+		})
+	}
+}
+
+func TestGeneralNextStepsLinesWarnWhenTheClusterDidNotAnswer(t *testing.T) {
+	useBootstrapGlobals(t, constants.CloudProviderLocal, &config.GeneralConfig{})
+
+	const warning = "The cluster didn't answer"
+
+	reachable := strings.Join(generalNextStepsLines("/configs/kubeconfigs/management/host.yaml", true), "\n")
+	assert.NotContains(t, reachable, warning)
+	assert.Contains(t, reachable, "export KUBECONFIG=/configs/kubeconfigs/management/host.yaml")
+
+	unreachable := strings.Join(generalNextStepsLines("/configs/kubeconfigs/management/host.yaml", false), "\n")
+	assert.Contains(t, unreachable, warning)
+	assert.Less(t, strings.Index(unreachable, warning), strings.Index(unreachable, "export KUBECONFIG="),
+		"the warning must come before the commands it's about")
+}
+
+// 'devenv create' has no closing panel, so on Local it must still print how
+// to reach ArgoCD. Only a bootstrap that ends with the panel leaves it out.
+func TestArgoCDAccessCoveredByClosingPanel(t *testing.T) {
+	tests := []struct {
+		name                string
+		provider            string
+		closingPanelFollows bool
+		want                bool
+	}{
+		{name: "local bootstrap", provider: constants.CloudProviderLocal, closingPanelFollows: true, want: true},
+		{name: "local devenv create", provider: constants.CloudProviderLocal, closingPanelFollows: false, want: false},
+		{name: "AWS bootstrap", provider: constants.CloudProviderAWS, closingPanelFollows: true, want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			useBootstrapGlobals(t, tc.provider, &config.GeneralConfig{})
+
+			args := SetupClusterArgs{
+				CreateDevEnvArgs: &CreateDevEnvArgs{ClosingPanelFollows: tc.closingPanelFollows},
+			}
+			assert.Equal(t, tc.want, argoCDAccessCoveredByClosingPanel(args))
+		})
+	}
+}
+
+// The check can take up to clusterReachableTimeout after the bar is
+// finished, so it says what it's waiting for, then erases that line.
+func TestCheckClusterReachableOnScreen(t *testing.T) {
+	var screen strings.Builder
+	checkErr := errors.New("dial tcp: i/o timeout")
+
+	err := checkClusterReachableOnScreen(&screen, func() error {
+		assert.Contains(t, screen.String(), "Checking that the cluster answers (up to 15s)",
+			"the line must be on screen while the check runs")
+		return checkErr
+	})
+
+	assert.ErrorIs(t, err, checkErr)
+	assert.True(t, strings.HasSuffix(screen.String(), "\033[2K\r"), "the line must be erased afterwards")
+}

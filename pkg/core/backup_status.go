@@ -503,7 +503,7 @@ func formatLatestAge(r backupResource, collectedAt *time.Time, now time.Time) st
 
 // formatAge renders a backup age the way an operator reads a clock: at most two units, largest
 // first, a zero trailing unit elided - "45s", "45m", "2h 57m", "13h", "3d 4h". Follows
-// formatBootstrapDuration's style rather than k8s' duration.HumanDuration, which renders
+// progress.FormatDuration's style rather than k8s' duration.HumanDuration, which renders
 // everything under three hours as raw minutes ("177m").
 func formatAge(d time.Duration) string {
 	d = d.Round(time.Second)

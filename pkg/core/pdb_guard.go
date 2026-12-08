@@ -197,7 +197,7 @@ func confirmPDBRemoval(bar *progress.Bar, blockingPDBs []policyV1.PodDisruptionB
 
 	proceed := false
 
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
 	if err := huh.NewForm(

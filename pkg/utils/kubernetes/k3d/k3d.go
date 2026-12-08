@@ -34,6 +34,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
 )
 
@@ -164,12 +165,13 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 	})
 
 	// Generate the K3D cluster config file.
-	if err := generateK3DClusterConfigFile(ctx, name, params.ConfigPath); err != nil {
+	k3sVersion, err := generateK3DClusterConfigFile(ctx, name, params.ConfigPath)
+	if err != nil {
 		return fmt.Errorf("generating k3d cluster config file: %w", err)
 	}
 
 	// Ensure that the K3D cluster is created.
-	if err := createK3DCluster(ctx, name, params.ConfigPath, params.Runtime); err != nil {
+	if err := createK3DCluster(ctx, name, params.ConfigPath, olderK3sPatchNote(k3sVersion), params.Runtime); err != nil {
 		return fmt.Errorf("creating k3d cluster: %w", err)
 	}
 
@@ -258,10 +260,12 @@ func fixControlPlaneNodeLabels(ctx context.Context, kubeconfigPath string) error
 	return nil
 }
 
-func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath string) error {
+// generateK3DClusterConfigFile writes the K3D config to configPath, and
+// returns the K3s version it uses.
+func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath string) (string, error) {
 	k3sVersion, err := getK3sVersion(ctx)
 	if err != nil {
-		return fmt.Errorf("getting k3s version: %w", err)
+		return "", fmt.Errorf("getting k3s version: %w", err)
 	}
 
 	k3dConfigTemplateValues := &K3DConfigTemplateValues{
@@ -280,16 +284,16 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath s
 		sshKeys := workloadIdentityConfig.OpenIDProviderSSHKeyPair
 		pubKeyPath, err := utils.ToAbsolutePath(sshKeys.PublicKeyFilePath)
 		if err != nil {
-			return fmt.Errorf("canonicalizing OpenID provider SSH public key path: %w", err)
+			return "", fmt.Errorf("canonicalizing OpenID provider SSH public key path: %w", err)
 		}
 		privKeyPath, err := utils.ToAbsolutePath(sshKeys.PrivateKeyFilePath)
 		if err != nil {
-			return fmt.Errorf("canonicalizing OpenID provider SSH private key path: %w", err)
+			return "", fmt.Errorf("canonicalizing OpenID provider SSH private key path: %w", err)
 		}
 
 		saIssuerURL, err := azure.GetServiceAccountIssuerURL()
 		if err != nil {
-			return fmt.Errorf("getting Azure ServiceAccount issuer URL: %w", err)
+			return "", fmt.Errorf("getting Azure ServiceAccount issuer URL: %w", err)
 		}
 
 		k3dConfigTemplateValues.WorkloadIdentity = &WorkloadIdentity{
@@ -308,35 +312,48 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath s
 		os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600,
 	)
 	if err != nil {
-		return fmt.Errorf("opening k3d config file %s: %w", configPath, err)
+		return "", fmt.Errorf("opening k3d config file %s: %w", configPath, err)
 	}
 	defer k3dConfigFile.Close()
 
 	if _, err = k3dConfigFile.Write(k3dConfigAsBytes); err != nil {
-		return fmt.Errorf("writing k3d config to file: %w", err)
+		return "", fmt.Errorf("writing k3d config to file: %w", err)
 	}
 
-	return nil
+	return k3sVersion, nil
 }
 
 // createK3DCluster creates the K3D cluster if it doesn't already exist.
-func createK3DCluster(ctx context.Context, name, configPath string, rt K3DRuntime) error {
+// imageNote, when set, says the cluster gets an older K3s patch than asked
+// for. It's shown only when creating the cluster: an existing one keeps the
+// image it was created with.
+func createK3DCluster(ctx context.Context, name, configPath, imageNote string, rt K3DRuntime) error {
 	exists, err := doesK3dClusterExist(ctx, name, rt)
 	if err != nil {
 		return fmt.Errorf("checking if k3d cluster exists: %w", err)
 	}
 
+	bar := progress.FromCtx(ctx)
+
 	if exists {
-		slog.InfoContext(ctx, "Skipped creating the K3D management cluster")
+		slog.InfoContext(ctx, "Skipped creating the K3D cluster, since it exists")
+		bar.Substep("Using the existing k3d cluster " + name)
 		return nil
 	}
 
-	slog.InfoContext(ctx, "Creating the K3D management cluster")
+	slog.InfoContext(ctx, "Creating the K3D cluster")
 
-	if err := rt.ClusterCreate(configPath); err != nil {
+	if imageNote != "" {
+		bar.Substep(imageNote)
+	}
+	release := bar.InProgress("Creating k3d cluster " + name + " (the first run downloads its images)")
+	err = rt.ClusterCreate(configPath)
+	release()
+	if err != nil {
 		return fmt.Errorf("creating k3d cluster: %w", err)
 	}
 
+	bar.Substep("Created k3d cluster " + name)
 	return nil
 }
 
@@ -473,6 +490,24 @@ func localK3sVersion(ctx context.Context, k8sVersion string) (string, error) {
 			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", newestTag))
 	}
 	return newestTag, nil
+}
+
+// olderK3sPatchNote says when the Local provider's K3s image is an older
+// patch than cluster.k8sVersion, because K3s hasn't published that one yet.
+// Empty for other providers, or when the patch matches.
+func olderK3sPatchNote(k3sVersion string) string {
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		return ""
+	}
+
+	k8sVersion := config.ParsedGeneralConfig.Cluster.K8sVersion
+	k8sVersionParts := k8sVersionPattern.FindStringSubmatch(k8sVersion)
+	k3sVersionParts := k3sImageTagPattern.FindStringSubmatch(k3sVersion)
+	if (k8sVersionParts == nil) || (k3sVersionParts == nil) ||
+		(k8sVersionParts[1] != k3sVersionParts[1]) || (k8sVersionParts[2] == k3sVersionParts[2]) {
+		return ""
+	}
+	return fmt.Sprintf("K3s has no image for %s yet, so using %s", k8sVersion, k3sVersion)
 }
 
 // listK3sImageTags returns the rancher/k3s tags on Docker Hub that contain nameFilter.
