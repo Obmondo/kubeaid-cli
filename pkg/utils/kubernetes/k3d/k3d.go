@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"regexp"
 	"sort"
@@ -58,6 +59,8 @@ type (
 	ExternalAPIServer struct {
 		Host string
 		Port uint
+		// BindIP is the address of this machine the API listens on.
+		BindIP string
 	}
 
 	WorkloadIdentity struct {
@@ -182,7 +185,8 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 	}
 
 	// Create the K3D management cluster's host kubeconfig.
-	// Use https://0.0.0.0:<whatever the random port is> as the API server address.
+	// Its API server address is where the API is published : https://0.0.0.0:<random port>, or
+	// BYOH's apiServerHost:apiServerPort.
 	if err := params.Runtime.WriteKubeconfig(ctx, name, params.HostKubeconfigPath); err != nil {
 		return fmt.Errorf("writing k3d cluster kubeconfig: %w", err)
 	}
@@ -303,8 +307,9 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath, 
 	// The BYOH agent on every host talks to the management cluster's Kubernetes API.
 	if byohConfig := config.ParsedGeneralConfig.Cloud.BYOH; byohConfig != nil {
 		k3dConfigTemplateValues.ExternalAPIServer = &ExternalAPIServer{
-			Host: byohConfig.ManagementCluster.APIServerHost,
-			Port: byohConfig.ManagementCluster.APIServerPort,
+			Host:   byohConfig.ManagementCluster.APIServerHost,
+			Port:   byohConfig.ManagementCluster.APIServerPort,
+			BindIP: apiBindIP(ctx, byohConfig.ManagementCluster.APIServerHost),
 		}
 	}
 
@@ -326,6 +331,33 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath, 
 
 	return nil
 }
+
+// apiBindIP is the address the management cluster's API listens on : only apiServerHost, the one
+// the hosts use, when it's an address of this machine. Otherwise (a host name, or an address that
+// NAT or a port forward maps to this machine), every address, as before.
+func apiBindIP(ctx context.Context, apiServerHost string) string {
+	const everyAddress = "0.0.0.0"
+
+	ip := net.ParseIP(apiServerHost)
+	if ip == nil || ip.To4() == nil { // k3d publishes the API on IPv4.
+		return everyAddress
+	}
+	addrs, err := localInterfaceAddrs()
+	if err != nil {
+		slog.WarnContext(ctx, "Couldn't list this machine's addresses : the management cluster's API listens on all of them",
+			logger.Error(err))
+		return everyAddress
+	}
+	for _, addr := range addrs {
+		if ipNet, ok := addr.(*net.IPNet); ok && ipNet.IP.Equal(ip) {
+			return apiServerHost
+		}
+	}
+	return everyAddress
+}
+
+// localInterfaceAddrs is a variable so tests can fake this machine's addresses.
+var localInterfaceAddrs = net.InterfaceAddrs
 
 // createK3DCluster writes the K3D config to configPath and creates the cluster, unless it exists.
 // An existing cluster is reused as it is: its K3s image isn't looked up, and its config isn't

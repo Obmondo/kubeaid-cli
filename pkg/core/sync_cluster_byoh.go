@@ -120,14 +120,18 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	onboardBYOHHosts(ctx, provider, target)
 	ensureBYOHAgentVersions(ctx, provider)
 
-	// (4) Pick the Machines of the removed hosts, so the scale-down deletes exactly those.
+	// (4) Push the re-rendered values-capi-cluster.yaml, and wait for its PR to be merged.
+
+	pushBYOHCapiClusterValues(ctx, args.SkipPRWorkflow)
+
+	// (5) Pick the Machines of the removed hosts, so the scale-down deletes exactly those. Only now :
+	// marks left by an abandoned PR would make a later, unrelated scale-down remove those nodes first.
+	// Nothing scales down before the apply below : the capi-cluster App doesn't sync on its own.
 
 	err = byoh.MarkForRemoval(ctx, target, removed)
 	assert.AssertErrNil(ctx, err, "Failed marking the removed hosts' Machines for deletion")
 
-	// (5) Push the re-rendered values-capi-cluster.yaml, then apply it.
-
-	pushBYOHCapiClusterValues(ctx, args.SkipPRWorkflow)
+	// (6) Apply the new values.
 
 	// ArgoCD never prunes a removed node group : Cluster API makes the Cluster own its objects, and
 	// ArgoCD leaves owned objects alone. Deleting the MachineDeployment deletes its nodes.
@@ -139,7 +143,7 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 
 	applyBYOHCapiClusterValues(ctx, target, pivoted, byohConfig)
 
-	// (6) Retire the removed hosts once Cluster API has let go of them.
+	// (7) Retire the removed hosts once Cluster API has let go of them.
 
 	if len(removed) > 0 {
 		err = byoh.DeleteMachines(ctx, target, removed)
@@ -159,7 +163,7 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 		assert.AssertErrNil(ctx, err, "Failed deleting the removed node groups' templates")
 	}
 
-	// (7) Wait for the rollouts : Machines are Running long before the last old one is gone.
+	// (8) Wait for the rollouts : Machines are Running long before the last old one is gone.
 
 	release = bar.InProgress("Waiting for the control plane and node groups to finish rolling out")
 	err = waitForBYOHControlPlane(ctx, target.Client)
@@ -169,7 +173,7 @@ func SyncClusterUsingBYOH(ctx context.Context, args SyncBYOHClusterArgs) {
 	release()
 	assert.AssertErrNil(ctx, err, "The rollout didn't finish")
 
-	// (8) Wait for every Machine to be Running : new hosts joined, replaced nodes back.
+	// (9) Wait for every Machine to be Running : new hosts joined, replaced nodes back.
 
 	mainClusterClient, err := kubernetes.CreateKubernetesClient(ctx, constants.OutputPathMainClusterKubeconfig)
 	assert.AssertErrNil(ctx, err, "Failed constructing main cluster client")

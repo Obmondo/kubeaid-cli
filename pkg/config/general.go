@@ -906,6 +906,8 @@ type (
 
 	BYOHManagementClusterConfig struct {
 		// Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).
+		// When it's an IPv4 address of this machine, the API listens only there; otherwise (a
+		// DNS name, or an address NAT maps to this machine) it listens on every address.
 		APIServerHost string `yaml:"apiServerHost" validate:"notblank"`
 
 		// Port the K3D management cluster's Kubernetes API is published on.

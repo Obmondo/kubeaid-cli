@@ -355,7 +355,8 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 		newByoHost("w1-bbbbb", "workers", nil),
 		removedByoHost, byoMachine, machine, bootstrapKubeconfig, unmanaged,
 	)
-	target := Target{Client: c, Namespace: "capi-cluster"}
+	const thisCluster = "https://10.97.0.250:6443"
+	target := Target{Client: c, Namespace: "capi-cluster", APIServer: thisCluster}
 
 	removed, err := RemovedHosts(ctx, target, Inventory{"cp1": "control-plane", "w1": "workers"})
 	require.NoError(t, err)
@@ -377,15 +378,25 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	// Not attached (no machineRef) : released.
 	require.NoError(t, providerFor(nil).WaitUntilReleased(ctx, target, removed))
 
+	recreate := func() {
+		recreated := removedByoHost.DeepCopy()
+		recreated.SetResourceVersion("")
+		require.NoError(t, c.Create(ctx, recreated))
+	}
+
 	// DHCP gave the address to another host : it's left alone.
-	other := map[string]*fakeSession{"10.97.0.22": {hostName: "db1"}}
+	other := map[string]*fakeSession{"10.97.0.22": {hostName: "db1", server: thisCluster}}
 	require.NoError(t, providerFor(other).Decommission(ctx, target, removed))
 	assert.False(t, other["10.97.0.22"].purged, "another host's agent is never purged")
 
-	recreated := removedByoHost.DeepCopy()
-	recreated.SetResourceVersion("")
-	require.NoError(t, c.Create(ctx, recreated))
-	sessions := map[string]*fakeSession{"10.97.0.22": {hostName: "W2"}}
+	// ... or to another cluster's host with the same name.
+	recreate()
+	otherCluster := map[string]*fakeSession{"10.97.0.22": {hostName: "w2", server: "https://10.98.0.250:6443"}}
+	require.NoError(t, providerFor(otherCluster).Decommission(ctx, target, removed))
+	assert.False(t, otherCluster["10.97.0.22"].purged, "another cluster's w2 is never purged")
+
+	recreate()
+	sessions := map[string]*fakeSession{"10.97.0.22": {hostName: "W2", server: thisCluster}}
 	require.NoError(t, providerFor(sessions).Decommission(ctx, target, removed))
 	assert.True(t, sessions["10.97.0.22"].purged)
 	assert.True(t, sessions["10.97.0.22"].nodeIPCleaned, "the privateAddress kubelet drop-in is removed too")
@@ -471,6 +482,41 @@ func TestWaitUntilReleasedLetsGoOfDeadHosts(t *testing.T) {
 	target = Target{Client: fakeClientWith(t, byoHost.DeepCopy()), Namespace: "capi-cluster"}
 	require.ErrorContains(t, alive.WaitUntilReleased(shortly(), target, removed), "still attached: w2")
 	require.NoError(t, dead.WaitUntilReleased(context.Background(), target, removed))
+
+	// One failed dial doesn't make a host dead : it may be rebooting, and answer the next time.
+	dials := 0
+	flaky := &BYOH{dial: func(context.Context, host) (session, error) {
+		dials++
+		if dials%deadAfterFailedDials == 0 {
+			return &fakeSession{}, nil
+		}
+		return nil, errors.New("no route to host")
+	}}
+	require.ErrorContains(t, flaky.WaitUntilReleased(shortly(), target, removed), "still attached: w2",
+		"a host that answers now and then is waited for")
+	assert.Greater(t, dials, deadAfterFailedDials)
+}
+
+// A host WaitUntilReleased gave up on as dead is still attached : BYOH never reset it, so its agent
+// is left alone, while its objects are removed from the cluster.
+func TestDecommissionLeavesUnresetHostsAlone(t *testing.T) {
+	withBYOHConfig(t, labCluster())
+	ctx := context.Background()
+
+	removed := []RemovedHost{{ByoHost: "w2-ccccc", HostName: "w2", Address: "10.97.0.22"}}
+	byoHost := newByoHost("w2-ccccc", "workers", func(u *unstructured.Unstructured) {
+		_ = unstructured.SetNestedField(u.Object, "byoh-lab-workers-x", "status", "machineRef", "name")
+	})
+	c := fakeClientWith(t, byoHost)
+	target := Target{Client: c, Namespace: "capi-cluster", APIServer: "https://10.97.0.250:6443"}
+
+	// It came back up just now.
+	sessions := map[string]*fakeSession{"10.97.0.22": {hostName: "w2", server: target.APIServer}}
+	require.NoError(t, providerFor(sessions).Decommission(ctx, target, removed))
+	assert.False(t, sessions["10.97.0.22"].purged, "a host BYOH didn't reset keeps its agent")
+
+	err := c.Get(ctx, client.ObjectKeyFromObject(byoHost), byoHost)
+	assert.True(t, client.IgnoreNotFound(err) == nil && err != nil, "its ByoHost is deleted")
 }
 
 func TestPoolMoves(t *testing.T) {

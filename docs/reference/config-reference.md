@@ -300,7 +300,7 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| apiServerHost | `string` |  | Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).<br> |
+| apiServerHost | `string` |  | Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).<br>When it's an IPv4 address of this machine, the API listens only there; otherwise (a<br>DNS name, or an address NAT maps to this machine) it listens on every address.<br> |
 | apiServerPort | `uint` | 6550 | Port the K3D management cluster's Kubernetes API is published on.<br> |
 
 ## BYOHNodeGroup

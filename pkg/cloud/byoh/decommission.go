@@ -179,9 +179,13 @@ func DeleteMachines(ctx context.Context, target Target, removed []RemovedHost) e
 	return nil
 }
 
+// deadAfterFailedDials is how many dials in a row must fail before a removed host counts as dead :
+// about a minute, so a host that's only rebooting or slow isn't given up on (and purged mid-reset).
+const deadAfterFailedDials = 5
+
 // WaitUntilReleased waits until none of the removed hosts is attached to a Machine any more : BYOH
 // has run kubeadm reset and the uninstall script on them. Only the agent detaches a host, so a host
-// whose ByoMachine is gone and that can't be reached is let go of, with a warning.
+// whose ByoMachine is gone and that stays unreachable is let go of, with a warning.
 func (b *BYOH) WaitUntilReleased(ctx context.Context, target Target, removed []RemovedHost) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
 	if byohConfig == nil {
@@ -189,6 +193,7 @@ func (b *BYOH) WaitUntilReleased(ctx context.Context, target Target, removed []R
 	}
 
 	unreachable := map[string]bool{}
+	failedDials := map[string]int{}
 	var attached []string
 	err := poll(ctx, releaseTimeout, func() (bool, error) {
 		attached = attached[:0]
@@ -208,11 +213,15 @@ func (b *BYOH) WaitUntilReleased(ctx context.Context, target Target, removed []R
 			if err != nil {
 				return false, err
 			}
-			if byoMachineGone && !b.reachable(ctx, removedHostSSH(byohConfig, removedHost)) {
-				slog.WarnContext(ctx, "Removed host is unreachable : not waiting for its reset",
-					slog.String("host", removedHost.HostName), slog.String("address", removedHost.Address))
-				unreachable[removedHost.HostName] = true
-				continue
+			if byoMachineGone {
+				if b.reachable(ctx, removedHostSSH(byohConfig, removedHost)) {
+					failedDials[removedHost.HostName] = 0
+				} else if failedDials[removedHost.HostName]++; failedDials[removedHost.HostName] >= deadAfterFailedDials {
+					slog.WarnContext(ctx, "Removed host is unreachable : not waiting for its reset",
+						slog.String("host", removedHost.HostName), slog.String("address", removedHost.Address))
+					unreachable[removedHost.HostName] = true
+					continue
+				}
 			}
 			attached = append(attached, removedHost.HostName)
 		}
@@ -275,11 +284,23 @@ func (b *BYOH) Decommission(ctx context.Context, target Target, removed []Remove
 	}
 
 	for _, host := range removed {
-		if err := b.purgeAgent(ctx, byohConfig, host); err != nil {
-			slog.WarnContext(ctx, "Couldn't purge the BYOH agent (tried the top-level SSH settings : the host's own "+
-				"are gone from general.yaml) : run `dpkg --purge pf9-byohost-agent` on the host",
-				slog.String("host", host.HostName), slog.String("address", host.Address),
-				slog.String("error", err.Error()))
+		// Still attached : WaitUntilReleased gave up on it as dead, so BYOH never reset it. Purging
+		// the agent of a host that comes back would leave its node half torn down.
+		byoMachine, err := byoMachineOf(ctx, target, host.ByoHost)
+		switch {
+		case err != nil:
+			return err
+		case byoMachine != "":
+			slog.WarnContext(ctx, "Removed host was unreachable, so BYOH didn't reset it : once you can reach it, "+
+				"run `kubeadm reset -f` and `dpkg --purge pf9-byohost-agent` on it",
+				slog.String("host", host.HostName), slog.String("address", host.Address))
+		default:
+			if err := b.purgeAgent(ctx, byohConfig, target, host); err != nil {
+				slog.WarnContext(ctx, "Couldn't purge the BYOH agent (tried the top-level SSH settings : the host's own "+
+					"are gone from general.yaml) : run `dpkg --purge pf9-byohost-agent` on the host",
+					slog.String("host", host.HostName), slog.String("address", host.Address),
+					slog.String("error", err.Error()))
+			}
 		}
 
 		for _, object := range []struct {
@@ -301,7 +322,7 @@ func (b *BYOH) Decommission(ctx context.Context, target Target, removed []Remove
 	return nil
 }
 
-func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, removed RemovedHost) error {
+func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, target Target, removed RemovedHost) error {
 	if removed.Address == "" {
 		return errors.New("its agent reported no IP address")
 	}
@@ -318,6 +339,15 @@ func (b *BYOH) purgeAgent(ctx context.Context, byohConfig *config.BYOHConfig, re
 	}
 	if hostName != removed.HostName {
 		return fmt.Errorf("%s is now host %s, not %s : left it alone", removed.Address, hostName, removed.HostName)
+	}
+	// Host names repeat across clusters : the host must also be one of this cluster's.
+	server, ours, err := agentTalksTo(sess, target)
+	if err != nil {
+		return err
+	}
+	if !ours {
+		return fmt.Errorf("%s is now a host of another cluster (its agent talks to %s) : left it alone",
+			removed.Address, server)
 	}
 
 	if _, err := sess.run(purgeAgentCommand); err != nil {

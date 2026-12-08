@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -540,4 +541,56 @@ func TestConfiguredClusterName(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
+}
+
+// BYOH hosts reach the management cluster's API on apiServerHost : it listens only there when
+// that's an address of this machine, and on every address otherwise.
+func TestAPIBindIP(t *testing.T) {
+	original := localInterfaceAddrs
+	t.Cleanup(func() { localInterfaceAddrs = original })
+	localInterfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{
+			&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+			&net.IPNet{IP: net.ParseIP("10.97.0.1"), Mask: net.CIDRMask(24, 32)},
+		}, nil
+	}
+
+	for apiServerHost, want := range map[string]string{
+		"10.97.0.1":        "10.97.0.1",
+		"203.0.113.7":      "0.0.0.0", // NAT or a port forward maps it to this machine.
+		"mgmt.example.com": "0.0.0.0",
+		"fd00::1":          "0.0.0.0",
+	} {
+		assert.Equal(t, want, apiBindIP(context.Background(), apiServerHost), apiServerHost)
+	}
+
+	localInterfaceAddrs = func() ([]net.Addr, error) { return nil, errors.New("no netlink") }
+	assert.Equal(t, "0.0.0.0", apiBindIP(context.Background(), "10.97.0.1"))
+}
+
+func TestGenerateK3DClusterConfigFileBindsTheBYOHAPI(t *testing.T) {
+	// Mutates globals — sequential only.
+	origProvider, origConfig := globals.CloudProviderName, config.ParsedGeneralConfig
+	origAddrs := localInterfaceAddrs
+	t.Cleanup(func() {
+		globals.CloudProviderName, config.ParsedGeneralConfig = origProvider, origConfig
+		localInterfaceAddrs = origAddrs
+	})
+	globals.CloudProviderName = constants.CloudProviderBYOH
+	config.ParsedGeneralConfig = &config.GeneralConfig{Cloud: config.CloudConfig{BYOH: &config.BYOHConfig{
+		ManagementCluster: config.BYOHManagementClusterConfig{APIServerHost: "10.97.0.1", APIServerPort: 6550},
+	}}}
+	localInterfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("10.97.0.1"), Mask: net.CIDRMask(24, 32)}}, nil
+	}
+
+	configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
+	require.NoError(t, generateK3DClusterConfigFile(context.Background(), "test", configPath, "v1.36.6-k3s1"))
+
+	contents, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	var k3dConfig k3dConfigTypes.SimpleConfig
+	require.NoError(t, yaml.Unmarshal(contents, &k3dConfig))
+	assert.Equal(t, "10.97.0.1", k3dConfig.ExposeAPI.HostIP)
+	assert.Equal(t, "6550", k3dConfig.ExposeAPI.HostPort)
 }

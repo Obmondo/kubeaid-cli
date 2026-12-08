@@ -492,6 +492,8 @@ cloud:
     # host talks to it for as long as the cluster exists.
     managementCluster:
       # Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).
+      # When it's an IPv4 address of this machine, the API listens only there; otherwise (a
+      # DNS name, or an address NAT maps to this machine) it listens on every address.
       apiServerHost:
       # Port the K3D management cluster's Kubernetes API is published on.
       apiServerPort: 6550

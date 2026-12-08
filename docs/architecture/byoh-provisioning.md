@@ -13,7 +13,8 @@ Cluster API providers the cluster ends up managing itself.
    hosts reach the bundle registry, and that nothing answers on the control-plane virtual IP. Every
    problem on every host is reported at once.
 2. **Management cluster.** It creates the K3D management cluster and publishes its Kubernetes API on
-   `managementCluster.apiServerHost:apiServerPort` (default port `6550`) for the hosts. ArgoCD
+   `managementCluster.apiServerHost:apiServerPort` (default port `6550`) for the hosts : only on that
+   address when it's one of this machine's, on every address otherwise (a DNS name, or NAT). ArgoCD
    installs the BYOH controller (KubeAid's `capi-cluster` chart vendors it, in `byoh-system`) and
    the cluster's Cluster API objects.
 3. **Onboarding.** For every host, kubeaid-cli creates a `BootstrapKubeconfig` for the host's name
@@ -109,11 +110,14 @@ Edit `general.yaml` and run `kubeaid-cli cluster sync`. It shows the hosts it wi
 asks once (`--yes` skips the question), then :
 
 - onboards the new hosts and raises the replica counts (by default one node per host);
-- for a removed host, deletes exactly its node (Cluster API would otherwise pick any), waits until
-  BYOH has reset the host, then purges the agent and deletes its `ByoHost`. The purge SSHes to the
-  address the agent last reported, with the top-level `ssh` settings. A host that can't be reached
-  that way (it's dead, or needed its own key or port) is still removed from the cluster, with a
-  warning to run `dpkg --purge pf9-byohost-agent` on it by hand;
+- for a removed host, deletes exactly its node (Cluster API would otherwise pick any; it marks the
+  node once the values PR is merged), waits until BYOH has reset the host, then purges the agent and
+  deletes its `ByoHost`. The purge SSHes to the address the agent last reported, with the top-level
+  `ssh` settings, and only purges the same host of this cluster (same host name, agent talking to
+  this cluster). A host that can't be reached that way (it's dead, or needed its own key or port) is
+  still removed from the cluster, with a warning to run `dpkg --purge pf9-byohost-agent` on it by
+  hand. One that stays unreachable for about a minute while BYOH should be resetting it is let go
+  of unreset : run `kubeadm reset -f` on it too;
 - moves a free host to the pool `general.yaml` now lists it in, on its `ByoHost` and in the agent's
   settings (so it stays there when it registers with a new cluster). A host that still runs a node of
   its old pool is refused : remove it, sync, then add it to the new pool;
