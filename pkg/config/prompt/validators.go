@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
+	"github.com/Obmondo/kubeaid-cli/pkg/config/validate"
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
 )
 
@@ -35,6 +36,14 @@ func NonEmpty(s string) error {
 		return ErrRequired
 	}
 	return nil
+}
+
+// IPv4OrHostname matches the lanAddress check in general.yaml.
+func IPv4OrHostname(s string) error {
+	if err := NonEmpty(s); err != nil {
+		return err
+	}
+	return validate.LANAddress(strings.TrimSpace(s))
 }
 
 // rfc1123Label matches a single DNS-1123 label — the shape Kubernetes

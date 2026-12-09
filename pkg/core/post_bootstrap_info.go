@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"time"
+
+	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
@@ -136,6 +140,63 @@ func generalKubeconfigPath() string {
 	return constants.OutputPathMainClusterKubeconfig
 }
 
+// An existing cluster keeps the address it was created with, so read it from the kubeconfigs, not general.yaml.
+func lanAccessLines(hostKubeconfigPath, lanKubeconfigPath string) []string {
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		return nil
+	}
+	lanAddress := config.ParsedGeneralConfig.Cloud.Local.LANAddress
+
+	address := kubeconfigServerHost(lanKubeconfigPath)
+	if address == "" {
+		address = kubeconfigServerHost(hostKubeconfigPath)
+	}
+
+	switch {
+	case address == "0.0.0.0":
+		return []string{
+			"       ⚠ An older kubeaid-cli created this cluster: its API listens on every network interface,",
+			"         but this kubeconfig only works on this machine. Delete it and bootstrap again to fix that.",
+		}
+
+	case !k3d.IsLANHost(address):
+		if lanAddress == "" {
+			return nil
+		}
+		return []string{
+			"       ⚠ This cluster was created before lanAddress was " + lanAddress + ", so only this machine reaches it.",
+			"         Delete it and bootstrap again to use the LAN address.",
+		}
+
+	case address == lanAddress:
+		return []string{"       Other machines on your LAN: use a copy of " + absolutePath(lanKubeconfigPath)}
+
+	default:
+		wanted := "lanAddress is no longer set"
+		if lanAddress != "" {
+			wanted = "not at lanAddress " + lanAddress
+		}
+		return []string{
+			"       ⚠ This cluster still listens on the LAN at " + address + ", " + wanted + ".",
+			"         Delete it and bootstrap again to change that. Until then other machines can use " +
+				absolutePath(lanKubeconfigPath),
+		}
+	}
+}
+
+// kubeconfigServerHost is the server host in a kubeconfig, or "" when the file can't be read.
+func kubeconfigServerHost(kubeconfigPath string) string {
+	restConfig, err := clientcmd.BuildConfigFromFlags("", kubeconfigPath)
+	if err != nil {
+		return ""
+	}
+	serverURL, err := url.Parse(restConfig.Host)
+	if err != nil {
+		return ""
+	}
+	return serverURL.Hostname()
+}
+
 // generalNextStepsLines is the closing panel for every non-VPN cluster : how to talk to the
 // cluster, where its state lives, and how day-2 changes flow. When the cluster didn't answer,
 // it says so above the kubectl commands, and points at the log for why.
@@ -155,6 +216,9 @@ func generalNextStepsLines(ctx context.Context, kubeconfigPath string, clusterRe
 	lines = append(lines,
 		"       export KUBECONFIG="+absolutePath(kubeconfigPath),
 		"       kubectl get nodes && kubectl get pods -A",
+	)
+	lines = append(lines, lanAccessLines(kubeconfigPath, constants.OutputPathManagementClusterLANKubeconfig)...)
+	lines = append(lines,
 		"",
 		"  2. Manage everything via GitOps",
 		"",
@@ -194,6 +258,7 @@ func generalNextStepsLines(ctx context.Context, kubeconfigPath string, clusterRe
 		"       kubectl -n argocd port-forward svc/argocd-server 8080:443",
 		"       kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d",
 		"       Open https://localhost:8080  (user: admin)",
+		"       The browser warns about ArgoCD's self-signed cert : continue past it",
 		"",
 	)
 }

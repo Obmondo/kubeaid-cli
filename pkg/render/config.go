@@ -271,6 +271,9 @@ type PromptedConfig struct {
 	BYOHManagementAPIHost string
 	BYOHOSVersion         string
 
+	// Local.
+	LocalLANAddress string
+
 	Obmondo *ObmondoConfig
 }
 

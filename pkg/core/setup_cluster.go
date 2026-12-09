@@ -738,6 +738,7 @@ func printHelpTextForArgoCDDashboardAccess(ctx context.Context, clusterType stri
 		" 3.  kubectl -n argocd port-forward svc/argocd-server 8080:443",
 		"",
 		" 4.  Open "+urlStyle.Render("https://localhost:8080")+"  (user: admin)",
+		"     The browser warns about ArgoCD's self-signed cert : continue past it",
 	)
 
 	// Pause the progress bar so its 100ms spinner auto-render can't

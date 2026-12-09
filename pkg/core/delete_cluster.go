@@ -376,6 +376,7 @@ func k3dFilePaths() []string {
 	return []string{
 		constants.OutputPathManagementClusterHostKubeconfig,
 		constants.OutputPathManagementClusterContainerKubeconfig,
+		constants.OutputPathManagementClusterLANKubeconfig,
 		constants.OutputPathManagementClusterK3DConfig,
 	}
 }

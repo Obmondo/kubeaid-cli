@@ -217,6 +217,7 @@ func TestCreateK3DClusterWithParams(t *testing.T) {
 			}
 			globals.CloudProviderName = constants.CloudProviderLocal
 			config.ParsedGeneralConfig.Cluster.K8sVersion = k8sVersion
+			config.ParsedGeneralConfig.Cloud.Local = &config.LocalConfig{}
 			overrideBuiltInK3sImages(t, testBuiltInImages, nil)
 			if tc.cloudProvider != "" {
 				globals.CloudProviderName = tc.cloudProvider
@@ -302,6 +303,7 @@ func TestCreateK3DCluster(t *testing.T) {
 	fixControlPlaneNodeLabelsFn = func(_ context.Context, _ string) error { return nil }
 	globals.CloudProviderName = constants.CloudProviderLocal
 	config.ParsedGeneralConfig.Cluster.K8sVersion = "v1.36.7"
+	config.ParsedGeneralConfig.Cloud.Local = &config.LocalConfig{}
 	overrideBuiltInK3sImages(t, testBuiltInImages, nil)
 
 	err := CreateK3DCluster(context.Background(), "test-cluster")
@@ -388,8 +390,13 @@ func TestK3DClusterExists(t *testing.T) {
 func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
 	// Mutates globals — sequential only.
 	origProvider := globals.CloudProviderName
-	t.Cleanup(func() { globals.CloudProviderName = origProvider })
+	origConfig := *config.ParsedGeneralConfig
+	t.Cleanup(func() {
+		globals.CloudProviderName = origProvider
+		*config.ParsedGeneralConfig = origConfig
+	})
 	globals.CloudProviderName = constants.CloudProviderLocal
+	config.ParsedGeneralConfig.Cloud.Local = &config.LocalConfig{}
 
 	configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
 	require.NoError(t, generateK3DClusterConfigFile(context.Background(), "test", configPath, "v1.36.6-k3s1"))
@@ -405,6 +412,45 @@ func TestGenerateK3DClusterConfigFileRegistry(t *testing.T) {
 	require.NotNil(t, registry)
 	assert.Equal(t, "127.0.0.1", registry.Host, "the registry shouldn't be open to the network")
 	assert.NotContains(t, registry.Image, ":v0.8", "v0.8 can serve incomplete image layers")
+}
+
+func TestGenerateK3DClusterConfigFileKubeAPI(t *testing.T) {
+	// Mutates globals — sequential only.
+	origProvider := globals.CloudProviderName
+	origConfig := *config.ParsedGeneralConfig
+	t.Cleanup(func() {
+		globals.CloudProviderName = origProvider
+		*config.ParsedGeneralConfig = origConfig
+	})
+
+	tests := []struct {
+		name, provider, lanAddress string
+		wantHost, wantHostIP       string
+	}{
+		{name: "local, this machine only", provider: constants.CloudProviderLocal, wantHostIP: "127.0.0.1"},
+		{
+			name: "local, on the LAN", provider: constants.CloudProviderLocal, lanAddress: "192.168.1.251",
+			wantHost: "192.168.1.251", wantHostIP: "0.0.0.0",
+		},
+		{name: "management cluster keeps k3d's defaults", provider: constants.CloudProviderHetzner},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			globals.CloudProviderName = tc.provider
+			config.ParsedGeneralConfig.Cloud.Local = &config.LocalConfig{LANAddress: tc.lanAddress}
+
+			configPath := filepath.Join(t.TempDir(), "k3d.config.yaml")
+			require.NoError(t, generateK3DClusterConfigFile(context.Background(), "test", configPath, "v1.36.6-k3s1"))
+
+			contents, err := os.ReadFile(configPath)
+			require.NoError(t, err)
+			var k3dConfig k3dConfigTypes.SimpleConfig
+			require.NoError(t, yaml.Unmarshal(contents, &k3dConfig))
+
+			assert.Equal(t, tc.wantHost, k3dConfig.ExposeAPI.Host)
+			assert.Equal(t, tc.wantHostIP, k3dConfig.ExposeAPI.HostIP)
+		})
+	}
 }
 
 func TestGetK3sImage(t *testing.T) {

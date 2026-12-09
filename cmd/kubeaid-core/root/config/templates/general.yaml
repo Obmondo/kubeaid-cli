@@ -531,6 +531,8 @@ cloud:
       replicas:
     nodeGroups:
   local:
+    # Address other machines on the LAN reach this one on. Empty means only this machine.
+    lanAddress:
   disasterRecovery:
     veleroBackupsBucketName:
     sealedSecretsBackupsBucketName:

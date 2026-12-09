@@ -103,6 +103,7 @@ The prompt asks these questions, in this order:
 | Cloud provider | `local (K3s in Docker, on this machine)` |
 | Cluster name | Any name, for example `kubeaid-demo` |
 | Is this cluster joining a NetBird mesh? | No |
+| Who should reach the cluster's API? | **Only this machine**. See [Reach the cluster from your LAN](#reach-the-cluster-from-your-lan) |
 | Enable risk exposure monitoring? | No |
 | Enable runtime detection? | No |
 | ArgoCD deploy key | `~/.ssh/kubeaid-demo-argocd` |
@@ -210,7 +211,33 @@ kubectl -n argocd get secret argocd-initial-admin-secret \
 kubectl -n argocd port-forward svc/argocd-server 8080:443
 ```
 
-Then open <https://localhost:8080> and log in as `admin`.
+Then open <https://localhost:8080> and log in as `admin`. The browser warns
+about Argo CD's self-signed certificate; continue past it.
+
+### Reach the cluster from your LAN
+
+By default the cluster's API listens on `127.0.0.1`, so only this machine
+reaches it. To use it from other machines on your LAN, answer **This machine
+and others on the LAN** and give the address they reach this machine on. The
+prompt fills in this machine's IP. That writes:
+
+```yaml
+cloud:
+  local:
+    lanAddress: 192.168.1.251
+```
+
+The API then listens on every interface of this machine, not only on that
+address, so anything that reaches this machine on the API port reaches it.
+The address goes in the API certificate and in
+`kubeconfigs/management/lan.yaml`; give other machines a copy of that file.
+`host.yaml` keeps pointing at `127.0.0.1` for use on this machine. Give a
+hostname or a fixed IPv4 address; IPv6 isn't supported. If the address
+changes, the kubeconfig and the certificate stop matching.
+
+The address is set when the cluster is created. An existing cluster keeps
+its address, and the closing panel says so. To change it, delete the cluster
+and bootstrap again.
 
 `kubeaid-cli cluster test` does not apply to a local cluster: it runs Cilium
 connectivity tests against a provisioned main cluster.

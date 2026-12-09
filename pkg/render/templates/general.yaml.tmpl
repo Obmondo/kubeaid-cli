@@ -401,7 +401,12 @@ cloud:
 {{- end }}
 {{- end }}
 {{- if eq .CloudProvider "local" }}
+{{- if .LocalLANAddress }}
+  local:
+    lanAddress: "{{ .LocalLANAddress }}"
+{{- else }}
   local: {}
+{{- end }}
 {{- end }}
 {{ if .Obmondo }}
 obmondo:
