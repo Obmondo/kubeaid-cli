@@ -63,7 +63,7 @@ func writeFile(t *testing.T, path, content string) {
 
 // The files the delete commands look at.
 type outputPaths struct {
-	host, container, k3dConfig, main string
+	host, container, lan, k3dConfig, main string
 }
 
 // Points the output files at a temporary directory, without creating them.
@@ -71,10 +71,12 @@ func useTempOutputs(t *testing.T) outputPaths {
 	t.Helper()
 	origHost := constants.OutputPathManagementClusterHostKubeconfig
 	origContainer := constants.OutputPathManagementClusterContainerKubeconfig
+	origLAN := constants.OutputPathManagementClusterLANKubeconfig
 	origK3DConfig, origMain := constants.OutputPathManagementClusterK3DConfig, constants.OutputPathMainClusterKubeconfig
 	t.Cleanup(func() {
 		constants.OutputPathManagementClusterHostKubeconfig = origHost
 		constants.OutputPathManagementClusterContainerKubeconfig = origContainer
+		constants.OutputPathManagementClusterLANKubeconfig = origLAN
 		constants.OutputPathManagementClusterK3DConfig, constants.OutputPathMainClusterKubeconfig = origK3DConfig, origMain
 	})
 
@@ -82,11 +84,13 @@ func useTempOutputs(t *testing.T) outputPaths {
 	paths := outputPaths{
 		host:      filepath.Join(dir, "host.yaml"),
 		container: filepath.Join(dir, "container.yaml"),
+		lan:       filepath.Join(dir, "lan.yaml"),
 		k3dConfig: filepath.Join(dir, "k3d.config.yaml"),
 		main:      filepath.Join(dir, "main.yaml"),
 	}
 	constants.OutputPathManagementClusterHostKubeconfig = paths.host
 	constants.OutputPathManagementClusterContainerKubeconfig = paths.container
+	constants.OutputPathManagementClusterLANKubeconfig = paths.lan
 	constants.OutputPathManagementClusterK3DConfig = paths.k3dConfig
 	constants.OutputPathMainClusterKubeconfig = paths.main
 	return paths
@@ -769,6 +773,20 @@ func TestCleanUpK3DAfterDeletingTheMainCluster(t *testing.T) {
 		assert.Equal(t, "Delete k3d mgmt-acme?", recorded.asked[0].question)
 		assert.Equal(t, "Delete this file?", recorded.asked[1].question)
 		assert.NoFileExists(t, paths.host)
+	})
+
+	t.Run("deletes the Local cluster's LAN kubeconfig too", func(t *testing.T) {
+		setUpPivotTest(t)
+		paths := useTempOutputs(t)
+		writeFile(t, paths.lan, "apiVersion: v1\n")
+		stubK3D(t, true, nil, nil, nil, nil)
+		c, recorded := testConsent(false, true, true)
+
+		notes := cleanUpK3D(context.Background(), c, "mgmt-acme")
+
+		assert.Empty(t, notes)
+		assert.Len(t, recorded.asked, 2)
+		assert.NoFileExists(t, paths.lan)
 	})
 
 	t.Run("keeps them with k3d", func(t *testing.T) {
