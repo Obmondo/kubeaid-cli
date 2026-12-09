@@ -208,7 +208,7 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 	}
 
 	// Before expandPaths, so the printed paths keep their ~.
-	keys := keysToAdd(cfg, session.agentPushKey)
+	keys := keysToAdd(cfg)
 
 	// Expand tilde in all file paths so that paths are absolute.
 	expandPaths(cfg)
@@ -264,8 +264,6 @@ type promptSession struct {
 	cfg              *PromptedConfig
 	state            *promptState
 	dockerErr        error
-	// The agent key picked to push in this run, "" when none was.
-	agentPushKey string
 }
 
 func (s *promptSession) loadExistingConfigIfRequested() error {
@@ -543,7 +541,7 @@ func (s *promptSession) collectGitSSHIfNeeded() error {
 	}
 
 	for {
-		agentKey, err := runGitSSHForm(s.cfg, s.detected)
+		err := runGitSSHForm(s.cfg, s.detected)
 		// A full disk or read-only folder shouldn't cost the answers to every earlier step.
 		if errors.Is(err, errKeyNotWritten) {
 			fmt.Fprintf(os.Stderr, "\n  %v\n  Pick another path.\n", err)
@@ -552,7 +550,6 @@ func (s *promptSession) collectGitSSHIfNeeded() error {
 		if err != nil {
 			return fmt.Errorf("collecting Git/SSH config: %w", err)
 		}
-		s.agentPushKey = agentKey
 		s.state.GitSSH = true
 		return nil
 	}
@@ -1028,11 +1025,10 @@ func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitl
 }
 
 // runGitSSHForm is Step 4. Both keys are deploy keys of the one repo, so no key with access to the whole account is needed.
-// It returns the agent key picked to push, when the agent pushes.
-func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (string, error) {
+func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	plan, err := planGitSSHForm(cfg)
 	if err != nil {
-		return "", err
+		return err
 	}
 
 	// huh seeds each field from the value its pointer holds when the field is
@@ -1041,15 +1037,6 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (string, e
 	deployKeyChoice, existingDeployKeyPath := keyChoice(newDeployKeyPath, cfg.KubeaidConfigDeployKeyPath)
 	newPushKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "push")
 	pushKeyChoice, existingPushKeyPath := keyChoice(newPushKeyPath, cfg.SSHKeyPath)
-
-	var agentKeys []string
-	if detected.SSHAgentAvail {
-		agentKeys = agentPublicKeys()
-	}
-	agentKey := ""
-	if len(agentKeys) > 0 {
-		agentKey = agentKeys[0]
-	}
 
 	// The push key fields come after the ArgoCD ones, so they check against its answer.
 	argoCDKeyPath := func() string {
@@ -1117,42 +1104,31 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (string, e
 			"Save the new push key as:", "Push key's private key file:",
 			notArgoCDKey(validateNewKeyPath), notArgoCDKey(validatePushKeyPath))...)
 	}
-	if plan.pushKey && len(agentKeys) > 1 {
-		groups = append(groups, huh.NewGroup(
-			huh.NewSelect[string]().
-				Title("Which key in your SSH agent pushes?").
-				Description("The key screen at the end shows it, to add to the repo unless it's already on your account.").
-				Options(agentKeyOptions(agentKeys)...).
-				Value(&agentKey),
-		).WithHideFunc(func() bool { return pushKeyChoice != keyAgent }))
-	}
 
 	if err := ui.NewForm(groups...).Run(); err != nil {
-		return "", err
+		return err
 	}
 
 	if plan.deployKey {
 		cfg.KubeaidConfigDeployKeyPath = existingDeployKeyPath
 		if deployKeyChoice == keyCreate {
 			if err := createClusterKey(newDeployKeyPath, clusterKeyName(cfg.ClusterName, "argocd")); err != nil {
-				return "", err
+				return err
 			}
 			cfg.KubeaidConfigDeployKeyPath = newDeployKeyPath
 		}
 	}
-	pushAgentKey := ""
 	if plan.pushKey {
 		cfg.SSHKeyPath = existingPushKeyPath
 		switch pushKeyChoice {
 		case keyCreate:
 			if err := createClusterKey(newPushKeyPath, clusterKeyName(cfg.ClusterName, "push")); err != nil {
-				return "", err
+				return err
 			}
 			cfg.SSHKeyPath = newPushKeyPath
 		case keyAgent:
 			cfg.UseSSHAgent = true
 			cfg.SSHKeyPath = ""
-			pushAgentKey = agentKey
 		}
 	}
 	// Auto-populate git.knownHosts for self-hosted forge URLs whose
@@ -1160,7 +1136,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (string, e
 	// list. Silent for HTTPS / public-forge URLs.
 	populateGitKnownHosts(cfg)
 
-	return pushAgentKey, nil
+	return nil
 }
 
 func runObmondoSupportForm(cfg *PromptedConfig) error {

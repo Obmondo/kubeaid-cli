@@ -163,7 +163,7 @@ func TestPlanGitSSHForm(t *testing.T) {
 func TestRunGitSSHFormFailsBeforeOpeningTheFormOnABrokenKey(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "gone")
 
-	_, err := runGitSSHForm(
+	err := runGitSSHForm(
 		&PromptedConfig{KubeaidConfigDeployKeyPath: missing},
 		&autoDetectedConfig{SSHAgentAvail: true},
 	)

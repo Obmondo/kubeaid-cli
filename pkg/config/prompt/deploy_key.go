@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/huh"
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/crypto/ssh"
 
@@ -155,8 +154,7 @@ type newDeployKey struct {
 }
 
 // keysToAdd reads the keys from the config, so a resumed or re-run prompt lists them too.
-// agentKey is the agent key picked in this run; without one, every agent key is listed.
-func keysToAdd(cfg *PromptedConfig, agentKey string) []newDeployKey {
+func keysToAdd(cfg *PromptedConfig) []newDeployKey {
 	var keys []newDeployKey
 	if key, ok := keyFromFile(cfg.KubeaidConfigDeployKeyPath, clusterKeyName(cfg.ClusterName, "argocd"), false); ok {
 		keys = append(keys, key)
@@ -168,11 +166,7 @@ func keysToAdd(cfg *PromptedConfig, agentKey string) []newDeployKey {
 		return keys
 	}
 
-	agentKeys := agentPublicKeys()
-	if agentKey != "" {
-		agentKeys = []string{agentKey}
-	}
-	for _, authorizedKey := range agentKeys {
+	for _, authorizedKey := range agentPublicKeys() {
 		keys = append(keys, newDeployKey{
 			name: clusterKeyName(cfg.ClusterName, "push"), authorizedKey: authorizedKey, write: true, agent: true,
 		})
@@ -277,9 +271,19 @@ func deployKeysToAdd(repoURL string, keys []newDeployKey) string {
 		}
 	}
 
-	if slices.ContainsFunc(keys, func(key newDeployKey) bool { return key.agent }) {
+	agentKeys := 0
+	for _, key := range keys {
+		if key.agent {
+			agentKeys++
+		}
+	}
+	if agentKeys > 0 {
+		note := "  The push key is in your SSH agent."
+		if agentKeys > 1 {
+			note = "  The push keys are the ones in your SSH agent: add only the one you push with."
+		}
 		fmt.Fprintln(&w)
-		fmt.Fprintln(&w, "  The push key is in your SSH agent. If it's already on your account, skip it:"+
+		fmt.Fprintln(&w, note+" If it's already on your account, skip it:"+
 			" it can push already, and the server won't take the same key twice.")
 	}
 
@@ -295,17 +299,4 @@ func agentPublicKeys() []string {
 		return nil
 	}
 	return strings.Split(strings.TrimSpace(string(out)), "\n")
-}
-
-// agentKeyOptions labels each agent key with its comment and fingerprint.
-func agentKeyOptions(authorizedKeys []string) []huh.Option[string] {
-	options := make([]huh.Option[string], 0, len(authorizedKeys))
-	for _, authorizedKey := range authorizedKeys {
-		label := authorizedKey
-		if publicKey, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(authorizedKey)); err == nil {
-			label = strings.TrimSpace(comment + "  " + ssh.FingerprintSHA256(publicKey))
-		}
-		options = append(options, huh.NewOption(label, authorizedKey))
-	}
-	return options
 }

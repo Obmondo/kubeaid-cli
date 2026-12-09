@@ -134,6 +134,13 @@ func TestPrintDeployKeysToAdd(t *testing.T) {
 	assert.Contains(t, strings.Split(out, "\n"), "sk-ssh-ed25519@openssh.com AAAA3 yubikey")
 	assert.NotContains(t, out, "kubeaid-demo-push --allow-write")
 	assert.Contains(t, out, "The push key is in your SSH agent")
+	assert.NotContains(t, out, "add only the one you push with")
+
+	// An agent with more keys: all are listed, and only one is to be added.
+	otherAgentKey := newDeployKey{name: "kubeaid-demo-push", authorizedKey: "ssh-ed25519 AAAA4 laptop", write: true, agent: true}
+	out = deployKeysToAdd("git@github.com:you/kubeaid-config.git", []newDeployKey{keys[0], agentKey, otherAgentKey})
+	assert.Contains(t, strings.Split(out, "\n"), "ssh-ed25519 AAAA4 laptop")
+	assert.Contains(t, out, "add only the one you push with")
 
 	out = deployKeysToAdd("git@github.com:you/kubeaid-config.git", keys[:1])
 	assert.Contains(t, out, "Add the deploy key to you/kubeaid-config")
@@ -144,6 +151,7 @@ func TestPrintDeployKeysToAdd(t *testing.T) {
 // The list comes from the config, so a resumed prompt that asks no key questions still shows the keys.
 func TestKeysToAdd(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SSH_AUTH_SOCK", "")
 	require.NoError(t, createClusterKey("~/.ssh/kubeaid-demo-argocd", "kubeaid-demo-argocd"))
 	require.NoError(t, createClusterKey("~/.ssh/kubeaid-demo-push", "kubeaid-demo-push"))
 	pubKey, err := os.ReadFile(expandTilde("~/.ssh/kubeaid-demo-push.pub"))
@@ -154,7 +162,7 @@ func TestKeysToAdd(t *testing.T) {
 		KubeaidConfigDeployKeyPath: "~/.ssh/kubeaid-demo-argocd",
 		SSHKeyPath:                 "~/.ssh/kubeaid-demo-push",
 	}
-	keys := keysToAdd(cfg, "")
+	keys := keysToAdd(cfg)
 	require.Len(t, keys, 2)
 	assert.False(t, keys[0].write)
 	assert.Equal(t, "~/.ssh/kubeaid-demo-argocd.pub", keys[0].pubFile)
@@ -163,34 +171,19 @@ func TestKeysToAdd(t *testing.T) {
 
 	// Without a .pub file the key is still listed, from the private key, but gh has nothing to read.
 	require.NoError(t, os.Remove(expandTilde("~/.ssh/kubeaid-demo-push.pub")))
-	keys = keysToAdd(cfg, "")
+	keys = keysToAdd(cfg)
 	assert.Empty(t, keys[1].pubFile)
 	assert.Equal(t, strings.TrimSpace(string(pubKey)), keys[1].authorizedKey)
 
-	// The agent key picked in this run is the only one listed.
+	// Pushing with the agent, the push keys come from the agent: none when it isn't running.
 	cfg.UseSSHAgent, cfg.SSHKeyPath = true, ""
-	keys = keysToAdd(cfg, "sk-ssh-ed25519@openssh.com AAAA3 yubikey")
-	require.Len(t, keys, 2)
-	assert.True(t, keys[1].agent)
-	assert.Equal(t, "sk-ssh-ed25519@openssh.com AAAA3 yubikey", keys[1].authorizedKey)
+	keys = keysToAdd(cfg)
+	require.Len(t, keys, 1)
+	assert.False(t, keys[0].write)
 }
 
 func TestShellPath(t *testing.T) {
 	assert.Equal(t, "~/.ssh/kubeaid-demo-push.pub", shellPath("~/.ssh/kubeaid-demo-push.pub"))
 	assert.Equal(t, "~/'my keys/kubeaid-demo-push.pub'", shellPath("~/my keys/kubeaid-demo-push.pub"))
 	assert.Equal(t, `'/tmp/it'\''s.pub'`, shellPath("/tmp/it's.pub"))
-}
-
-func TestAgentKeyOptions(t *testing.T) {
-	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	signer, err := ssh.NewSignerFromKey(privateKey)
-	require.NoError(t, err)
-	authorizedKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))) + " cardno:000612345678"
-
-	options := agentKeyOptions([]string{authorizedKey})
-	require.Len(t, options, 1)
-	assert.Equal(t, authorizedKey, options[0].Value)
-	assert.Contains(t, options[0].Key, "cardno:000612345678")
-	assert.Contains(t, options[0].Key, "SHA256:")
 }
