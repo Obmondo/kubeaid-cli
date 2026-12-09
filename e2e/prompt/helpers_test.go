@@ -283,6 +283,13 @@ func (c *console) acceptDefault() {
 	time.Sleep(100 * time.Millisecond) // let grouped forms advance before the next scripted input
 }
 
+// abort presses Ctrl+C once the form reads keys; before that, the terminal sends SIGINT instead.
+func (c *console) abort() {
+	c.t.Helper()
+	time.Sleep(300 * time.Millisecond)
+	c.send("\x03")
+}
+
 // filterEnv removes any of the named variables from the environment slice.
 func filterEnv(env []string, names ...string) []string {
 	prefixes := make([]string, len(names))

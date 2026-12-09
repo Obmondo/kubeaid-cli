@@ -29,11 +29,12 @@ func (p *localPrompter) SummaryLines(cfg *PromptedConfig) []string {
 }
 
 func (p *localPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedConfig) error {
-	access := localAPIAccessThisMachine
-	if cfg.LocalLANAddress != "" {
-		access = localAPIAccessLAN
-	} else {
-		cfg.LocalLANAddress = detectLANAddress()
+	// A copy, so Ctrl+C doesn't save the detected address as an answer.
+	address := cfg.LocalLANAddress
+	access := localAPIAccessLAN
+	if address == "" {
+		access = localAPIAccessThisMachine
+		address = detectLANAddress()
 	}
 
 	err := huh.NewForm(
@@ -51,7 +52,7 @@ func (p *localPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 				Title("LAN address of this machine:").
 				Description("The IPv4 address or hostname other machines reach this one on. Use a hostname or a "+
 					"fixed IP: if the IP changes, other machines lose access. On a VPN, check this isn't the VPN's address.").
-				Value(&cfg.LocalLANAddress).
+				Value(&address).
 				Validate(IPv4OrHostname),
 		).WithHideFunc(func() bool { return access != localAPIAccessLAN }),
 	).Run()
@@ -61,7 +62,9 @@ func (p *localPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 
 	if access != localAPIAccessLAN {
 		cfg.LocalLANAddress = ""
+		return nil
 	}
+	cfg.LocalLANAddress = strings.TrimSpace(address)
 	return nil
 }
 

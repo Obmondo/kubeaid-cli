@@ -246,12 +246,13 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	c.expectString("joining a NetBird mesh")
 	c.send("n\r")
 
-	// Step 3 — Local cluster access, on the LAN. Ctrl+U clears the detected address.
+	// Step 3 — Local cluster access, on the LAN. Ctrl+U clears the detected address,
+	// and the spaces a paste brings along are dropped.
 	c.expectString("Who should reach the cluster's API?")
 	c.selectOption(1)
 	c.expectString("LAN address of this machine:")
 	c.send("\x15")
-	c.sendLine("kubeaid.lan")
+	c.sendLine(" kubeaid.lan  ")
 
 	// Security apps form: accept both defaults.
 	c.expectString("Enable risk exposure monitoring?")
@@ -309,6 +310,36 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	secretsConfig := parseSecretsConfig(t, secrets)
 	assert.Nil(t, secretsConfig.NetBird)
 	assert.NotContains(t, secrets, "netbird:")
+}
+
+// The detected address only prefills the question: Ctrl+C before it's answered saves no lanAddress.
+func TestLocal_AbortAtAccessQuestionSavesNoLANAddress(t *testing.T) {
+	binary := buildTestBinary(t)
+	outputDir := t.TempDir()
+	c, cmd := newConsole(t, binary, outputDir)
+
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
+	c.expectString("Cloud provider:")
+	c.selectOption(4)
+
+	c.expectString("Cluster name:")
+	c.sendLine("e2e-local-abort")
+
+	c.expectString("joining a NetBird mesh")
+	c.send("n\r")
+
+	c.expectString("Who should reach the cluster's API?")
+	c.abort()
+
+	c.expectString("Save the answers entered so far")
+	c.send("y\r")
+	_ = cmd.Wait() // exits 130 after saving
+
+	general := readGeneratedFile(t, outputDir, "general.yaml")
+	assert.Contains(t, general, "name: e2e-local-abort")
+	assert.NotContains(t, general, "lanAddress")
 }
 
 // TestAWS_PromptFlow tests the AWS provider prompt flow.
