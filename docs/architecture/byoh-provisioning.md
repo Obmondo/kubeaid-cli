@@ -24,8 +24,9 @@ Cluster API providers the cluster ends up managing itself.
    and installs Platform9's agent package with it. The agent registers the host as a `ByoHost`
    labelled `kubeaid.io/byoh-pool: <pool>` : `control-plane`, or the node group's name. Hosts whose
    agent already talks to this cluster are skipped, and ones talking to another cluster with no node
-   running are rehomed, even when that cluster is gone and the agent keeps exiting. A host that runs a Kubernetes node without the agent (another cluster's, or a
-   typo in `general.yaml`) is refused before anything is installed on it.
+   running are rehomed, even when that cluster is gone and the agent keeps exiting. A host that
+   runs a Kubernetes node without the agent (another cluster's, or a typo in `general.yaml`) is
+   refused before anything is installed on it.
 4. **Provisioning.** Cluster API claims hosts from each pool. BYOH installs Kubernetes on them from
    Platform9's bundles and runs kubeadm; kube-vip holds the control-plane endpoint as a virtual IP;
    the first control-plane host installs Cilium.
@@ -40,8 +41,7 @@ then keep talking to it, so this machine has to stay up and reachable from the h
 ## Requirements
 
 - Ubuntu 22.04, 24.04 or 26.04 hosts, amd64, with cgroup v2, reachable over SSH as root from this
-  machine. For 26.04, Platform9 hasn't published Kubernetes bundles yet; until it does, point
-  `cloud.byoh.bundleRegistry` at a registry with bundles you built.
+  machine.
 - Unique host names : BYOH names ByoHosts, Nodes and the host's certificate identity after them.
 - The hosts reach this machine on the management API port, and the internet (apt, quay.io, GitHub).
 - A free IP on the hosts' subnet, outside any DHCP range, for the control-plane virtual IP.

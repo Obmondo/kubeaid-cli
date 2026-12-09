@@ -24,8 +24,8 @@ func newBYOHProvider() *byohPrompter {
 	return &byohPrompter{}
 }
 
-// byohOSVersions are the Ubuntu releases BYOH supports. 26.04 also needs Kubernetes bundles built
-// for it, which Platform9 hasn't published yet; config validation checks the bundle.
+// byohOSVersions are the Ubuntu releases BYOH supports. Each has Kubernetes bundles for only some
+// patch versions; config validation checks the bundle.
 var byohOSVersions = []string{"24.04", "22.04", "26.04"}
 
 func (p *byohPrompter) SummaryLines(cfg *PromptedConfig) []string {
