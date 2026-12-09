@@ -113,6 +113,7 @@ func validateConfigFields(
 		func() error { return validateClusterName(generalConfig.Cluster.Name) },
 		func() error { return validateClusterType(generalConfig.Cluster.Type, cloudProviderName) },
 		validateHCloudControlPlaneLoadBalancerEndpointNotIP,
+		func() error { return validateLANAddress(generalConfig.Cloud.Local) },
 		func() error { return validateConfigStructTags(generalConfig, secretsConfig) },
 		func() error {
 			if err := validateKeycloakConfig(); err != nil {
@@ -715,6 +716,17 @@ func validateHCloudControlPlaneLoadBalancerEndpointNotIP() error {
 	endpoint := hetznerConfig.ControlPlane.HCloud.LoadBalancer.Endpoint
 	if endpoint != "" && net.ParseIP(endpoint) != nil {
 		return errors.New("control-plane HCloud load-balancer Endpoint must be a DNS name, not an IP address")
+	}
+	return nil
+}
+
+// Runs before the struct tags, which only say the lan_address tag failed, not why.
+func validateLANAddress(local *config.LocalConfig) error {
+	if local == nil || local.LANAddress == "" {
+		return nil
+	}
+	if err := validate.LANAddress(local.LANAddress); err != nil {
+		return fmt.Errorf("validating cloud.local.lanAddress: %w", err)
 	}
 	return nil
 }
