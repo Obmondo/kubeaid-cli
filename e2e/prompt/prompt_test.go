@@ -782,6 +782,7 @@ func parseSecretsConfig(t *testing.T, secrets string) configpkg.SecretsConfig {
 func TestBYOH_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
@@ -846,14 +847,17 @@ func TestBYOH_PromptFlow(t *testing.T) {
 	c.expectString("Enable runtime detection?")
 	c.acceptDefault()
 
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
@@ -880,4 +884,5 @@ func TestBYOH_PromptFlow(t *testing.T) {
 	assert.Equal(t, "workers", byohConfig.NodeGroups[0].Name)
 	require.Len(t, byohConfig.NodeGroups[0].Hosts, 1)
 	assert.Equal(t, "192.0.2.20", byohConfig.NodeGroups[0].Hosts[0].Address)
+	assert.Contains(t, general, "privateKeyFilePath: "+pushKeyPath)
 }
