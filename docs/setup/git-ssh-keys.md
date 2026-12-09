@@ -1,105 +1,132 @@
 # Git and SSH keys
 
-A KubeAid bootstrap uses Git over SSH in two different places, with two
-different keys.
+kubeaid-cli and Argo CD both reach your `kubeaid-config` repository over SSH,
+each with its own deploy key. A deploy key works on one repository only, so
+neither key can reach anything else in your Git account.
 
-| Identity | Used by | When | Where it lives | Access |
-|---|---|---|---|---|
-| Operator key | You and the CLI | During bootstrap, and in later commands that push to your `kubeaid-config` repository, such as `cluster upgrade` | Your SSH agent (optionally on a YubiKey), or a key file | Read and write |
-| Argo CD deploy key | Argo CD inside the cluster | From bootstrap on, to read the same repository | An unencrypted key file, sealed into the cluster by the CLI | Read only |
+| Key | Used by | Stored | Access |
+|---|---|---|---|
+| Push key | kubeaid-cli, at bootstrap and in later commands that push, such as `cluster upgrade` | A file on your machine, or your SSH agent | Read and write |
+| Argo CD deploy key | Argo CD, inside the cluster | A file on your machine, sealed into the cluster at bootstrap | Read only |
 
-Keep them separate. The operator key belongs to your Git account. The deploy
-key belongs to one repository and can only read it.
+## Create the keys
 
-## Operator key
+`kubeaid-cli config generate` asks for your repository, then asks about each
+key. Pick **Create a new key** for both. It writes:
 
-The CLI supports two ways to authenticate as you. Exactly one is used.
+- `~/.ssh/kubeaid-<cluster>-argocd`, the Argo CD deploy key
+- `~/.ssh/kubeaid-<cluster>-push`, the push key
 
-| Method | When to use it | `general.yaml` |
+and a `.pub` file next to each. It doesn't write over a file that already
+exists. At the end it prints the public key and title of each key to add, keys
+you already had included. Skip any that are on the repository already. If you
+miss them, they're in the `.pub` files:
+
+```sh
+cat ~/.ssh/kubeaid-<cluster>-argocd.pub ~/.ssh/kubeaid-<cluster>-push.pub
+```
+
+## Add the keys to the repository
+
+Add both public keys to your `kubeaid-config` repository as deploy keys. The
+push key needs write access, the Argo CD key must not have it.
+
+| Host | Where | Write access setting |
 |---|---|---|
-| SSH agent | Passphrase-protected key, or a key on a YubiKey | `git.useSSHAgent: true` |
-| Key file | Unencrypted key on disk | `git.privateKeyFilePath: <path>` |
+| GitHub | Repository → **Settings** → **Deploy keys** → **Add deploy key** | **Allow write access** |
+| GitLab | Project → **Settings** → **Repository** → **Deploy keys** | **Grant write permissions to this key** |
+| Gitea | Repository → **Settings** → **Deploy Keys** → **Add Deploy Key** | **Enable Write Access** |
 
-`kubeaid-cli config generate` chooses for you:
+GitHub accepts a key as a deploy key on one repository only, and you can't
+change the access of a key you already added: delete it and add it again.
 
-- If `SSH_AUTH_SOCK` is set and the agent has at least one key loaded, it
-  selects the SSH agent and does not ask about an operator key.
-- Otherwise it asks for the path to your private key file.
+## When bootstrap stops
 
-To force the key-file method on a machine that has an agent running, run
-`unset SSH_AUTH_SOCK` in that terminal before `kubeaid-cli config generate`.
-Later commands follow `general.yaml`, so the agent no longer matters to them.
+Bootstrap checks both keys first, before it creates a cluster or any cloud
+resources. If a check fails, it stops and says why: the key isn't on the
+repository, the URL is wrong, the host key isn't in `git.knownHosts`, or the
+Git server can't be reached.
 
-A key file must be unencrypted and in OpenSSH format, which `ssh-keygen`
-writes by default. A passphrase-protected key, or an older PEM key
-(`BEGIN RSA PRIVATE KEY`), is accepted by the prompt, but every `cluster`
-command then stops as soon as it reads the config. Load a passphrase-protected
-key into an SSH agent and use the agent method instead.
+| Message | What to do |
+|---|---|
+| `ArgoCD's deploy key can't read <repo>` | The Argo CD key isn't on the repository. Add it, with write access off |
+| `kubeaid-cli can't push to <repo> with <key>` | The push key isn't on the repository, or has write access off. Add it with write access on |
+| `kubeaid-cli can't push to <repo> with your SSH agent's keys` | None of the agent's keys can push to the repository. Check with `ssh -T git@github.com`, or switch to a push key as shown below |
 
-### With a YubiKey
+If the Argo CD key can push, bootstrap warns and goes on. Turn its write
+access off.
 
-Plug the YubiKey in, add its public key under **GitHub profile → Settings →
-SSH and GPG keys**, and confirm the agent can use it:
+The push check asks the server for push access without pushing. Branch
+protection or a pre-receive hook can still refuse the real push later.
+
+## Keys you already have
+
+Pick **Use a key file I already have** to give your own key file. It must have
+no passphrase, because no one is there to type it, and be in OpenSSH format,
+which `ssh-keygen` writes by default. `config generate` refuses other keys and
+says why. Convert an older PEM key (`BEGIN RSA PRIVATE KEY`) with
+`ssh-keygen -p -f <key>`.
+
+Don't use your personal key, such as `~/.ssh/id_ed25519`, as the Argo CD key:
+it's stored in the cluster. The push key can't be the same file as the Argo CD
+key either. `config generate` refuses it, and so does bootstrap if
+`general.yaml` has it.
+
+To make a key yourself:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C kubeaid-demo-push -f ~/.ssh/kubeaid-demo-push
+```
+
+The paths end up in `general.yaml`:
+
+```yaml
+git:
+  useSSHAgent: false
+  privateKeyFilePath: /home/you/.ssh/kubeaid-demo-push
+
+cluster:
+  argoCD:
+    deployKeys:
+      kubeaidConfig:
+        privateKeyFilePath: /home/you/.ssh/kubeaid-demo-argocd
+```
+
+## Pushing with your SSH agent or a YubiKey
+
+When an SSH agent with a key is running, the push key question also offers
+**Use my SSH agent**. kubeaid-cli then pushes with the keys the agent holds,
+writes `git.useSSHAgent: true`, and creates no push key file. Argo CD can't
+use the agent, so it still needs its own key. If the agent holds more than
+one key, it asks which one pushes.
+
+At the end, `config generate` prints that key (from `ssh-add -L`) as the push
+key, with write access on. They have no `gh`
+command, because there's no key file to point it at: paste the key on the
+repository's deploy key page instead.
+
+- If the key is already on your Git account, skip it. It can push to the
+  repository already, and GitHub won't take the same key twice.
+- If it isn't, add it as a deploy key with write access on. It then works on
+  this repository only.
+
+Check the agent can reach your Git host:
 
 ```sh
 ssh-add -l
 ssh -T git@github.com
 ```
 
-`ssh-add -l` lists the identities the agent holds. `ssh -T git@github.com`
-is a harmless authentication test. `Permission denied (publickey)` means
-GitHub does not know the key.
+`ssh-add -l` lists the keys the agent holds. `ssh -T git@github.com` only
+logs in and out. `Permission denied (publickey)` means GitHub doesn't know
+any of them.
 
-Depending on the key's touch policy, expect a touch request each time the CLI
-clones, fetches or pushes. For an OpenPGP-card key served by gpg-agent, the
-CLI prints `👉 Tap YubiKey to …` while it waits; with a FIDO2 (`sk-`) key it
-waits without a message.
+With a YubiKey, expect a touch request each time kubeaid-cli clones, fetches,
+pushes or checks push access, depending on the key's touch policy. For an
+OpenPGP-card key served by gpg-agent, kubeaid-cli prints `👉 Tap YubiKey to …`
+while it waits. With a FIDO2 (`sk-`) key it waits without a message.
 
-### Without a YubiKey
-
-Create a key and add its public half under **GitHub profile → Settings →
-SSH and GPG keys → New SSH key**:
-
-```sh
-ssh-keygen -t ed25519 \
-  -f ~/.ssh/kubeaid-operator \
-  -C "kubeaid-operator" \
-  -N ""
-```
-
-`config generate` asks for this file as "Your SSH private key", but only
-when no agent with a key is running. The field is pre-filled with
-`~/.ssh/id_ed25519` or `~/.ssh/id_rsa` if you have one; replace it with
-`~/.ssh/kubeaid-operator`.
-
-## Argo CD deploy key
-
-Argo CD runs inside the cluster and cannot touch a YubiKey or reach your
-agent, so it always needs a normal key file of its own:
-
-```sh
-ssh-keygen -t ed25519 \
-  -f ~/.ssh/kubeaid-argocd \
-  -C "kubeaid-argocd" \
-  -N ""
-```
-
-Add the contents of `~/.ssh/kubeaid-argocd.pub` under **your `kubeaid-config`
-repository → Settings → Deploy keys → Add deploy key**. Leave **Allow write
-access** off.
-
-Give the private-key path to `config generate` when it asks for the "ArgoCD
-deploy key". Don't give it one of your own keys, such as `~/.ssh/id_ed25519`:
-the key is stored in the cluster. The path ends up in `general.yaml` as:
-
-```yaml
-cluster:
-  argoCD:
-    deployKeys:
-      kubeaidConfig:
-        privateKeyFilePath: /home/you/.ssh/kubeaid-argocd
-```
-
-Only the `.pub` half goes to GitHub. Never reuse the operator key as the
-deploy key: the deploy key is sealed into the cluster, and the operator key
-can push to every repository your account can.
+A `general.yaml` from an older kubeaid-cli may push with the agent too. To
+switch it to a push key, make one with the `ssh-keygen` command above, add it
+with write access on, and set `git.useSSHAgent: false` and
+`git.privateKeyFilePath` to its path.

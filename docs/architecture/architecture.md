@@ -424,7 +424,7 @@ Their *credentials* come from the static keys exported alongside it. Worth knowi
 | `Git`            | KubeAid Config repo URL, branch, credentials reference        |
 | `Cluster`        | Name, Kubernetes version, pod/service CIDRs, feature flags    |
 | `Cloud`          | Discriminated union: exactly one of `aws`/`azure`/`hetzner`/`bareMetal`/`local` |
-| `Forks`          | Optional forks of KubeAid/KubeAid-Config repos                |
+| `Forks`          | The KubeAid repo (Obmondo's or a fork) and your own KubeAid Config repo |
 | `MonitoringSetup`| KubePrometheus, Grafana, alerting config                      |
 | `DisasterRecovery`| Velero backup target (S3/Azure Blob)                         |
 
