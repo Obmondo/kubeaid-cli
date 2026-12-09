@@ -102,13 +102,17 @@ func TestAddDeployKeysWithGH_AddsBothKeys(t *testing.T) {
 	calls := gh.addCalls()
 	require.Len(t, calls, 2)
 	assert.Equal(t,
-		[]string{"repo", "deploy-key", "add", calls[0].args[3], "--repo", "acme/kubeaid-config",
-			"--title", "kubeaid-demo-argocd"},
+		[]string{
+			"repo", "deploy-key", "add", calls[0].args[3], "--repo", "acme/kubeaid-config",
+			"--title", "kubeaid-demo-argocd",
+		},
 		calls[0].args, "ArgoCD's key must be added read-only")
 	assert.Equal(t, argocdKey.authorizedKey+"\n", calls[0].pubKey)
 	assert.Equal(t,
-		[]string{"repo", "deploy-key", "add", calls[1].args[3], "--repo", "acme/kubeaid-config",
-			"--title", "kubeaid-demo-push", "--allow-write"},
+		[]string{
+			"repo", "deploy-key", "add", calls[1].args[3], "--repo", "acme/kubeaid-config",
+			"--title", "kubeaid-demo-push", "--allow-write",
+		},
 		calls[1].args)
 	assert.Equal(t, pushKey.authorizedKey+"\n", calls[1].pubKey)
 

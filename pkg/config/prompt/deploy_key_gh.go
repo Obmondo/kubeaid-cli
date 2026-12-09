@@ -66,10 +66,10 @@ func addDeployKeysWithGH(ctx context.Context, w io.Writer, repoURL string, keys 
 	}
 
 	var notAdded []newDeployKey
-	fmt.Fprintln(w)
+	_, _ = fmt.Fprintln(w)
 	for _, key := range fileKeys {
 		if err := addDeployKeyWithGH(ctx, repoName, key); err != nil {
-			fmt.Fprintln(w, keysFailedStyle.Render(fmt.Sprintf("  ✗ %s wasn't added: %s", key.name, err)))
+			_, _ = fmt.Fprintln(w, keysFailedStyle.Render(fmt.Sprintf("  ✗ %s wasn't added: %s", key.name, err)))
 			notAdded = append(notAdded, key)
 			continue
 		}
@@ -77,7 +77,7 @@ func addDeployKeysWithGH(ctx context.Context, w io.Writer, repoURL string, keys 
 		if key.write {
 			access = "write access"
 		}
-		fmt.Fprintln(w, keysAddedStyle.Render(fmt.Sprintf("  ✓ Added %s to %s, %s", key.name, repoName, access)))
+		_, _ = fmt.Fprintln(w, keysAddedStyle.Render(fmt.Sprintf("  ✓ Added %s to %s, %s", key.name, repoName, access)))
 	}
 	return append(notAdded, rest...)
 }
@@ -130,7 +130,7 @@ func ghDeployKeyAddArgs(pubFile, repoName string, key newDeployKey) []string {
 // runGHCommand returns gh's first line of stderr as the error, which is where
 // it says why, like "key is already in use".
 func runGHCommand(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd := exec.CommandContext(ctx, "gh", args...) //nolint:gosec // fixed binary, args built by kubeaid-cli
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
