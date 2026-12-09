@@ -6,6 +6,9 @@ covers what the [KubeOne bare-metal provider](./bare-metal-provisioning.md) does
 upgrade, adding and removing hosts, kubelet tuning, host checks) on Cluster API, and like the other
 Cluster API providers the cluster ends up managing itself.
 
+> **Experimental.** BYOH pins a Platform9 `main` build, not a tagged release, and its config may
+> still change. Don't use it for production clusters yet.
+
 ## How it works
 
 1. **Host checks.** `kubeaid-cli cluster bootstrap` first SSHes into every host as root and checks

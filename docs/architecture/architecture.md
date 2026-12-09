@@ -57,7 +57,7 @@ KubeAid CLI provisions, upgrades, tests, and recovers production Kubernetes clus
 | Hetzner bare metal  | ClusterAPI (CAPH) + Robot API | K3D (local)   |
 | Hetzner hybrid      | ClusterAPI (CAPH)      | K3D (local)          |
 | Generic bare metal  | KubeOne (deprecated)   | None (direct)        |
-| BYOH bare metal     | ClusterAPI (Platform9 BYOH) | K3D (local)   |
+| BYOH bare metal (experimental) | ClusterAPI (Platform9 BYOH) | K3D (local) |
 
 ---
 
