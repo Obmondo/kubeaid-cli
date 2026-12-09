@@ -68,13 +68,13 @@ The prompt asks these questions, in this order:
 | Looks good? | Yes |
 | Do you want Obmondo support? | No |
 
-Right after the key questions, the CLI prints the two public keys. You add
-them in [step 3](#3-add-the-deploy-keys).
+After the last answer, the prompt writes `general.yaml` and `secrets.yaml` to
+`$DEMO_DIR`, then prints the two public keys. You add them in
+[step 3](#3-add-the-deploy-keys).
 
-The prompt then writes `general.yaml` and `secrets.yaml` to `$DEMO_DIR`. For
-the `local` provider `secrets.yaml` stays empty with these answers. The part
-of `general.yaml` worth checking is the Git setup (the rest of the file left
-out):
+For the `local` provider `secrets.yaml` stays empty with these answers. The
+part of `general.yaml` worth checking is the Git setup (the rest of the file
+left out):
 
 ```yaml
 git:
@@ -123,9 +123,9 @@ cat ~/.ssh/kubeaid-demo-argocd.pub ~/.ssh/kubeaid-demo-push.pub
 ```
 
 Argo CD reads the repository with the first key. The CLI pushes with the
-second. Bootstrap checks both before it creates the cluster, and stops with
-the key to add if one is missing or has the wrong access. See
-[Git and SSH keys](git-ssh-keys.md) for the details.
+second. Bootstrap checks both before it creates the cluster. It stops with the
+key to add if one is missing or the push key can't push, and warns if the Argo
+CD key can push. See [Git and SSH keys](git-ssh-keys.md) for the details.
 
 ## 4. Bootstrap
 
@@ -163,7 +163,7 @@ Two flags are useful for a demo:
 | `--skip-monitoring-setup` | Leave out kube-prometheus. Saves a container image build, disk space and memory |
 
 Bootstrap starts by printing where the config, outputs and log of the run
-are. Then it shows each step as `[1/2]`, `[2/2]`, with what it's waiting for
+are. Then it shows each step as `[1/3]` to `[3/3]`, with what it's waiting for
 and for how long. When it finishes, it checks that the cluster answers and
 prints the next steps. The full log of the run is in `$DEMO_DIR/logs/`.
 

@@ -2,7 +2,9 @@
 
 kubeaid-cli and Argo CD both reach your `kubeaid-config` repository over SSH,
 each with its own deploy key. A deploy key works on one repository only, so
-neither key can reach anything else in your Git account.
+the keys `config generate` creates can't reach anything else in your Git
+account. A key you bring yourself, as a file or in your SSH agent, reaches
+whatever your account lets it.
 
 | Key | Used by | Stored | Access |
 |---|---|---|---|
@@ -51,7 +53,7 @@ Git server can't be reached.
 |---|---|
 | `ArgoCD's deploy key can't read <repo>` | The Argo CD key isn't on the repository. Add it, with write access off |
 | `kubeaid-cli can't push to <repo> with <key>` | The push key isn't on the repository, or has write access off. Add it with write access on |
-| `kubeaid-cli can't push to <repo> with your SSH agent's keys` | None of the agent's keys can push to the repository. Check with `ssh -T git@github.com`, or switch to a push key as shown below |
+| `kubeaid-cli can't push to <repo> with your SSH agent's keys` | The first agent key the server knows can't push to the repository. Check with `ssh -T git@github.com`, or switch to a push key as shown below |
 
 If the Argo CD key can push, bootstrap warns and goes on. Turn its write
 access off.
@@ -70,7 +72,8 @@ says why. Convert an older PEM key (`BEGIN RSA PRIVATE KEY`) with
 Don't use your personal key, such as `~/.ssh/id_ed25519`, as the Argo CD key:
 it's stored in the cluster. The push key can't be the same file as the Argo CD
 key either. `config generate` refuses it, and so does bootstrap if
-`general.yaml` has it.
+`general.yaml` has it. Other commands warn and go on, so a cluster made that
+way can still be upgraded, recovered or deleted.
 
 To make a key yourself:
 
@@ -95,15 +98,21 @@ cluster:
 ## Pushing with your SSH agent or a YubiKey
 
 When an SSH agent with a key is running, the push key question also offers
-**Use my SSH agent**. kubeaid-cli then pushes with the keys the agent holds,
+**Use my SSH agent**. kubeaid-cli then pushes with a key the agent holds,
 writes `git.useSSHAgent: true`, and creates no push key file. Argo CD can't
-use the agent, so it still needs its own key. If the agent holds more than
-one key, it asks which one pushes.
+use the agent, so it still needs its own key.
 
-At the end, `config generate` prints that key (from `ssh-add -L`) as the push
-key, with write access on. They have no `gh`
-command, because there's no key file to point it at: paste the key on the
-repository's deploy key page instead.
+At the end, `config generate` prints the agent's key (from `ssh-add -L`) as
+the push key, with write access on. There's no `gh` command for it, because
+there's no key file to point it at: paste the key on the repository's deploy
+key page instead.
+
+If the agent holds more than one key, it prints them all: add only the one you
+push with. kubeaid-cli offers the Git server every key in the agent, and the
+server takes the first one it knows, even one that can't push to this
+repository. Bootstrap's push check then stops before it creates anything. Use
+a push key file instead, or remove the other keys from the agent with
+`ssh-add -d`.
 
 - If the key is already on your Git account, skip it. It can push to the
   repository already, and GitHub won't take the same key twice.
