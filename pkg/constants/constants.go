@@ -200,6 +200,11 @@ var (
 		OutputsDirectory,
 		"kubeconfigs/clusters/management/container.yaml",
 	)
+	// The Local cluster's kubeconfig for other machines, written when it has a LAN address.
+	OutputPathManagementClusterLANKubeconfig = path.Join(
+		OutputsDirectory,
+		"kubeconfigs/clusters/management/lan.yaml",
+	)
 
 	OutputPathMainClusterKubeconfig = path.Join(OutputsDirectory, "kubeconfigs/clusters/main.yaml")
 
@@ -239,6 +244,7 @@ func UseOutputsHome(home string) {
 		home,
 		"kubeconfigs/management/container.yaml",
 	)
+	OutputPathManagementClusterLANKubeconfig = path.Join(home, "kubeconfigs/management/lan.yaml")
 	OutputPathMainClusterKubeconfig = path.Join(home, "kubeconfigs/main.yaml")
 	OutputPathJWKSDocument = path.Join(home, "workload-identity/openid-provider/jwks.json")
 }

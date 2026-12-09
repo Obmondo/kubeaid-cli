@@ -5,10 +5,14 @@ package core
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
@@ -32,6 +36,19 @@ func useBootstrapGlobals(t *testing.T, provider string, generalConfig *config.Ge
 		globals.CloudProvider = &hetzner.Hetzner{}
 	}
 	config.ParsedGeneralConfig = generalConfig
+}
+
+func writeKubeconfigWithServer(t *testing.T, server string) string {
+	t.Helper()
+
+	kubeconfig := clientcmdapi.NewConfig()
+	kubeconfig.Clusters["test"] = &clientcmdapi.Cluster{Server: server}
+	kubeconfig.Contexts["test"] = &clientcmdapi.Context{Cluster: "test"}
+	kubeconfig.CurrentContext = "test"
+
+	path := filepath.Join(t.TempDir(), "kubeconfig.yaml")
+	require.NoError(t, clientcmd.WriteToFile(*kubeconfig, path))
+	return path
 }
 
 // Each count is the number of bar.Describe calls BootstrapCluster makes for
@@ -102,7 +119,9 @@ func TestBootstrapStepCount(t *testing.T) {
 }
 
 func TestGeneralNextStepsLinesWarnWhenTheClusterDidNotAnswer(t *testing.T) {
-	useBootstrapGlobals(t, constants.CloudProviderLocal, &config.GeneralConfig{})
+	useBootstrapGlobals(t, constants.CloudProviderLocal, &config.GeneralConfig{
+		Cloud: config.CloudConfig{Local: &config.LocalConfig{}},
+	})
 
 	const warning = "The cluster didn't answer"
 
@@ -114,6 +133,56 @@ func TestGeneralNextStepsLinesWarnWhenTheClusterDidNotAnswer(t *testing.T) {
 	assert.Contains(t, unreachable, warning)
 	assert.Less(t, strings.Index(unreachable, warning), strings.Index(unreachable, "export KUBECONFIG="),
 		"the warning must come before the commands it's about")
+}
+
+func TestLANAccessLines(t *testing.T) {
+	tests := []struct {
+		name, lanAddress, hostServer, lanServer, want string
+	}{
+		{name: "local only", hostServer: "https://127.0.0.1:35993"},
+		{
+			name: "cluster created with the lanAddress", lanAddress: "192.168.1.251",
+			hostServer: "https://127.0.0.1:35993", lanServer: "https://192.168.1.251:35993",
+			want: "Other machines on your LAN: use a copy of",
+		},
+		{
+			name: "lanAddress set after the cluster was created", lanAddress: "192.168.1.251",
+			hostServer: "https://127.0.0.1:35993", want: "created before lanAddress was 192.168.1.251",
+		},
+		{
+			name: "older cluster on 0.0.0.0", hostServer: "https://0.0.0.0:35993",
+			want: "listens on every network interface",
+		},
+		{
+			name: "lanAddress changed", lanAddress: "192.168.1.252",
+			hostServer: "https://127.0.0.1:35993", lanServer: "https://192.168.1.251:35993",
+			want: "still listens on the LAN at 192.168.1.251, not at lanAddress 192.168.1.252",
+		},
+		{
+			name:       "lanAddress removed",
+			hostServer: "https://127.0.0.1:35993", lanServer: "https://192.168.1.251:35993",
+			want: "still listens on the LAN at 192.168.1.251, lanAddress is no longer set",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			useBootstrapGlobals(t, constants.CloudProviderLocal, &config.GeneralConfig{
+				Cloud: config.CloudConfig{Local: &config.LocalConfig{LANAddress: tc.lanAddress}},
+			})
+
+			lanKubeconfig := filepath.Join(t.TempDir(), "lan.yaml")
+			if tc.lanServer != "" {
+				lanKubeconfig = writeKubeconfigWithServer(t, tc.lanServer)
+			}
+			lines := strings.Join(lanAccessLines(writeKubeconfigWithServer(t, tc.hostServer), lanKubeconfig), "\n")
+			if tc.want == "" {
+				assert.Empty(t, lines)
+				return
+			}
+			assert.Contains(t, lines, tc.want)
+		})
+	}
 }
 
 // 'devenv create' has no closing panel, so on Local it must still print how

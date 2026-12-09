@@ -234,6 +234,50 @@ func TestValidateConfigs(t *testing.T) {
 	}
 }
 
+// A hand-edited lanAddress that fails says why, not only that the lan_address tag failed.
+func TestValidateConfigsLocalLANAddress(t *testing.T) {
+	stubK8sVersionDeps(t)
+
+	tests := []struct {
+		name       string
+		lanAddress string
+		wantErrSub string
+	}{
+		{name: "unset: only this machine", lanAddress: ""},
+		{name: "LAN IP", lanAddress: "192.168.1.251"},
+		{
+			name:       "loopback",
+			lanAddress: "127.0.0.1",
+			wantErrSub: `cloud.local.lanAddress: "127.0.0.1" only works on this machine`,
+		},
+		{
+			name:       "stray space",
+			lanAddress: " 192.168.1.251",
+			wantErrSub: `cloud.local.lanAddress: " 192.168.1.251" isn't an IPv4 address or a hostname`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			general := minimalLocalConfig("acme")
+			general.Cloud.Local.LANAddress = tc.lanAddress
+			withParsedConfig(t, general, &config.SecretsConfig{})
+
+			origProvider := globals.CloudProviderName
+			t.Cleanup(func() { globals.CloudProviderName = origProvider })
+			globals.CloudProviderName = constants.CloudProviderLocal
+
+			err := validateConfigs(context.Background())
+			if tc.wantErrSub != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErrSub)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestValidateConfigsHetznerControlPlaneLoadBalancerEndpoint(t *testing.T) {
 	stubK8sVersionDeps(t)
 

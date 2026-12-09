@@ -724,6 +724,7 @@ See GeneralConfig.KubeaidStoragectl for when to set it.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
+| lanAddress | `string` |  | Address other machines on the LAN reach this one on. Empty means only this machine.<br> |
 
 ## NetBirdClusterProxyConfig
 

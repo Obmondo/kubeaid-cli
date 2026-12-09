@@ -8,7 +8,10 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -47,6 +50,10 @@ type (
 
 		ControlPlaneHostname,
 		ControlPlaneLBBootstrapPublicIP string
+
+		// Empty keeps k3d's defaults.
+		APIHostIP,
+		APIHost string
 
 		WorkloadIdentity *WorkloadIdentity
 	}
@@ -125,6 +132,8 @@ type createK3DClusterParams struct {
 	ConfigPath              string
 	HostKubeconfigPath      string
 	ContainerKubeconfigPath string
+	// Empty unless the cluster can have a LAN address.
+	LANKubeconfigPath string
 }
 
 /*
@@ -146,15 +155,19 @@ Keep in mind :
 	(1) From inside the container, we can access the K3D cluster's API server using
 	    https://k3d-management-cluster-server-0:6443.
 
-	(2) And from outside the container, we can use https://0.0.0.0:<whatever the random port is>.
+	(2) And from outside the container, we can use the address in the host kubeconfig.
 */
 func CreateK3DCluster(ctx context.Context, name string) error {
-	return createK3DClusterWithParams(ctx, name, &createK3DClusterParams{
+	params := &createK3DClusterParams{
 		Runtime:                 DockerRuntime,
 		ConfigPath:              constants.OutputPathManagementClusterK3DConfig,
 		HostKubeconfigPath:      constants.OutputPathManagementClusterHostKubeconfig,
 		ContainerKubeconfigPath: constants.OutputPathManagementClusterContainerKubeconfig,
-	})
+	}
+	if globals.CloudProviderName == constants.CloudProviderLocal {
+		params.LANKubeconfigPath = constants.OutputPathManagementClusterLANKubeconfig
+	}
+	return createK3DClusterWithParams(ctx, name, params)
 }
 
 func createK3DClusterWithParams(ctx context.Context, name string, params *createK3DClusterParams) error {
@@ -172,10 +185,13 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 		return fmt.Errorf("creating intermediate dirs for k3d kubeconfig: %w", err)
 	}
 
-	// Create the K3D management cluster's host kubeconfig.
-	// Use https://0.0.0.0:<whatever the random port is> as the API server address.
+	// Create the K3D cluster's host kubeconfig.
 	if err := params.Runtime.WriteKubeconfig(ctx, name, params.HostKubeconfigPath); err != nil {
 		return fmt.Errorf("writing k3d cluster kubeconfig: %w", err)
+	}
+
+	if err := splitLANKubeconfig(params.HostKubeconfigPath, params.LANKubeconfigPath, name); err != nil {
+		return fmt.Errorf("writing LAN kubeconfig: %w", err)
 	}
 
 	// For management cluster's in-container kubeconfig, copy and modify the
@@ -192,6 +208,52 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 	}
 
 	return nil
+}
+
+// The CLI uses 127.0.0.1, so it keeps working if the LAN address changes or stops resolving.
+func splitLANKubeconfig(hostPath, lanPath, clusterName string) error {
+	if lanPath == "" {
+		return nil
+	}
+
+	kubeConfig, err := clientcmd.LoadFromFile(hostPath)
+	if err != nil {
+		return fmt.Errorf("loading host kubeconfig %q: %w", hostPath, err)
+	}
+	cluster, ok := kubeConfig.Clusters["k3d-"+clusterName]
+	if !ok {
+		return nil
+	}
+	serverURL, err := url.Parse(cluster.Server)
+	if err != nil {
+		return fmt.Errorf("parsing server %q: %w", cluster.Server, err)
+	}
+	if !IsLANHost(serverURL.Hostname()) {
+		if err := os.Remove(lanPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("removing old LAN kubeconfig: %w", err)
+		}
+		return nil
+	}
+
+	if err := utils.CreateIntermediateDirsForFile(lanPath); err != nil {
+		return fmt.Errorf("creating intermediate dirs for LAN kubeconfig: %w", err)
+	}
+	if err := clientcmd.WriteToFile(*kubeConfig, lanPath); err != nil {
+		return fmt.Errorf("writing LAN kubeconfig to %q: %w", lanPath, err)
+	}
+
+	cluster.Server = "https://" + net.JoinHostPort("127.0.0.1", serverURL.Port())
+	return clientcmd.WriteToFile(*kubeConfig, hostPath)
+}
+
+// 0.0.0.0 counts as local: older clusters have it, and it only works on this machine.
+func IsLANHost(host string) bool {
+	switch host {
+	case "", "0.0.0.0", "localhost":
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
 }
 
 // writeContainerKubeconfig copies the host kubeconfig to a container-accessible
@@ -261,6 +323,14 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath, 
 
 		ControlPlaneHostname:            globals.ControlPlaneHostname,
 		ControlPlaneLBBootstrapPublicIP: globals.ControlPlaneLBBootstrapPublicIP,
+	}
+	// On Local, only this machine reaches the API unless there's a LAN address.
+	if globals.CloudProviderName == constants.CloudProviderLocal {
+		k3dConfigTemplateValues.APIHostIP = "127.0.0.1"
+		if lanAddress := config.ParsedGeneralConfig.Cloud.Local.LANAddress; lanAddress != "" {
+			k3dConfigTemplateValues.APIHostIP = "0.0.0.0"
+			k3dConfigTemplateValues.APIHost = lanAddress
+		}
 	}
 	// AKS clusters skip the workload-identity mounts : CAPZ authenticates with
 	// the AAD service principal directly, so the management cluster hosts no

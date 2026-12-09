@@ -287,6 +287,7 @@ func applyCloudConfigToPromptedConfig(cloud *config.CloudConfig, cfg *PromptedCo
 		}
 	case cloud.Local != nil:
 		cfg.CloudProvider = constants.CloudProviderLocal
+		cfg.LocalLANAddress = cloud.Local.LANAddress
 	}
 }
 

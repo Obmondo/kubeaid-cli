@@ -8,6 +8,16 @@ metadata:
 
 network: k3d-{{ .Name }}
 
+{{- if .APIHostIP }}
+
+# k3d adds the host to the API cert and the kubeconfig.
+kubeAPI:
+  {{- if .APIHost }}
+  host: "{{ .APIHost }}"
+  {{- end }}
+  hostIP: "{{ .APIHostIP }}"
+{{- end }}
+
 {{- if and .ControlPlaneHostname .ControlPlaneLBBootstrapPublicIP }}
 hostAliases:
   - ip: {{ .ControlPlaneLBBootstrapPublicIP }}
