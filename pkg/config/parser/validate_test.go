@@ -1658,14 +1658,35 @@ func TestValidateKubeaidConfigRepoURL(t *testing.T) {
 }
 
 func TestValidateSeparateGitKeys(t *testing.T) {
+	ctx := context.Background()
 	argoCDKey := config.SSHKeyPairConfig{PrivateKeyFilePath: "~/.ssh/kubeaid-demo-argocd"}
-
 	samePath := config.GitConfig{SSHKeyPairConfig: &config.SSHKeyPairConfig{PrivateKeyFilePath: "~/.ssh/kubeaid-demo-argocd"}}
-	assert.ErrorContains(t, validateSeparateGitKeys(samePath, argoCDKey), "must be read-only")
+
+	t.Run("bootstrap refuses one key for both", func(t *testing.T) {
+		resetRejectSharedGitKey(t)
+		RejectSharedGitKey = true
+		assert.ErrorContains(t, validateSeparateGitKeys(ctx, samePath, argoCDKey), "must be read-only")
+	})
+
+	// A cluster made with one key must still be upgraded, recovered or deleted.
+	t.Run("other commands warn", func(t *testing.T) {
+		resetRejectSharedGitKey(t)
+		RejectSharedGitKey = false
+		printed := captureOperatorOutput(t)
+		assert.NoError(t, validateSeparateGitKeys(ctx, samePath, argoCDKey))
+		assert.Contains(t, printed.String(), "must be read-only")
+		assert.Contains(t, printed.String(), "`cluster bootstrap` refuses")
+	})
 
 	pushKey := config.GitConfig{SSHKeyPairConfig: &config.SSHKeyPairConfig{PrivateKeyFilePath: "~/.ssh/kubeaid-demo-push"}}
-	assert.NoError(t, validateSeparateGitKeys(pushKey, argoCDKey))
+	assert.NoError(t, validateSeparateGitKeys(ctx, pushKey, argoCDKey))
 
 	agent := config.GitConfig{SSHKeyPairConfig: &config.SSHKeyPairConfig{UseSSHAgent: true}}
-	assert.NoError(t, validateSeparateGitKeys(agent, argoCDKey))
+	assert.NoError(t, validateSeparateGitKeys(ctx, agent, argoCDKey))
+}
+
+func resetRejectSharedGitKey(t *testing.T) {
+	t.Helper()
+	prev := RejectSharedGitKey
+	t.Cleanup(func() { RejectSharedGitKey = prev })
 }

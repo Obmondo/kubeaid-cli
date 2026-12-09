@@ -127,7 +127,7 @@ func validateConfigFields(
 		},
 		func() error { return validateKubeaidConfigRepoURL(generalConfig.Forks.KubeaidConfigFork.URL) },
 		func() error {
-			return validateSeparateGitKeys(generalConfig.Git, generalConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig)
+			return validateSeparateGitKeys(ctx, generalConfig.Git, generalConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig)
 		},
 		func() error { return validateAdditionalUsers(generalConfig.Cluster.AdditionalUsers) },
 		func() error { return validateKnownHostsEntries(ctx, generalConfig.Git.KnownHosts) },
@@ -152,17 +152,25 @@ func validateKubeaidConfigRepoURL(repoURL string) error {
 	return nil
 }
 
+// RejectSharedGitKey makes a push key that is also ArgoCD's key fail validation. Only `cluster bootstrap`
+// sets it : the other commands warn, so a cluster made with one key can still be upgraded, recovered or deleted.
+var RejectSharedGitKey bool
+
 // ArgoCD's key goes into the cluster and must stay read-only, so it can't also be the push key.
-func validateSeparateGitKeys(gitConfig config.GitConfig, argoCDKey config.SSHKeyPairConfig) error {
+func validateSeparateGitKeys(ctx context.Context, gitConfig config.GitConfig, argoCDKey config.SSHKeyPairConfig) error {
 	if gitConfig.SSHKeyPairConfig == nil || gitConfig.UseSSHAgent || gitConfig.PrivateKeyFilePath == "" {
 		return nil
 	}
 	if !utils.SamePath(gitConfig.PrivateKeyFilePath, argoCDKey.PrivateKeyFilePath) {
 		return nil
 	}
-	return fmt.Errorf("git.privateKeyFilePath and cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath "+
-		"are both %s. ArgoCD's key goes into the cluster and must be read-only, so push with a separate key",
-		gitConfig.PrivateKeyFilePath)
+	shared := fmt.Sprintf("git.privateKeyFilePath and cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath "+
+		"are both %s. ArgoCD's key goes into the cluster and must be read-only", gitConfig.PrivateKeyFilePath)
+	if RejectSharedGitKey {
+		return errors.New(shared + ", so push with a separate key")
+	}
+	warnOperator(ctx, shared+". Proceeding, but push with a separate key : `cluster bootstrap` refuses this")
+	return nil
 }
 
 // validateACMEDNS01 enforces the cross-field requirements of the
