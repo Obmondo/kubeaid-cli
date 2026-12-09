@@ -33,6 +33,14 @@ cat ~/.ssh/kubeaid-<cluster>-argocd.pub ~/.ssh/kubeaid-<cluster>-push.pub
 Add both public keys to your `kubeaid-config` repository as deploy keys. The
 push key needs write access, the Argo CD key must not have it.
 
+On GitHub, when [`gh`](https://cli.github.com/) is installed and logged in,
+`config generate` asks **Add both keys to `<owner>/<repo>` with gh?** at the
+end. On yes it runs `gh repo deploy-key add` for each, with write access off for
+the Argo CD key and on for the push key. It uses your own `gh` login and stores
+nothing. GitHub removes keys added this way if that `gh` token is revoked. A
+key `gh` refuses, a key from your SSH agent, or a no, is printed to add by hand
+as below.
+
 | Host | Where | Write access setting |
 |---|---|---|
 | GitHub | Repository → **Settings** → **Deploy keys** → **Add deploy key** | **Allow write access** |
@@ -45,7 +53,8 @@ change the access of a key you already added: delete it and add it again.
 ## When bootstrap stops
 
 Bootstrap checks both keys first, before it creates a cluster or any cloud
-resources. If a check fails, it stops and says why: the key isn't on the
+resources. `kubeaid-cli config check` runs the same checks on their own, and
+lists every result instead of stopping at the first. If a check fails, it stops and says why: the key isn't on the
 repository, the URL is wrong, the host key isn't in `git.knownHosts`, or the
 Git server can't be reached.
 

@@ -116,7 +116,9 @@ On GitHub, open your `kubeaid-config` repository, go to **Settings** →
 | `kubeaid-demo-argocd` | The line from `~/.ssh/kubeaid-demo-argocd.pub` | Off |
 | `kubeaid-demo-push` | The line from `~/.ssh/kubeaid-demo-push.pub` | On |
 
-If the printout scrolled away, print the keys again:
+With [`gh`](https://cli.github.com/) installed and logged in, `config generate`
+offers to add both for you at the end; skip this step if you said yes and it
+printed `✓ Added` for each. If the printout scrolled away, print the keys again:
 
 ```sh
 cat ~/.ssh/kubeaid-demo-argocd.pub ~/.ssh/kubeaid-demo-push.pub
@@ -125,7 +127,13 @@ cat ~/.ssh/kubeaid-demo-argocd.pub ~/.ssh/kubeaid-demo-push.pub
 Argo CD reads the repository with the first key. The CLI pushes with the
 second. Bootstrap checks both before it creates the cluster. It stops with the
 key to add if one is missing or the push key can't push, and warns if the Argo
-CD key can push. See [Git and SSH keys](git-ssh-keys.md) for the details.
+CD key can push. To run those checks now, without creating anything:
+
+```sh
+kubeaid-cli config check --configs-directory "$DEMO_DIR"
+```
+
+See [Git and SSH keys](git-ssh-keys.md) for the details.
 
 ## 4. Bootstrap
 
@@ -147,9 +155,10 @@ What happens:
 2. It installs Sealed Secrets, renders the cluster's configuration into the
    clone, and pushes it to a new branch named `kubeaid-<cluster>-<timestamp>`.
 3. It prints a box with a GitHub compare URL and waits. Open the URL, create
-   the pull request, merge it with **Create a merge commit**, then press
-   ENTER in the terminal. The CLI checks that its commit is on the default
-   branch and asks again if it is not. **Squash and merge** and **Rebase and
+   the pull request and merge it with **Create a merge commit**. With the push
+   key file, the CLI checks every 10 seconds and carries on once its commit is
+   on the default branch. With your SSH agent, press ENTER in the terminal once
+   you've merged; the CLI checks then, and asks again if the commit isn't there. **Squash and merge** and **Rebase and
    merge** put new commits on the default branch instead, so the check never
    passes.
 4. It installs Argo CD, which reads the merged configuration with the deploy
@@ -252,7 +261,7 @@ rm ~/.ssh/kubeaid-demo-argocd ~/.ssh/kubeaid-demo-argocd.pub \
 | `ArgoCD's deploy key can't read …` | The `argocd` key isn't on the repository. See [3. Add the deploy keys](#3-add-the-deploy-keys) |
 | `kubeaid-cli can't push to …` | The `push` key isn't on the repository, or has **Allow write access** off. GitHub can't change that on an existing key: delete it and add it again with the box ticked |
 | `this kubeaid-cli runs Kubernetes … on Local` | The minor version in `cluster.k8sVersion` isn't built into this kubeaid-cli. Set it to one of the listed versions, or update kubeaid-cli. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
-| `✗ Commit … isn't on "<branch>" yet` after you merged | The pull request was merged with **Squash and merge** or **Rebase and merge**, so the CLI's commit never reaches the default branch. Merge with **Create a merge commit** |
+| `✗ Commit … isn't on "<branch>" yet` after you merged, or the CLI keeps waiting after the merge | The pull request was merged with **Squash and merge** or **Rebase and merge**, so the CLI's commit never reaches the default branch. Merge with **Create a merge commit** |
 | `ssh: unable to authenticate` while cloning or pushing | GitHub doesn't accept the push key. See [Git and SSH keys](git-ssh-keys.md) |
 
 More recovery paths are in [Troubleshooting](troubleshooting.md).
