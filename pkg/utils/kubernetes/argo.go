@@ -119,7 +119,7 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 	}
 
 	// Install the ArgoCD Helm chart. Pass the rendered values-argocd.yaml
-	// from the kubeaid-config fork so the initial install gets the same
+	// from the kubeaid-config repo so the initial install gets the same
 	// configs.ssh.knownHosts payload that the argocd Application will use
 	// on self-sync — keeping argocd-ssh-known-hosts-cm populated before
 	// the first root-app clone of a private git server.
@@ -1338,7 +1338,7 @@ func getArgoCDAdminPassword(ctx context.Context, clusterClient client.Client) (s
 }
 
 // argoCDHelmValues points helm at the rendered values-argocd.yaml from the
-// kubeaid-config fork. This keeps the initial install's values in sync with
+// kubeaid-config repo. This keeps the initial install's values in sync with
 // the argocd Application's values (same source of truth, same keys), so
 // configs.ssh.knownHosts — derived from user-supplied git.knownHosts in
 // general.yaml — is applied before ArgoCD's first root-app clone.

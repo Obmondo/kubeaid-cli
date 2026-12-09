@@ -25,7 +25,11 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
+
+var errSSHKeyHasPassphrase = errors.New("this SSH private key has a passphrase, which kubeaid-cli can't ask for. " +
+	"Use a key without one. For your own Git key, you can instead load it with ssh-add and set git.useSSHAgent: true")
 
 func hydrateSSHKeyPairConfigs() {
 	generalConfig := config.ParsedGeneralConfig
@@ -193,7 +197,7 @@ func askForSSHPrivateKeyPath(ctx context.Context) string {
 // not a readable SSH private key — better to correct it here than to accept it
 // and fail on the next line.
 func runSSHPrivateKeyPathForm(path *string) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Path to your SSH private key:").
@@ -204,9 +208,6 @@ func runSSHPrivateKeyPathForm(path *string) error {
 	).Run()
 }
 
-// validateSSHPrivateKeyAtPath checks the answer names a key this run can
-// actually use. Encrypted keys pass: the passphrase is supplied later, the
-// same allowance pkg/config/prompt makes.
 func validateSSHPrivateKeyAtPath(path string) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("a path is required")
@@ -225,7 +226,7 @@ func validateSSHPrivateKeyAtPath(path string) error {
 	if _, err := ssh.ParseRawPrivateKey(privateKey); err != nil {
 		var missingPassphrase *ssh.PassphraseMissingError
 		if errors.As(err, &missingPassphrase) {
-			return nil
+			return errSSHKeyHasPassphrase
 		}
 		return fmt.Errorf("%s is not an SSH private key: %w", absolutePath, err)
 	}
@@ -268,6 +269,8 @@ func hydrateSSHKeyPairFromFile(sshKeyPairConfig *config.SSHKeyPairConfig) {
 
 	// Parse the SSH private key.
 	parsedPrivateKey, err := ssh.ParseRawPrivateKey(privateKey)
+	var passphraseMissing *ssh.PassphraseMissingError
+	assert.Assert(ctx, !errors.As(err, &passphraseMissing), errSSHKeyHasPassphrase.Error())
 	assert.AssertErrNil(ctx, err, "Failed to parse SSH private key")
 
 	// Get the public key and fingerprint,

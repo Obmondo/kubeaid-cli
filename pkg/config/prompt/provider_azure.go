@@ -17,6 +17,8 @@ import (
 
 	"github.com/charmbracelet/huh"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 const (
@@ -70,7 +72,7 @@ func rsaPublicKeyFromPrivateKeyFile(path string) string {
 	if path == "" {
 		return ""
 	}
-	contents, err := os.ReadFile(path)
+	contents, err := os.ReadFile(expandTilde(path))
 	if err != nil {
 		return ""
 	}
@@ -105,7 +107,7 @@ func (p *azurePrompter) postProcess(cfg *PromptedConfig) error {
 	}
 
 	sshPublicKeyPath := defaultAzureSSHPublicKeyPath
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("VM SSH public key file (RSA):").
@@ -268,7 +270,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 	// replica choice (Azure runs the control plane), no storage account (it
 	// only hosts the self-managed workload-identity OIDC provider), and no
 	// SSH / OIDC-issuer keys.
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[bool]().
 				Title("Control plane:").
@@ -326,7 +328,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 		return cfg.AzureAKS
 	})
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		credGroup.Title("Azure credentials").Description("Step 3/4 (cont.)"),
 		selfManagedGroup,
 	).Run()
@@ -363,7 +365,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 		cfg.AzurePrincipalID = principalID
 	}
 	if cfg.AzurePrincipalID == "" {
-		if err := huh.NewForm(
+		if err := ui.NewForm(
 			huh.NewGroup(
 				huh.NewInput().
 					Title("AAD service principal object ID:").

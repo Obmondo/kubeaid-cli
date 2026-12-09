@@ -5,6 +5,7 @@ package prompt_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -77,6 +79,19 @@ func setupDummySSHKey(t *testing.T) string {
 
 	dst := filepath.Join(t.TempDir(), "dummy_key.pem")
 	require.NoError(t, os.WriteFile(dst, data, 0o600)) //nolint:gosec // dst is under t.TempDir().
+	return dst
+}
+
+// setupPushKey writes a new ed25519 key, so a flow never pushes with the ArgoCD key.
+func setupPushKey(t *testing.T) string {
+	t.Helper()
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	block, err := ssh.MarshalPrivateKey(privateKey, "e2e-push")
+	require.NoError(t, err)
+
+	dst := filepath.Join(t.TempDir(), "push_key")
+	require.NoError(t, os.WriteFile(dst, pem.EncodeToMemory(block), 0o600))
 	return dst
 }
 
@@ -145,7 +160,7 @@ type console struct {
 }
 
 // newConsole starts the binary under a PTY and returns the console for driving prompts.
-func newConsole(t *testing.T, binary, outputDir string) (*console, *exec.Cmd) {
+func newConsole(t *testing.T, binary, outputDir string, extraEnv ...string) (*console, *exec.Cmd) {
 	t.Helper()
 
 	cmd := exec.Command(binary, outputDir) //nolint:gosec // test-only fixed binary path.
@@ -154,7 +169,7 @@ func newConsole(t *testing.T, binary, outputDir string) (*console, *exec.Cmd) {
 	// and point HOME at a scratch dir so ~/.aws and ~/.ssh lookups come up
 	// empty.
 	env := filterEnv(os.Environ(), "SSH_AUTH_SOCK", "HOME")
-	cmd.Env = append(env, "HOME="+t.TempDir())
+	cmd.Env = append(append(env, "HOME="+t.TempDir()), extraEnv...)
 
 	ptmx, err := pty.Start(cmd)
 	require.NoError(t, err)
@@ -201,22 +216,27 @@ func newConsole(t *testing.T, binary, outputDir string) (*console, *exec.Cmd) {
 	return c, cmd
 }
 
+// Colour codes: lipgloss styles some text a rune at a time in a colour terminal, which splits the words.
+var sgrPattern = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
+
+// output is what the binary printed so far, without colour codes.
+func (c *console) output() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return sgrPattern.ReplaceAllString(c.buf.String(), "")
+}
+
 // expectString waits until the accumulated output contains the given substring.
 func (c *console) expectString(s string) {
 	c.t.Helper()
 	deadline := time.After(30 * time.Second)
 	for {
-		c.mu.Lock()
-		found := strings.Contains(c.buf.String(), s)
-		c.mu.Unlock()
-		if found {
+		if strings.Contains(c.output(), s) {
 			return
 		}
 		select {
 		case <-deadline:
-			c.mu.Lock()
-			output := c.buf.String()
-			c.mu.Unlock()
+			output := c.output()
 			c.t.Fatalf("timed out waiting for %q\n\naccumulated output:\n%s", s, output)
 		case <-time.After(50 * time.Millisecond):
 			// poll again
@@ -230,9 +250,7 @@ func (c *console) expectAnyString(values ...string) string {
 	c.t.Helper()
 	deadline := time.After(30 * time.Second)
 	for {
-		c.mu.Lock()
-		out := c.buf.String()
-		c.mu.Unlock()
+		out := c.output()
 		for _, v := range values {
 			if strings.Contains(out, v) {
 				return v

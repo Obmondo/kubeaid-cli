@@ -491,13 +491,12 @@ See docs/architecture/hetzner-bare-metal-network-surface.md.</p>
 
 ## ForksConfig
 
-<p>KubeAid and KubeAid Config repository specific details.
-We require the KubeAid and KubeAid Config repositories to be hosted in the same Git server.</p>
+<p>The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| kubeaid | [`KubeAidForkConfig`](#kubeaidforkconfig) |  | KubeAid repository specific details.<br> |
-| kubeaidConfig | [`KubeaidConfigForkConfig`](#kubeaidconfigforkconfig) |  | KubeAid Config repository specific details.<br> |
+| kubeaid | [`KubeAidForkConfig`](#kubeaidforkconfig) |  | The KubeAid repo: Obmondo's, or a copy of it.<br> |
+| kubeaidConfig | [`KubeaidConfigForkConfig`](#kubeaidconfigforkconfig) |  | Your kubeaid-config repo, which kubeaid-cli pushes the cluster's config to.<br> |
 
 ## GeneralConfig
 
@@ -506,7 +505,7 @@ We require the KubeAid and KubeAid Config repositories to be hosted in the same 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | git | [`GitConfig`](#gitconfig) |  | Git server specific details.<br> |
-| forkURLs | [`ForksConfig`](#forksconfig) |  | KubeAid and KubeAid Config repository specific details.<br>The KubeAid and KubeAid Config repositories must be hosted in the same Git server.<br> |
+| forkURLs | [`ForksConfig`](#forksconfig) |  | The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.<br> |
 | cluster | [`ClusterConfig`](#clusterconfig) |  | Kubernetes specific details.<br> |
 | cloud | [`CloudConfig`](#cloudconfig) |  | Cloud provider specific details.<br> |
 | kubePrometheus | [`KubePrometheusConfig`](#kubeprometheusconfig) |  | Kube Prometheus installation specific details.<br> |
@@ -757,12 +756,12 @@ re-encryption noise that produced spurious PRs on every run.</p>
 
 ## KubeAidForkConfig
 
-<p>KubeAid repository specific details.</p>
+<p>The KubeAid repo.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| url | `string` |  | KubeAid repository SSH URL.<br> |
-| version | `string` |  | KubeAid git ref (tag / branch / commit).<br> |
+| url | `string` |  | KubeAid repo URL. kubeaid-cli only reads it, so a public HTTPS URL works.<br> |
+| version | `string` |  | KubeAid tag or branch.<br> |
 
 ## KubePrometheusConfig
 
@@ -775,11 +774,11 @@ re-encryption noise that produced spurious PRs on every run.</p>
 
 ## KubeaidConfigForkConfig
 
-<p>KubeAid Config repository specific details.</p>
+<p>Your kubeaid-config repo.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| url | `string` |  | KubeAid Config repository SSH URL.<br> |
+| url | `string` |  | kubeaid-config repo SSH URL. kubeaid-cli pushes to it, over SSH only.<br> |
 | directory | `string` |  | Name of the directory inside your KubeAid Config repository's k8s folder, where the KubeAid<br>Config files for this cluster will be contained.<br><br>When not specified, the directory name will default to the cluster name.<br><br>So, suppose your cluster name is 'staging'. Then, the directory name will default to<br>'staging'. Or you can customize it to something like 'staging.qa'.<br> |
 
 ## KubeaidStoragectlConfig

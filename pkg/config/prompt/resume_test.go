@@ -285,7 +285,7 @@ func TestAWSProviderPromptStateDoesNotDependOnEnvOrGitSSH(t *testing.T) {
 
 	cfg := completePromptedConfig(constants.CloudProviderAWS)
 	cfg.KubeaidConfigDeployKeyPath = ""
-	cfg.AWSSSHKeyName = ""
+	cfg.AWSSSHKeyName = "demo-nodes"
 	cfg.AWSRegion = testAWSRegion
 	cfg.AWSCPInstanceType = testAWSCPInstanceType
 	cfg.AWSCPReplicas = "3"
@@ -296,7 +296,10 @@ func TestAWSProviderPromptStateDoesNotDependOnEnvOrGitSSH(t *testing.T) {
 	assert.True(t, state.ProviderCredentials)
 	assert.False(t, state.GitSSH)
 	assert.False(t, missingProviderPromptConfig(cfg))
-	assert.True(t, missingProviderRenderedConfig(cfg))
+
+	// The key pair name is an AWS question now, not taken from a key file's name.
+	cfg.AWSSSHKeyName = ""
+	assert.True(t, missingProviderPromptConfig(cfg))
 }
 
 func completePromptedConfig(cloudProvider string) *PromptedConfig {
@@ -306,6 +309,7 @@ func completePromptedConfig(cloudProvider string) *PromptedConfig {
 		K8sVersion:                 "v1.33.0",
 		SSHUsername:                "git",
 		UseSSHAgent:                true,
+		HetznerUseSSHAgent:         true,
 		KubeaidForkURL:             "https://github.com/Obmondo/KubeAid.git",
 		KubeaidVersion:             "v1.2.3",
 		KubeaidConfigForkURL:       "git@example.com:org/config.git",

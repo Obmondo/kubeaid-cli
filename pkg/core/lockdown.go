@@ -31,6 +31,7 @@ import (
 	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 const (
@@ -282,7 +283,7 @@ func promptLockdownConfirm(accessLine string) error {
 	)
 
 	proceed := false
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Host Firewall Lockdown Summary").

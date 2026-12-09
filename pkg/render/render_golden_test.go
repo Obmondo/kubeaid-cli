@@ -129,6 +129,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "31.0.4",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -161,6 +162,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "31.0.4",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -211,6 +213,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "29.0.9",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -259,6 +262,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "29.0.9",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -317,6 +321,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "29.0.9",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -533,6 +538,24 @@ func TestRenderAlwaysEmitsGitKeyPathWithoutAgent(t *testing.T) {
 		assert.NotContains(t, string(general), "\n  privateKeyFilePath:",
 			"an agent operator has no key file, so the line would be a lie")
 	})
+}
+
+// kubeaid-cli can push with a deploy key file while Hetzner's servers still take the agent's key.
+func TestRenderGitKeyFileWithHetznerAgent(t *testing.T) {
+	var cfg PromptedConfig
+	for _, c := range goldenCases() {
+		if c.name == "hetzner-hcloud-workload" {
+			cfg = *c.cfg
+		}
+	}
+	require.Equal(t, "hetzner", cfg.CloudProvider)
+	cfg.UseSSHAgent = false
+	cfg.SSHKeyPath = "/home/op/.ssh/kubeaid-demo-push"
+
+	general, _, err := Render(&cfg)
+	require.NoError(t, err)
+	assert.Contains(t, string(general), "\n  useSSHAgent: false\n  privateKeyFilePath: /home/op/.ssh/kubeaid-demo-push\n")
+	assert.Contains(t, string(general), "\n      useSSHAgent: true\n")
 }
 
 func TestStripTrailingWhitespace(t *testing.T) {

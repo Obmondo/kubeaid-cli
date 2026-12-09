@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 type bareMetalPrompter struct{}
@@ -148,7 +149,7 @@ func addBareMetalHostLoop(cfg *PromptedConfig, r role) error {
 		}
 
 		host := ""
-		if err := huh.NewForm(
+		if err := ui.NewForm(
 			huh.NewGroup(
 				huh.NewInput().
 					TitleFunc(func() string {
@@ -213,7 +214,7 @@ func promptAddBareMetalHost(cfg *PromptedConfig, r role) (bool, error) {
 	}
 
 	var addAnother bool
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title(title).
@@ -249,7 +250,7 @@ func validateBareMetalHostAddress(cfg *PromptedConfig) func(string) error {
 }
 
 func noteEvenControlPlaneCount(count int) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Even control-plane count").
@@ -265,7 +266,7 @@ func promptBareMetalNodeGroupName(cfg *PromptedConfig) error {
 	if cfg.BareMetalNodeGroupName == "" {
 		cfg.BareMetalNodeGroupName = defaultWorkerNodeGroupName
 	}
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Worker node-group name:").
@@ -286,7 +287,7 @@ func promptGenericBareMetalEndpoint(cfg *PromptedConfig) error {
 		cfg.BareMetalEndpointHost = cfg.BareMetalControlPlaneHosts[0]
 	}
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Control-plane endpoint (DNS name or IP):").

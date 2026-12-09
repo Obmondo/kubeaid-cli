@@ -33,6 +33,10 @@ func TestRSAPublicKeyFromPrivateKeyFile(t *testing.T) {
 	material := rsaPublicKeyFromPrivateKeyFile(rsaPath)
 	assert.True(t, strings.HasPrefix(material, "ssh-rsa "), "expected an ssh-rsa line, got %q", material)
 
+	// The prompt keeps ~ in paths until the end, so a ~ path must work too.
+	t.Setenv("HOME", dir)
+	assert.Equal(t, material, rsaPublicKeyFromPrivateKeyFile("~/rsa_key"))
+
 	// An ed25519 deploy key can't be provisioned onto Azure VMs — the caller
 	// must fall back to prompting.
 	_, ed25519Key, err := ed25519.GenerateKey(rand.Reader)

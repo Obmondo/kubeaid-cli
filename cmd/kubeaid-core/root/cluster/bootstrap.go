@@ -64,8 +64,9 @@ var BootstrapCmd = &cobra.Command{
 			obmondoPaths = paths
 		}
 
-		// A new cluster must not start on an end-of-life K8s version.
+		// A new cluster must not start on an end-of-life K8s version, or with ArgoCD's key able to push.
 		parser.RejectEOLK8sVersion = true
+		parser.RejectSharedGitKey = true
 
 		return prepareClusterCommand(ctx)
 	},

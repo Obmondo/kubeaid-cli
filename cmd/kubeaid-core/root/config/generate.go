@@ -20,6 +20,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // SampleConfigFileGeneral / SampleConfigFileSecrets stay embedded — they
@@ -152,7 +153,7 @@ func promptTargetCluster() (string, error) {
 	options = append(options, huh.NewOption("+ new cluster", newClusterOptionValue))
 
 	choice := existing[0]
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Which cluster is this config for?").
@@ -179,7 +180,7 @@ func promptTargetCluster() (string, error) {
 
 func askNewClusterName() (string, error) {
 	var name string
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Cluster name").

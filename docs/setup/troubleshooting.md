@@ -68,7 +68,7 @@ fix, toggle protection off manually before deleting.
 - The Sealed Secrets controller has **different keys on the management vs the main
   cluster**; re-encryption happens during `SetupCluster` on the main cluster.
 - If a re-run hits `sealed secrets values mismatch`, check the `# kubeaid-sha256:`
-  cache header in each sealed-secret file under the kubeaid-config fork.
+  cache header in each sealed-secret file in the kubeaid-config repo.
 
 ## ArgoCD
 
