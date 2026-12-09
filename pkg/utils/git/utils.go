@@ -62,13 +62,19 @@ func requestTouchIfAuth(ctx context.Context, reason string, authMethod transport
 	if authMethod == nil {
 		return func() {}
 	}
-	// Agent-backed auth comes through gossh.NewSSHAgentAuth as a
-	// *PublicKeysCallback. Anything else (PublicKeys, HTTP BasicAuth)
-	// is file-backed or non-SSH and doesn't touch the card.
-	if _, isAgent := authMethod.(*gossh.PublicKeysCallback); !isAgent {
+	if !isAgentAuth(authMethod) {
 		return func() {}
 	}
 	return progress.FromCtx(ctx).RequestYubiKeyTouch(reason)
+}
+
+// isAgentAuth reports whether authMethod signs with the SSH agent, where each
+// git operation can cost a YubiKey touch. Agent-backed auth comes through
+// gossh.NewSSHAgentAuth as a *PublicKeysCallback. Anything else (PublicKeys,
+// HTTP BasicAuth) is file-backed or non-SSH and doesn't touch the card.
+func isAgentAuth(authMethod transport.AuthMethod) bool {
+	_, isAgent := authMethod.(*gossh.PublicKeysCallback)
+	return isAgent
 }
 
 // originShortName returns "owner/repo" for the given repo's origin

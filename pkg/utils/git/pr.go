@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	goGit "github.com/go-git/go-git/v5"
@@ -192,25 +193,15 @@ func renderGPGRetryBox(err error) string {
 		Render(content)
 }
 
-// WaitUntilPRMerged blocks until the operator confirms via stdin that
-// they've merged the feature branch into the default branch.
+// WaitUntilPRMerged blocks until the feature branch's commit is on the default branch.
 //
-// The operator sees the PR URL (printed by AddCommitAndPushChanges
-// before this is called), goes to their forge, merges, comes back, and
-// presses ENTER. We then do ONE fetch + ONE commit-presence check to
-// verify the merge actually happened — if it didn't (operator pressed
-// ENTER too early, or merged the wrong branch), we say so and prompt
-// again.
+// With a key file or HTTPS, a check costs nothing, so it checks every
+// mergePollInterval and carries on once the PR is merged. With the SSH agent,
+// each check can cost a YubiKey touch, so the operator presses ENTER once
+// they've merged and it checks once per press.
 //
-// Earlier this function polled via a 10-second fetch loop. That meant
-// one YubiKey touch every 10 seconds for as long as the PR sat
-// unmerged — easily 30+ touches if the operator took a few minutes.
-// One touch per ENTER press is far better, and the operator is in
-// control of when it fires.
-//
-// SkipPRWorkflow callers never reach this function — they push directly
-// to the default branch. So this function always runs in interactive
-// mode; no headless variant is needed.
+// SkipPRWorkflow callers never reach this function: they push directly to the
+// default branch.
 func WaitUntilPRMerged(ctx context.Context,
 	repo *goGit.Repository,
 	defaultBranchName string,
@@ -218,76 +209,109 @@ func WaitUntilPRMerged(ctx context.Context,
 	auth transport.AuthMethod,
 	branchToBeMerged string,
 ) {
-	stdin := bufio.NewReader(os.Stdin)
 	prURL := BuildPRCompareURL(repo, defaultBranchName, branchToBeMerged)
-	bar := progress.FromCtx(ctx)
 
 	slog.InfoContext(ctx, "Waiting for PR merge",
 		slog.String("from-branch", branchToBeMerged),
 		slog.String("to-branch", defaultBranchName),
 	)
 
+	merged := func() (bool, error) {
+		return isBranchMerged(ctx, repo, defaultBranchName, commitHash, auth)
+	}
+
+	if isAgentAuth(auth) {
+		waitForMergeOnEnter(ctx, repo, prURL, defaultBranchName, commitHash, auth, merged)
+	} else {
+		waitForMergeByPolling(ctx, prURL, merged)
+	}
+	slog.InfoContext(ctx, "Confirmed PR merged")
+}
+
+// mergePollInterval is a var so tests don't wait 10s.
+var mergePollInterval = 10 * time.Second
+
+func waitForMergeByPolling(ctx context.Context, prURL string, merged func() (bool, error)) {
+	bar := progress.FromCtx(ctx)
+	bar.PauseForInput()
+	// Saved at the cleared spinner line, so the box disappears once merged.
+	fmt.Fprint(os.Stderr, "\033[s")
+	fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL, mergePollHint()))
+
+	err := pollUntilMerged(ctx, mergePollInterval, merged)
+
+	fmt.Fprint(os.Stderr, "\033[u\033[J")
+	bar.Resume()
+	assert.AssertErrNil(ctx, err, "Stopped waiting for PR merge")
+}
+
+// pollUntilMerged checks right away and then every interval. A network error is
+// logged and checked again on the next tick; anything else, like a refused
+// key, stops the wait.
+func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() (bool, error)) error {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
 	for {
-		// Pause the bar so its 100ms auto-render goroutine can't
-		// overwrite the prompt via `\r`. Save cursor at the cleared
-		// spinner line; on success we restore-and-clear there to make
-		// the whole prompt block disappear (auto-hide, same shape as
-		// the YubiKey-touch erase).
+		done, err := merged()
+		switch {
+		case err == nil && done:
+			return nil
+		case err != nil && !shouldRetryGitError(err):
+			return fmt.Errorf("checking whether the PR is merged: %w", err)
+		case err != nil:
+			slog.WarnContext(ctx, "Couldn't check whether the PR is merged; checking again",
+				slog.Duration("in", interval), slog.String("error", err.Error()))
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func mergePollHint() string {
+	return fmt.Sprintf("Checking every %s, and continuing once it's merged  •  Ctrl+C to abort",
+		mergePollInterval)
+}
+
+const mergeEnterHint = "Press ENTER once merged  •  Ctrl+C to abort"
+
+// waitForMergeOnEnter checks once per ENTER, so the agent asks for one YubiKey
+// touch per check instead of one every few seconds.
+func waitForMergeOnEnter(ctx context.Context,
+	repo *goGit.Repository,
+	prURL, defaultBranchName string,
+	commitHash plumbing.Hash,
+	auth transport.AuthMethod,
+	merged func() (bool, error),
+) {
+	stdin := bufio.NewReader(os.Stdin)
+	bar := progress.FromCtx(ctx)
+
+	for {
+		// Pause the bar so its 100ms auto-render goroutine can't overwrite the
+		// prompt via `\r`, and save the cursor at the cleared spinner line so the
+		// whole prompt block can be erased afterwards.
 		bar.PauseForInput()
 		fmt.Fprint(os.Stderr, "\033[s")
-		fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL))
+		fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL, mergeEnterHint))
 		fmt.Fprint(os.Stderr, "> ")
 
 		if err := readLineCtx(ctx, stdin); err != nil {
 			assert.AssertErrNil(ctx, err, "Stopped waiting for PR merge")
 		}
 
-		// Erase the prompt block (restore cursor + clear to end of
-		// screen) before the spinner resumes — keeps the transcript
-		// clean if verify succeeds; if it fails we'll print an error
-		// below and re-prompt.
 		fmt.Fprint(os.Stderr, "\033[u\033[J")
 		bar.Resume()
 
-		releaseFetchTouch := requestTouchIfAuth(ctx,
-			"verify PR merge on "+originShortName(repo), auth,
-		)
-		// Targeted refspec: only fetch the default branch, force-update
-		// it locally. The previous "refs/*:refs/*" form tried to update
-		// every local ref — including refs/heads/<feature-branch>, which
-		// gets auto-deleted on the remote when the operator merges with
-		// "delete branch after merge" enabled. With no '+' prefix, the
-		// can't-update on the now-stale feature-branch ref made go-git
-		// flag the WHOLE fetch as failed with "some refs were not
-		// updated", even though refs/heads/<defaultBranch> updated fine.
-		// Net effect: the operator merges the PR, kubeaid-cli kills
-		// itself one second later. The targeted refspec sidesteps this:
-		// we only need the default branch ref to check commit presence,
-		// not anything else.
-		err := retryGitOperation(ctx, "fetch refs to verify PR merge", func() error {
-			return repo.FetchContext(ctx, &goGit.FetchOptions{
-				Auth: auth,
-				RefSpecs: []goGitConfig.RefSpec{
-					goGitConfig.RefSpec(
-						"+refs/heads/" + defaultBranchName + ":refs/heads/" + defaultBranchName,
-					),
-				},
-				CABundle: config.ParsedGeneralConfig.Git.CABundle,
-			})
-		})
+		releaseFetchTouch := requestTouchIfAuth(ctx, "verify PR merge on "+originShortName(repo), auth)
+		done, err := merged()
 		releaseFetchTouch()
-		if err != nil && !errors.Is(err, goGit.NoErrAlreadyUpToDate) {
-			assert.AssertErrNil(ctx, err, "Failed determining whether branch is merged or not")
-		}
-
-		defaultBranchRef, err := repo.Reference(
-			plumbing.ReferenceName("refs/heads/"+defaultBranchName),
-			true,
-		)
-		assert.AssertErrNil(ctx, err, "Failed to get default branch ref")
-
-		if isCommitPresentInBranch(repo, commitHash, defaultBranchRef.Hash()) {
-			slog.InfoContext(ctx, "Confirmed PR merged")
+		assert.AssertErrNil(ctx, err, "Failed determining whether branch is merged or not")
+		if done {
 			return
 		}
 
@@ -296,6 +320,37 @@ func WaitUntilPRMerged(ctx context.Context,
 			commitHash.String()[:8], defaultBranchName,
 		)
 	}
+}
+
+// isBranchMerged fetches the default branch and reports whether commitHash is on it.
+func isBranchMerged(ctx context.Context,
+	repo *goGit.Repository,
+	defaultBranchName string,
+	commitHash plumbing.Hash,
+	auth transport.AuthMethod,
+) (bool, error) {
+	// Targeted refspec: only fetch the default branch, force-update it locally.
+	// "refs/*:refs/*" also tried to update the feature branch, which the forge
+	// may delete on merge, and go-git then failed the whole fetch with "some
+	// refs were not updated".
+	err := retryGitOperation(ctx, "fetch refs to verify PR merge", func() error {
+		return repo.FetchContext(ctx, &goGit.FetchOptions{
+			Auth: auth,
+			RefSpecs: []goGitConfig.RefSpec{
+				goGitConfig.RefSpec("+refs/heads/" + defaultBranchName + ":refs/heads/" + defaultBranchName),
+			},
+			CABundle: config.ParsedGeneralConfig.Git.CABundle,
+		})
+	})
+	if err != nil && !errors.Is(err, goGit.NoErrAlreadyUpToDate) {
+		return false, err
+	}
+
+	defaultBranchRef, err := repo.Reference(plumbing.ReferenceName("refs/heads/"+defaultBranchName), true)
+	if err != nil {
+		return false, fmt.Errorf("reading %s: %w", defaultBranchName, err)
+	}
+	return isCommitPresentInBranch(repo, commitHash, defaultBranchRef.Hash()), nil
 }
 
 // readLineCtx reads one line from r, but cancels and returns ctx.Err()
@@ -355,11 +410,9 @@ func isCommitPresentInBranch(repo *goGit.Repository, commitHash, branchHash plum
 // border itself extends past the viewport — visually ugly but the URL
 // stays clickable as a single target, which is what actually matters.
 //
-// The caller prints '> ' below the rendered box; that's where the
-// operator's ENTER lands. On success the whole block (box + prompt
-// row + typed input) is erased via the existing \033[u\033[J
-// auto-hide.
-func renderPRMergeBox(prURL string) string {
+// hint says how the wait ends: ENTER for SSH agent users, or the polling
+// interval for key files. Either way the whole block is erased once merged.
+func renderPRMergeBox(prURL, hint string) string {
 	headerStyle := lipgloss.NewStyle().Bold(true)
 	urlStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("39")). // bright blue
@@ -371,7 +424,7 @@ func renderPRMergeBox(prURL string) string {
 		headerStyle.Render("Open this link, create the pull request, then merge it:"),
 		urlStyle.Render(prURL),
 		"",
-		hintStyle.Render("Press ENTER once merged  •  Ctrl+C to abort"),
+		hintStyle.Render(hint),
 	)
 	boxStyle := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
