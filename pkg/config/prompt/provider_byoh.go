@@ -14,6 +14,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // byohPrompter collects a Platform9 BYOH cluster. Hosts are collected with the generic bare-metal
@@ -52,7 +53,7 @@ func (p *byohPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCo
 		cfg.BYOHManagementAPIHost = outboundIP()
 	}
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Experimental").
@@ -92,7 +93,7 @@ func (p *byohPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCo
 // promptBYOHEndpoint asks for the kube-vip virtual IP. Unlike the KubeOne flow, it can't default
 // to a control-plane host : it must be a free address.
 func promptBYOHEndpoint(cfg *PromptedConfig) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Control-plane virtual IP:").
@@ -150,7 +151,7 @@ func promptBYOHKubernetesVersion(cfg *PromptedConfig) error {
 		cfg.K8sVersion = versions[0]
 	}
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Kubernetes version:").

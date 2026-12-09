@@ -30,6 +30,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 const capiClusterValuesTemplateName = "argocd-apps/values-capi-cluster.yaml.tmpl"
@@ -236,7 +237,7 @@ func confirmBYOHSync(ctx context.Context, bar *progress.Bar, currentVersion stri
 	bar.Pause()
 	defer bar.Resume()
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Sync cluster with general.yaml").
