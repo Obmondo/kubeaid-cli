@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"strings"
 
@@ -192,6 +193,7 @@ func explainAccessError(err error, keyAdvice string) string {
 		return ""
 	}
 	message := strings.ToLower(err.Error())
+	var networkErr net.Error
 	switch {
 	case errors.Is(err, transport.ErrRepositoryNotFound):
 		return "The server says the repo doesn't exist. Check forkURLs.kubeaidConfig.url. " +
@@ -204,9 +206,12 @@ func explainAccessError(err error, keyAdvice string) string {
 		return keyAdvice
 	case strings.Contains(message, "knownhosts"), strings.Contains(message, "host key"):
 		return "The server's host key isn't in git.knownHosts, or doesn't match it. Add it with ssh-keyscan <host>."
+	case errors.As(err, &networkErr), strings.Contains(message, "ssh: handshake failed"):
+		return "kubeaid-cli couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
 	case strings.Contains(message, "unexpected eof"):
 		return "The server closed the connection, which usually means it refused the key. " + keyAdvice
 	default:
-		return "kubeaid-cli couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
+		// The server answered no. Gitea's answer reads "invalid pkt-len found", GitLab's "unknown error: ...".
+		return "The server refused the key, or has no repo at forkURLs.kubeaidConfig.url. " + keyAdvice
 	}
 }
