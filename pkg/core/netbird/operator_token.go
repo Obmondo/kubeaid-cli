@@ -150,7 +150,7 @@ var (
 // API-key requirement.
 func runNetBirdTokenChoiceForm() (netBirdTokenChoice, error) {
 	choice := netBirdTokenPasteNow
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[netBirdTokenChoice]().
 				Title("NetBird operator API key required").
@@ -170,7 +170,7 @@ func runNetBirdTokenChoiceForm() (netBirdTokenChoice, error) {
 // masked and trimmed.
 func runNetBirdTokenInputForm() (string, error) {
 	var token string
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Paste the NetBird service-user token (PAT)").

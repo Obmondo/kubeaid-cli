@@ -19,6 +19,7 @@ import (
 func TestBareMetal_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
@@ -77,14 +78,17 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 
 	// Step 4 — Git/SSH form: deploy key + config URL in one group,
 	// then Git SSH key in a second group (no SSH agent).
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	// Summary confirm.
 	c.expectString("Looks good?")
@@ -116,6 +120,7 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	assert.Contains(t, general, "publicAddress: e2e-baremetal")
 	assert.Contains(t, general, "port: 6443")
 	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
+	assert.Contains(t, general, "privateKeyFilePath: "+pushKeyPath)
 
 	// K8s version should be auto-detected.
 	var generalMap map[string]any
@@ -128,7 +133,6 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 // TestLocal_PromptFlow tests the local provider prompt flow.
 func TestLocal_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
-	sshKeyPath := setupDummySSHKey(t)
 	certPath := setupDummyCert(t)
 	keyPath := setupDummyTLSKey(t)
 	outputDir := t.TempDir()
@@ -168,14 +172,18 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
+	// Create both keys, under the scratch HOME.
+	c.expectString("ArgoCD deploy key:")
 	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Push key:")
+	c.acceptDefault()
+	c.expectString("Save the new ArgoCD deploy key as:")
+	c.acceptDefault()
+	c.expectString("Save the new push key as:")
+	c.acceptDefault()
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
@@ -188,6 +196,11 @@ func TestLocal_PromptFlow(t *testing.T) {
 
 	c.expectString("Obmondo mTLS key path:")
 	c.sendLine(keyPath)
+
+	// The keys come last, after the config is written.
+	c.expectString("https://github.com/e2e/kubeaid-config/settings/keys/new")
+	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-argocd.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-argocd")
+	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-push.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-push --allow-write")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
@@ -205,8 +218,10 @@ func TestLocal_PromptFlow(t *testing.T) {
 	// Fork / git details that must not be empty.
 	assert.Contains(t, general, "forkURLs:")
 	assert.Contains(t, general, "kubeaidConfig:")
-	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")
-	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
+	assert.Contains(t, general, "url: git@github.com:e2e/kubeaid-config.git")
+	assert.Contains(t, general, "useSSHAgent: false")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-local-push\n")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-local-argocd\n")
 	assert.Contains(t, general, "obmondo:")
 	assert.Contains(t, general, "monitoring: true")
 	assert.Contains(t, general, "certPath: "+certPath)
@@ -227,6 +242,7 @@ func TestLocal_PromptFlow(t *testing.T) {
 func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
@@ -262,14 +278,17 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
@@ -296,8 +315,9 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	assert.Contains(t, general, "local:\n    lanAddress: \"kubeaid.lan\"")
 	assert.Contains(t, general, "forkURLs:")
 	assert.Contains(t, general, "kubeaidConfig:")
-	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")
+	assert.Contains(t, general, "url: git@github.com:e2e/kubeaid-config.git")
 	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
+	assert.Contains(t, general, "privateKeyFilePath: "+pushKeyPath)
 
 	// K8s version should still be auto-detected.
 	var generalMap map[string]any
@@ -346,6 +366,7 @@ func TestLocal_AbortAtAccessQuestionSavesNoLANAddress(t *testing.T) {
 func TestAWS_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
@@ -389,6 +410,8 @@ func TestAWS_PromptFlow(t *testing.T) {
 	// HA confirm is in the same credentials form, after the cred group.
 	c.expectString("Enable high availability")
 	c.acceptDefault()
+	c.expectString("EC2 key pair name:")
+	c.sendLine("e2e-nodes")
 
 	// Still inside the credentials step: AMI lookup runs here. If it fails
 	// (no network in CI), manual AMI inputs are shown — one for the control
@@ -412,14 +435,17 @@ func TestAWS_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
@@ -451,8 +477,7 @@ func TestAWS_PromptFlow(t *testing.T) {
 	assert.Contains(t, general, "bastionEnabled: true")
 	assert.Contains(t, general, "loadBalancerScheme: internet-facing")
 
-	keyName := strings.TrimSuffix(filepath.Base(sshKeyPath), filepath.Ext(sshKeyPath))
-	assert.Contains(t, general, "sshKeyName: "+keyName)
+	assert.Contains(t, general, "sshKeyName: e2e-nodes")
 
 	// AMI ID should always be set: auto-detected from Canonical or entered manually.
 	assert.Contains(t, general, "ami:")
@@ -481,6 +506,7 @@ func TestAWS_PromptFlow(t *testing.T) {
 func TestAzure_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	vmSSHPubPath, oidcKeyPath := setupAzureSelfManagedKeys(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
@@ -544,14 +570,17 @@ func TestAzure_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	// The dummy deploy key is ed25519, which Azure VMs can't use — so the
 	// RSA VM login key fallback prompt appears after the Git/SSH step.
@@ -618,6 +647,7 @@ func TestAzure_PromptFlow(t *testing.T) {
 func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
@@ -667,14 +697,17 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	c.expectString("Looks good?")
 	c.acceptDefault()

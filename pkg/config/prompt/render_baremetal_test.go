@@ -28,6 +28,7 @@ func TestRenderHetznerBareMetalWorkload(t *testing.T) {
 	cfg := &PromptedConfig{
 		SSHUsername:                "git",
 		UseSSHAgent:                true,
+		HetznerUseSSHAgent:         true,
 		KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 		KubeaidVersion:             "29.0.9",
 		KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",

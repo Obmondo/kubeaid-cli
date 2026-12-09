@@ -5,7 +5,15 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"strings"
+
+	"github.com/fatih/color"
+	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
@@ -26,6 +34,9 @@ type CreateDevEnvArgs struct {
 	SkipPRWorkflow,
 
 	IsPartOfDisasterRecovery bool
+
+	// GitAccessChecked is set by BootstrapCluster, which checks the keys before it creates anything.
+	GitAccessChecked bool
 
 	// ClosingPanelFollows is set by BootstrapCluster when it ends with the
 	// next-steps panel, which covers how to reach ArgoCD. Left false by
@@ -49,8 +60,10 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 		assert.AssertErrNil(ctx, err, "Docker can't run the K3D cluster")
 	}
 
-	// Detect git authentication method.
 	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
+	if !args.GitAccessChecked {
+		checkGitAccess(ctx)
+	}
 
 	// Any cloud specific tasks.
 	switch globals.CloudProviderName {
@@ -121,4 +134,84 @@ func resolveManagementClusterName(explicit string) string {
 		constants.ManagementClusterNamePrefix,
 		config.ParsedGeneralConfig.Cluster.Name,
 	)
+}
+
+// checkGitAccess stops the run when ArgoCD can't read kubeaid-config or kubeaid-cli can't push to it.
+func checkGitAccess(ctx context.Context) transport.AuthMethod {
+	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
+	checkArgoCDDeployKey(ctx)
+	checkPushAccess(ctx, gitAuthMethod)
+	return gitAuthMethod
+}
+
+// Without this check, a missing deploy key shows up only after the PR is merged, as an ArgoCD sync that never finishes.
+func checkArgoCDDeployKey(ctx context.Context) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
+	keyAdvice := "Add its public key to the repo as a deploy key, with write access off, then run this again: " +
+		strings.TrimSpace(deployKey.PublicKey)
+
+	auth, err := gitUtils.DeployKeyAuth(deployKey)
+	if err == nil {
+		err = gitUtils.CheckCanRead(ctx, repoURL, auth)
+	}
+	assert.AssertErrNil(ctx, err,
+		"ArgoCD's deploy key can't read "+repoURL+". "+explainAccessError(err, keyAdvice),
+		slog.String("deploy-key", deployKey.PrivateKeyFilePath),
+	)
+	bar := progress.FromCtx(ctx)
+	bar.Substep("ArgoCD's deploy key can read kubeaid-config")
+
+	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own GitOps repo.
+	if gitUtils.CheckCanPush(ctx, repoURL, auth) == nil {
+		bar.Pause()
+		fmt.Fprintln(os.Stderr, color.YellowString("  ⚠ ArgoCD's deploy key can push to "+repoURL+
+			". It goes into the cluster, so turn its write access off in the repo's deploy key settings."))
+		bar.Resume()
+	}
+}
+
+func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	gitConfig := config.ParsedGeneralConfig.Git
+
+	message := "kubeaid-cli can't push to " + repoURL + " with your SSH agent's keys. "
+	keyAdvice := "Check one of them is on the repo or your account, with ssh -T, or use a push key file."
+	if gitConfig.SSHKeyPairConfig != nil && !gitConfig.UseSSHAgent {
+		message = "kubeaid-cli can't push to " + repoURL + " with " + gitConfig.PrivateKeyFilePath + ". "
+		keyAdvice = "Add its public key to the repo as a deploy key, with write access on, then run this again: " +
+			strings.TrimSpace(gitConfig.PublicKey)
+	}
+	err := gitUtils.CheckCanPush(ctx, repoURL, gitAuthMethod)
+	assert.AssertErrNil(ctx, err, message+explainAccessError(err, keyAdvice))
+	progress.FromCtx(ctx).Substep("kubeaid-cli can push to kubeaid-config")
+}
+
+// explainAccessError tells a refused key apart from a wrong URL, an unknown host key or a network problem.
+func explainAccessError(err error, keyAdvice string) string {
+	if err == nil {
+		return ""
+	}
+	message := strings.ToLower(err.Error())
+	var networkErr net.Error
+	switch {
+	case errors.Is(err, transport.ErrRepositoryNotFound):
+		return "The server says the repo doesn't exist. Check forkURLs.kubeaidConfig.url. " +
+			"GitHub says this too when the key belongs to another repo. " + keyAdvice
+	case errors.Is(err, transport.ErrAuthenticationRequired),
+		errors.Is(err, transport.ErrAuthorizationFailed),
+		strings.Contains(message, "unable to authenticate"),
+		strings.Contains(message, "read only"),
+		strings.Contains(message, "permission denied"):
+		return keyAdvice
+	case strings.Contains(message, "knownhosts"), strings.Contains(message, "host key"):
+		return "The server's host key isn't in git.knownHosts, or doesn't match it. Add it with ssh-keyscan <host>."
+	case errors.As(err, &networkErr), strings.Contains(message, "ssh: handshake failed"):
+		return "kubeaid-cli couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
+	case strings.Contains(message, "unexpected eof"):
+		return "The server closed the connection, which usually means it refused the key. " + keyAdvice
+	default:
+		// The server answered no. Gitea's answer reads "invalid pkt-len found", GitLab's "unknown error: ...".
+		return "The server refused the key, or has no repo at forkURLs.kubeaidConfig.url. " + keyAdvice
+	}
 }

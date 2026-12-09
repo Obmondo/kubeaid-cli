@@ -12,6 +12,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 type hetznerPrompter struct{}
@@ -122,6 +123,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 	// Only pre-fill a file path default when we'll actually ask for
 	// one. With an SSH agent reachable, the path stays empty and the
 	// hetzner block of general.yaml renders useSSHAgent: true instead.
+	cfg.HetznerUseSSHAgent = detected.SSHAgentAvail
 	if !detected.SSHAgentAvail && cfg.HetznerSSHKeyPath == "" {
 		cfg.HetznerSSHKeyPath = detectSSHKeyPath()
 	}
@@ -202,7 +204,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 			Validate(nonEmpty),
 	)
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Mode:").

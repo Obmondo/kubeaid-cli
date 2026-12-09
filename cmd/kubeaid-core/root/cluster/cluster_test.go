@@ -56,10 +56,10 @@ func TestCommandsOutsideTheGuardDoNotPrepareThemselves(t *testing.T) {
 	walk(ClusterCmd)
 }
 
-// Only bootstrap refuses an end-of-life K8s version. The other commands act on
-// clusters that may have fallen behind, and must still upgrade, recover or
-// delete them.
-func TestOnlyBootstrapRejectsEOLK8sVersions(t *testing.T) {
+// Only bootstrap refuses an end-of-life K8s version, or one key for both pushing
+// and ArgoCD. The other commands act on clusters that may have fallen behind, and
+// must still upgrade, recover or delete them.
+func TestOnlyBootstrapSetsRejectFlags(t *testing.T) {
 	tests := []struct {
 		name string
 		hook func(*cobra.Command, []string) error
@@ -71,13 +71,16 @@ func TestOnlyBootstrapRejectsEOLK8sVersions(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			originalReject := parser.RejectEOLK8sVersion
+			originalRejectEOL := parser.RejectEOLK8sVersion
+			originalRejectShared := parser.RejectSharedGitKey
 			originalConfigsDirectory := globals.ConfigsDirectory
 			t.Cleanup(func() {
-				parser.RejectEOLK8sVersion = originalReject
+				parser.RejectEOLK8sVersion = originalRejectEOL
+				parser.RejectSharedGitKey = originalRejectShared
 				globals.ConfigsDirectory = originalConfigsDirectory
 			})
 			parser.RejectEOLK8sVersion = false
+			parser.RejectSharedGitKey = false
 
 			// Empty, so preparing stops at "config files not found" before parsing.
 			globals.ConfigsDirectory = t.TempDir()
@@ -88,6 +91,7 @@ func TestOnlyBootstrapRejectsEOLK8sVersions(t *testing.T) {
 
 			require.ErrorContains(t, tc.hook(cmd, nil), "config files not found")
 			assert.Equal(t, tc.want, parser.RejectEOLK8sVersion)
+			assert.Equal(t, tc.want, parser.RejectSharedGitKey)
 		})
 	}
 }

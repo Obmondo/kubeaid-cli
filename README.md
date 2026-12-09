@@ -6,40 +6,59 @@
 [![Go Report Card](https://goreportcard.com/badge/github.com/Obmondo/kubeaid-cli)](https://goreportcard.com/report/github.com/Obmondo/kubeaid-cli)
 [![Docs](https://img.shields.io/badge/docs-kubeaid.io-blue)](https://kubeaid.io/docs/kubeaid-cli/architecture)
 
-KubeAid CLI operates the full lifecycle of [KubeAid](https://github.com/Obmondo/KubeAid)-managed Kubernetes clusters — bootstrap, upgrade, recover, test, and delete — across AWS (self-managed or EKS), Azure (self-managed or AKS), Hetzner, and bare metal, the GitOps-native way.
+KubeAid CLI operates the full lifecycle of Kubernetes clusters, the GitOps-native way: bootstrap, upgrade,
+recover, test and delete, across AWS (self-managed or EKS), Azure (self-managed or AKS), Hetzner, bare metal,
+and your own machine. After bootstrap, Argo CD installs what your `kubeaid-config` repository describes.
 
-It is the entry point to the KubeAid platform: the CLI consumes the [KubeAid repository](https://github.com/Obmondo/KubeAid) — curated, vendored Helm charts, monitoring, and secure defaults, delivered as regular reviewed updates — so you don't carry the mental overhead of tracking what's broken, deprecated, or current best practice across the Kubernetes ecosystem.
+Every app in the cluster is deployed through GitOps, from a chart repository:
+[KubeAid](https://github.com/Obmondo/KubeAid) by default, with Helm charts, monitoring and secure defaults kept
+up to date. You don't have to follow every upstream chart change yourself.
 
 ## Table of contents
 
 - [Architecture](#architecture)
+- [Features](#features)
 - [Installation](#installation)
+- [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
 - [Usage](#usage)
 - [Cloud providers](#cloud-providers)
+- [Kubernetes version support](#kubernetes-version-support)
 - [Configuration](#configuration)
 - [Documentation](#documentation)
+- [License](#license)
 
 ## Architecture
 
-KubeAid CLI is a **single self-contained binary**. It needs **Docker** to run a local [K3D](https://k3d.io/) cluster; see [Prerequisites](#prerequisites).
+KubeAid CLI is a single binary, with Helm, K3D, clusterctl and KubeOne built in. It needs Docker to run a local
+[K3D](https://k3d.io/) cluster; see [Prerequisites](#prerequisites).
 
-How it provisions depends on the target:
+How it creates a cluster depends on where the cluster runs:
 
-- **Cluster API clouds** — **AWS** (CAPA, self-managed or a managed EKS control plane), **Azure** (CAPZ + Crossplane, self-managed or a managed AKS control plane), and **Hetzner** (CAPH): it stands up a throwaway **K3D management cluster**, installs Cluster API there, provisions your target cluster, then `clusterctl move` **pivots** every Cluster API resource onto the target so it self-manages. The K3D cluster is then no longer needed, and `cluster delete management` removes it.
-- **Generic bare metal** (deprecated) — **KubeOne** installs Kubernetes straight onto your hosts, with no K3D or Cluster API. It stays on Kubernetes `v1.35`–`v1.36`.
-- **Local** — the K3D cluster is simply the cluster itself.
+- On AWS, Azure and Hetzner it uses Cluster API (CAPA, CAPZ with Crossplane, and CAPH). The CLI starts a
+  temporary K3D management cluster, installs Cluster API in it, and creates your cluster. `clusterctl move` then
+  moves every Cluster API resource into the new cluster, which manages itself from then on.
+  `cluster delete management` removes the K3D cluster.
+- On generic bare metal (deprecated), KubeOne installs Kubernetes on your hosts, with no K3D or Cluster API. It
+  supports Kubernetes `v1.35` and `v1.36`.
+- With the local provider, the K3D cluster is the cluster.
 
-From there it is **GitOps**. The engine renders your `general.yaml` into manifests and commits them to your own **KubeAid Config** repo that overrides only the genuine differences on top of the upstream [KubeAid](https://github.com/Obmondo/KubeAid) platform defaults; [ArgoCD](https://argo-cd.readthedocs.io/) on the target then reconciles the addon stack — Cilium, cert-manager, kube-prometheus, Rook-Ceph, Velero, Sealed Secrets, and more. For the full breakdown, see [`docs/architecture/architecture.md`](docs/architecture/architecture.md).
+From there it is GitOps. The CLI renders your `general.yaml` into manifests and commits them to your
+`kubeaid-config` repository. They hold only what differs from the chart repository's defaults.
+[Argo CD](https://argo-cd.readthedocs.io/) in the cluster installs the apps from there: Cilium, cert-manager,
+kube-prometheus, Rook-Ceph, Velero, Sealed Secrets and others.
+[`docs/architecture/architecture.md`](docs/architecture/architecture.md) has the details.
 
 ## Features
 
-- **Cluster lifecycle management** — bootstrap, upgrade, recover, test, and delete Kubernetes clusters
-- **Backup status reporting** — `backup status` shows CNPG and Velero backup health at a glance, see [`docs/operations/backup-status.md`](docs/operations/backup-status.md)
-- **Development environments** — spin up local K3D-based dev clusters
-- **Multi-cloud support** — AWS, Azure, Hetzner (cloud, bare-metal, hybrid), and generic bare-metal (deprecated), including managed EKS and AKS control planes
-- **GitOps native** — integrates with ArgoCD, KubeAid Config repos, and sealed secrets
-- **Config generation** — an interactive prompt writes `general.yaml` and `secrets.yaml` for any provider
+- Bootstrap, upgrade, recover, test and delete clusters.
+- `config generate` asks questions and writes `general.yaml` and `secrets.yaml` for any provider.
+- AWS, Azure, Hetzner (cloud, bare metal and hybrid) and generic bare metal (deprecated), including managed EKS
+  and AKS control planes.
+- GitOps native: works with Argo CD, your `kubeaid-config` repository and Sealed Secrets.
+- `backup status` shows the health of CNPG and Velero backups; see
+  [`docs/operations/backup-status.md`](docs/operations/backup-status.md).
+- `devenv create` starts a local K3D cluster for development.
 
 ## Installation
 
@@ -49,7 +68,8 @@ From there it is **GitOps**. The engine renders your `general.yaml` into manifes
 curl -fsSL https://raw.githubusercontent.com/Obmondo/kubeaid-cli/main/scripts/install.sh | sh
 ```
 
-Supports `x86_64` and `arm64` on Linux and macOS. Installs to `/usr/local/bin` (may prompt for `sudo`).
+It works on `x86_64` and `arm64`, on Linux and macOS. It installs to `/usr/local/bin`, and asks for `sudo` if
+it needs it.
 
 ### Nix
 
@@ -59,11 +79,12 @@ nix profile install github:Obmondo/kubeaid-cli
 
 ### Linux packages
 
-Each [release](https://github.com/Obmondo/kubeaid-cli/releases) also ships `.deb`, `.rpm`, `.apk` and Arch Linux packages.
+Each [release](https://github.com/Obmondo/kubeaid-cli/releases) also has `.deb`, `.rpm`, `.apk` and Arch Linux
+packages.
 
 ### From source
 
-Needs Go, at the version [`go.mod`](go.mod) names:
+You need Go, at the version [`go.mod`](go.mod) names:
 
 ```sh
 git clone https://github.com/Obmondo/kubeaid-cli.git
@@ -73,71 +94,72 @@ make build    # writes ./build/kubeaid-cli
 
 ## Prerequisites
 
-**Docker** — installed and running, on cgroup v2, with about 4 GB of memory for a local cluster. The CLI uses it
-for the local K3D cluster, and on bare metal only to build the monitoring image, which `--skip-monitoring-setup`
-skips. Helm, K3D, clusterctl and KubeOne are embedded in the binary.
+| Tool | What for |
+|---|---|
+| Docker | Installed and running, on cgroup v2, with about 4 GB of memory for a local cluster. The CLI runs the K3D cluster in it. On bare metal it only builds the monitoring image there, and `--skip-monitoring-setup` skips that |
+| kubectl | The commands the CLI prints at the end. The CLI itself doesn't use it |
+| cilium-cli | `cluster test` only |
 
-**kubectl** — the CLI doesn't need it, but the commands it prints at the end do.
+You also need a Git repository for the cluster's configuration, such as a private `kubeaid-config` repository
+on GitHub. It can be empty. kubeaid-cli and Argo CD reach it with two deploy keys:
 
-**cilium-cli** — only for `cluster test`.
-
-**SSH access to your Git repos** — a bootstrap uses two separate SSH identities:
-
-| Identity | Used by | Where it lives |
+| Key | Used by | Access |
 |---|---|---|
-| Operator key | You and the CLI, to clone and push the config repository | Your SSH agent (optionally on a YubiKey), or an unencrypted key file |
-| Argo CD deploy key | Argo CD inside the cluster, to read the config repository | A normal private-key file, added to the repository as a read-only deploy key |
+| Push key | The CLI, to clone and push the repository | Read and write |
+| Argo CD deploy key | Argo CD inside the cluster, to read the repository | Read only |
 
-`config generate` uses the SSH agent for the operator key when one is running with a key loaded
-(`git.useSSHAgent: true`), and asks for a key file otherwise (`git.privateKeyFilePath`). See
-[Git and SSH keys](docs/setup/git-ssh-keys.md) for both setups, with and without a YubiKey.
+`config generate` creates both keys and prints them. You add them to the repository as deploy keys, and
+bootstrap checks they work before it creates anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
 
-**Try it locally first** — [Local K3D cluster](docs/setup/local-k3d.md) walks through a complete bootstrap on
-your own machine, with no cloud account.
+To try it on your own machine first, without a cloud account, follow the
+[Local K3D cluster](docs/setup/local-k3d.md) guide.
 
 ## Quick start
 
-1. Walk through the interactive prompt to generate `general.yaml` and `secrets.yaml`:
+1. Create a private repository for the cluster's configuration, for example `kubeaid-config`. It can be empty.
+
+2. Answer the prompt:
 
    ```sh
    kubeaid-cli config generate
    ```
 
-2. Review the generated files under `~/.config/kubeaid-cli/<cluster>/configs/` (on macOS the per-user root is
-   `~/Library/Application Support/kubeaid-cli/` instead). The prompt covers everything required to bootstrap;
-   hand-edit only when you want to override defaults.
+   It writes `general.yaml` and `secrets.yaml` to `~/.config/kubeaid-cli/<cluster>/configs/` (on macOS,
+   `~/Library/Application Support/kubeaid-cli/<cluster>/configs/`). The prompt asks for everything bootstrap
+   needs. Edit the files only to change a default.
 
-3. Bootstrap the cluster:
+3. Add the two public keys the prompt printed to your repository as deploy keys: the `argocd` key with write
+   access off, the `push` key with write access on. [Git and SSH keys](docs/setup/git-ssh-keys.md) shows where.
+
+4. Bootstrap the cluster:
 
    ```sh
    kubeaid-cli cluster bootstrap
    ```
 
-   With one saved config, that's it. With several, cluster commands never guess — pass
-   `--cluster-name <cluster>` (the refusal lists them). For a config kept elsewhere, pass
-   `--configs-directory <path>`; nothing in the working directory is ever picked up implicitly.
+   With one saved config, that's all. With several, pass `--cluster-name <cluster>`; the error lists them. For
+   a config kept somewhere else, pass `--configs-directory <path>`. The CLI never reads a config from the
+   working directory on its own.
 
-   Bootstrap pushes a branch to your kubeaid-config repository and waits. Open the URL it prints, create the
-   pull request, merge it with **Create a merge commit**, then press ENTER. The CLI looks for its own commit on
-   the default branch, so a squash or rebase merge never satisfies it.
+   Bootstrap pushes a branch to your `kubeaid-config` repository and waits. Open the URL it prints, create the
+   pull request, merge it with **Create a merge commit**, then press Enter. The CLI looks for its own commit on
+   the default branch, so a squash or rebase merge doesn't count.
 
-4. Talk to the cluster. Bootstrap ends by printing the exact `export KUBECONFIG=...` line for your platform
-   and provider — copy it from there:
+5. Use the cluster. Bootstrap ends with the `export KUBECONFIG=...` line for your system. Copy it from there.
+   On Linux it looks like this:
 
    ```sh
-   # printed at the end of `cluster bootstrap`; on Linux it looks like:
    export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
    kubectl get nodes
    ```
 
-   (For a local K3D cluster the k3d cluster is both management and workload cluster, so the printed path is
-   `kubeconfigs/management/host.yaml` instead of `main.yaml`. A VPN cluster with a managed Keycloak prints its
-   Keycloak and NetBird next steps instead: see the [post-bootstrap guide](docs/setup/post-bootstrap.md).)
+   For a local cluster the path ends in `kubeconfigs/management/host.yaml` instead. A VPN cluster with a
+   managed Keycloak prints its Keycloak and NetBird steps instead; see the
+   [post-bootstrap guide](docs/setup/post-bootstrap.md).
 
-   Everything the CLI produces — kubeconfigs, run logs (`<cluster>/logs/`), the generated k3d config —
-   lands in the cluster's directory. With an explicit `--configs-directory`, it all lands in that
-   directory instead, next to your config files: the location you chose applies to outputs too.
-   (Rendered Kubernetes manifests are pushed to your kubeaid-config repository, not stored locally.)
+   Kubeconfigs, run logs (`<cluster>/logs/`) and the generated K3D config go to the cluster's directory, or to
+   the `--configs-directory` you passed. The rendered manifests go to your `kubeaid-config` repository, not to
+   disk.
 
 ## Usage
 
@@ -149,77 +171,79 @@ kubeaid-cli [command] [flags]
 
 | Command | Description |
 |---|---|
-| `config generate` | Interactively generate `general.yaml` and `secrets.yaml` via the config prompt |
+| `config generate` | Ask questions and write `general.yaml` and `secrets.yaml` |
 | `devenv create` | Create the local K3D management cluster |
 | `cluster bootstrap` | Bootstrap a new Kubernetes cluster |
 | `cluster upgrade` | Upgrade a cluster to the Kubernetes version and machine images in `general.yaml` |
 | `cluster recover` | Recover a cluster from a disaster recovery backup |
 | `cluster test` | Run Cilium connectivity tests against a cluster (needs `cilium-cli`) |
-| `cluster sync` | Bare metal (KubeOne) only: converge a cluster onto `general.yaml`, without a Kubernetes version change |
-| `cluster delete main` | Delete a cluster provisioned with Cluster API (asks first; `--yes` skips) |
-| `cluster delete management` | Delete the local K3D cluster (asks first; `--yes` skips) |
-| `backup status` | Show CNPG and Velero backup health |
-| `version` | Print version, commit, and build date (also `-v`, `--version`) |
+| `cluster sync` | Bare metal (KubeOne) only: bring a cluster in line with `general.yaml`, without changing the Kubernetes version |
+| `cluster delete main` | Delete a cluster created with Cluster API (asks first; `--yes` skips the question) |
+| `cluster delete management` | Delete the local K3D cluster (asks first; `--yes` skips the question) |
+| `backup status` | Show the health of CNPG and Velero backups |
+| `version` | Print the version, commit and build date (also `-v`, `--version`) |
 
 ### Global flags
 
 | Flag | Description |
 |---|---|
 | `--debug` | Enable debug logging |
-| `--cluster-name` | Cluster whose config to use, from `~/.config/kubeaid-cli/<name>/configs`; needed only when several clusters have a saved config |
-| `--configs-directory` | Path to directory containing `general.yaml` and `secrets.yaml` (overrides `--cluster-name`) |
+| `--cluster-name` | Cluster whose config to use, from `~/.config/kubeaid-cli/<name>/configs`. Needed only when several clusters have a saved config |
+| `--configs-directory` | Directory with `general.yaml` and `secrets.yaml`. Overrides `--cluster-name` |
 
 ## Cloud providers
 
 | Provider | Bootstrap | Upgrade | Recover | Delete |
 |---|---|---|---|---|
 | AWS | Yes | Yes | Yes | Yes |
-| AWS EKS (managed) | Yes | GitOps¹ | —² | Yes |
+| AWS EKS (managed) | Yes | GitOps¹ | No² | Yes |
 | Azure | Yes | Yes | Yes | Yes |
-| Azure AKS (managed) | Yes | GitOps¹ | —² | Yes |
+| Azure AKS (managed) | Yes | GitOps¹ | No² | Yes |
 | Hetzner Cloud | Yes | WIP | WIP | Yes |
 | Hetzner Bare Metal | Yes | WIP | WIP | Yes |
 | Hetzner Hybrid | Yes | WIP | WIP | Yes |
-| Bare Metal (deprecated) | Yes | Yes | — | — |
-| Local (K3D) | Yes | — | — | Yes³ |
+| Bare Metal (deprecated) | Yes | Yes | No | No |
+| Local (K3D) | Yes | No | No | Yes³ |
 
-`WIP` — work in progress; landing soon, not yet generally available.
+WIP: in progress, not ready for general use yet.
 
-¹ Managed control planes aren't upgraded via `cluster upgrade`: bump `global.kubernetes.version` in your
-kubeaid-config repo instead — CAPA/CAPZ then upgrades the control plane and rolls the node groups / agent pools.
+¹ `cluster upgrade` doesn't upgrade managed control planes. Change `global.kubernetes.version` in your
+`kubeaid-config` repository instead, and CAPA or CAPZ upgrades the control plane and rolls the node groups or
+agent pools.
 
-² `cluster recover` isn't wired for managed control planes yet — re-bootstrap and restore from the Velero backup
-manually.
+² `cluster recover` doesn't support managed control planes yet. Bootstrap again and restore from the Velero
+backup by hand.
 
-³ With `cluster delete management`: for the local provider the K3D cluster is the cluster.
+³ With `cluster delete management`, because for the local provider the K3D cluster is the cluster.
 
 ## Kubernetes version support
 
-Every `cluster` command validates the requested Kubernetes version: released, `v1.35` or newer, and within
-your provider's supported range. `cluster bootstrap` also refuses one past end-of-life; the other commands
-only warn, so an existing cluster can still be upgraded out of it. `config generate` defaults to the
-second-newest minor (latest − 1). See
+Every `cluster` command checks the requested Kubernetes version: it must be released, `v1.35` or newer, and in
+your provider's supported range. `cluster bootstrap` also refuses a version past end of life. The other
+commands only warn, so an existing cluster can still be upgraded off it. `config generate` defaults to the
+second-newest minor version. See
 [`docs/reference/kubernetes-version-support.md`](docs/reference/kubernetes-version-support.md).
 
 ## Configuration
 
-KubeAid CLI uses two YAML config files:
+KubeAid CLI reads two YAML files:
 
-- **`general.yaml`** — cluster settings, cloud provider config, ArgoCD deploy keys, Git repo URLs, node groups, etc.
-- **`secrets.yaml`** — cloud credentials, tokens, and other sensitive values. Never commit it to a Git repository
-  or share it.
+| File | Holds |
+|---|---|
+| `general.yaml` | Cluster settings, cloud provider settings, Git repository URLs, deploy keys, node groups and so on |
+| `secrets.yaml` | Cloud credentials, tokens and other secrets. Never commit or share it |
 
-See [`docs/reference/config-reference.md`](docs/reference/config-reference.md) for the full configuration reference.
+[`docs/reference/config-reference.md`](docs/reference/config-reference.md) lists every field.
 
 ## Documentation
 
 New here? Start with the [setup overview](docs/setup/README.md), or try KubeAid on your own machine with the
-[local K3D guide](docs/setup/local-k3d.md). Every guide, runbook and reference is listed in the
-[documentation index](docs/README.md).
+[local K3D guide](docs/setup/local-k3d.md). The [documentation index](docs/README.md) lists every guide,
+runbook and reference.
 
 ## Development
 
-See [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) for setup instructions.
+See [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) for setup.
 
 ### Requirements
 
@@ -247,33 +271,22 @@ Run `make help` to list every target.
 
 ## Contributing
 
-Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for dev
-setup, code standards, and how to open a pull request.
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev setup, code standards and how to
+open a pull request.
 
 ## Community and governance
 
-- [Code of Conduct](CODE_OF_CONDUCT.md) — we follow the CNCF Community Code of Conduct.
-- [Governance](GOVERNANCE.md) — how decisions are made and how maintainers are added.
-- [Maintainers](MAINTAINERS.md) — current maintainers of the project.
-- [Adopters](ADOPTERS.md) — organizations running KubeAid CLI; add yours with a PR.
-- [Security policy](SECURITY.md) — how to report vulnerabilities privately.
+- [Code of Conduct](CODE_OF_CONDUCT.md): we follow the CNCF Community Code of Conduct.
+- [Governance](GOVERNANCE.md): how decisions are made and maintainers are added.
+- [Maintainers](MAINTAINERS.md): the current maintainers.
+- [Adopters](ADOPTERS.md): organizations running KubeAid CLI. Add yours with a pull request.
+- [Security policy](SECURITY.md): how to report a vulnerability privately.
 
 ## License
 
-[Apache License, Version 2.0](LICENSE)
+KubeAid CLI is licensed under the [Apache License, Version 2.0](LICENSE).
 
-**kubeaid-cli itself is Apache 2.0.** The [KubeAid](https://github.com/Obmondo/KubeAid) chart repository it defaults to is licensed AGPLv3, and since the two are easy to conflate, here's the actual delineation:
-
-- **kubeaid-cli** is the tool you run. It has no opinions of its own about charts or licenses — every command just bootstraps a cluster (via Cluster API or KubeOne) and renders whatever chart repo you've pointed it at in `general.yaml`, then hands off to ArgoCD. It carries no AGPL code.
-- **KubeAid** is 125+ preconfigured charts plus Obmondo's own tooling on top (a jsonnet build system, shared operators, network policies, Keycloak SSO wiring, operational docs). It's an integration, not a hard dependency: point the chart-source field at your own repo, under whatever license you want, and every CLI command behaves exactly the same. There's no hardcoded fallback to Obmondo's repo baked into the CLI. KubeAid just saves you the trouble of hand-configuring 125+ charts from scratch.
-
-**In plain terms, here's what you're actually free to do:**
-
-You can use kubeaid-cli, as-is, commercially or otherwise, with any chart source you like, with no AGPL obligations whatsoever — because the CLI itself never carries AGPL code. Beyond that, in every situation below except the last one, you're in the clear too:
-
-- **Bring your own chart repo.** Point the chart-source field in `general.yaml` at your own repo, under whatever license you want. You're not running Obmondo's code at all, so AGPL never enters the picture.
-- **Run KubeAid's charts unmodified.** Just using AGPL-licensed software — installing it, running it, even in production — doesn't trigger any obligation. No source-sharing requirement kicks in.
-- **The one case that does trigger it:** if you modify KubeAid's own authored parts (the jsonnet build system, wrapper charts, bundled operators) *and* run that modified version as a live network service, AGPLv3's network-use clause requires you to make your modified source available to users of that service.
-- **Vendored charts keep their own license.** Anything KubeAid merely pulls in from elsewhere (e.g. upstream community charts) stays under whatever license it originally shipped with — AGPL only covers the code Obmondo itself wrote.
-
-**Why AGPL, specifically:** some of the charts KubeAid vendors are themselves GPL — [`k8s-event-logger`](https://github.com/nathanielks/k8s-event-logger) is one, plain GPLv3. Once a GPL component is in the mix, the combined project can't be licensed more permissively than GPL. So AGPL isn't an arbitrary choice sitting next to kubeaid-cli's Apache 2.0 — it's the license the vendored dependencies require.
+The charts it installs come from the chart repository set in `forkURLs.kubeaid.url` in `general.yaml`. That
+repository is a separate project under its own license, and kubeaid-cli doesn't include any of it.
+`config generate` sets it to [KubeAid](https://github.com/Obmondo/KubeAid) by default, and you can point it at
+your own copy instead.

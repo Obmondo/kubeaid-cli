@@ -17,6 +17,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 const promptStateFileName = ".kubeaid-prompt-state.yaml"
@@ -90,7 +91,7 @@ var confirmLoadExistingConfig = promptLoadExistingConfig
 
 func promptLoadExistingConfig(configsDirectory string) (bool, error) {
 	loadExisting := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title("Existing config found. Load it and continue the prompt?").
@@ -315,6 +316,7 @@ func applyHetznerConfigToPromptedConfig(hetzner *config.HetznerConfig, cfg *Prom
 	cfg.HetznerMode = firstNonEmpty(hetzner.Mode, cfg.HetznerMode)
 	cfg.HetznerSSHKeyName = firstNonEmpty(hetzner.SSHKeyPair.Name, cfg.HetznerSSHKeyName)
 	cfg.HetznerSSHKeyPath = firstNonEmpty(hetzner.SSHKeyPair.PrivateKeyFilePath, cfg.HetznerSSHKeyPath)
+	cfg.HetznerUseSSHAgent = hetzner.SSHKeyPair.UseSSHAgent
 
 	if hetzner.HCloud != nil {
 		cfg.HetznerHCloudZone = firstNonEmpty(hetzner.HCloud.Zone, cfg.HetznerHCloudZone)
@@ -439,19 +441,6 @@ func completedPromptStateFromValues(cfg *PromptedConfig) promptState {
 		ObmondoSupport:      !missingObmondoSupportConfig(cfg),
 		NetBirdDNSZone:      netBirdStepDone(cfg),
 	}
-}
-
-func missingProviderRenderedConfig(cfg *PromptedConfig) bool {
-	switch cfg.CloudProvider {
-	case constants.CloudProviderAWS:
-		return missingAWSRenderedConfig(cfg)
-	default:
-		return missingProviderPromptConfig(cfg)
-	}
-}
-
-func missingAWSRenderedConfig(cfg *PromptedConfig) bool {
-	return missingAWSPromptConfig(cfg) || cfg.AWSSSHKeyName == ""
 }
 
 func firstNonEmpty(candidate string, fallback string) string {

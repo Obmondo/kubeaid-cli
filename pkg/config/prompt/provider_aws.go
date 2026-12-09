@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/huh"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // Canonical's unauthenticated simplestreams index for released AWS images.
@@ -437,7 +438,7 @@ func chooseAWSProfile(cfg *PromptedConfig) (promptForKeys bool, err error) {
 		selected = 0
 	}
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[int]().
 				Title("AWS profile to use for this cluster:").
@@ -483,7 +484,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 	// same either way, but every question after them differs — EKS has no HA /
 	// replica choice (AWS runs the control plane multi-AZ), no AMI (CAPA
 	// resolves the EKS optimized AL2023 image itself) and no SSH key name.
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[bool]().
 				Title("Control plane:").
@@ -526,12 +527,17 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 		huh.NewConfirm().
 			Title("Enable high availability for the control plane?").
 			Value(&haChoice),
+		huh.NewInput().
+			Title("EC2 key pair name:").
+			Description("An existing key pair in this region, for SSH to the nodes. kubeaid-cli doesn't create it.").
+			Value(&cfg.AWSSSHKeyName).
+			Validate(nonEmpty),
 	).WithHideFunc(func() bool {
 		// EKS control planes are HA by design — nothing to ask.
 		return cfg.AWSEKS
 	})
 
-	err = huh.NewForm(
+	err = ui.NewForm(
 		credGroup,
 		haGroup.Title("AWS credentials").Description("Step 3/4 (cont.)"),
 	).Run()
@@ -594,35 +600,12 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 			Validate(nonEmpty))
 	}
 	if len(amiInputs) > 0 {
-		if err := huh.NewForm(
+		if err := ui.NewForm(
 			huh.NewGroup(amiInputs...).Title("AWS AMI").Description("Step 3/4 (cont.)"),
 		).Run(); err != nil {
 			return err
 		}
 	}
 
-	// Derive the SSH key name from the deploy key file path after Step 4 fills
-	// it. We set a post-process hook via the caller's expandPaths call, but the
-	// key name is derived from the basename so we do it after RunCredentialsForm
-	// in the PromptConfig override below.
 	return nil
-}
-
-// postProcess derives AWSSSHKeyName after the Git/SSH step has populated the key path.
-// Called by ConfigFromPrompt after runGitSSHForm.
-// EKS clusters skip it : workers stay keyless (SSM Session Manager covers
-// debugging) and the rendered config must not carry an sshKeyName.
-func (p *awsPrompter) postProcess(cfg *PromptedConfig) {
-	if cfg.AWSEKS {
-		return
-	}
-
-	keyPath := cfg.KubeaidConfigDeployKeyPath
-	if keyPath == "" {
-		keyPath = cfg.SSHKeyPath
-	}
-	cfg.AWSSSHKeyName = strings.TrimSuffix(
-		filepath.Base(keyPath),
-		filepath.Ext(keyPath),
-	)
 }

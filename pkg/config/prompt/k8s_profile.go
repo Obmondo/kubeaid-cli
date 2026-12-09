@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss/table"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // K8sProfile is one row of the K8s version picker — a positioned
@@ -102,11 +103,11 @@ func pickK8sProfile(detected *autoDetectedConfig) (string, error) {
 	picked := defaultPickedProfile(profiles)
 	options := huhOptionsForProfiles(profiles, picked)
 
-	if err := huh.NewSelect[string]().
+	if err := ui.NewForm(huh.NewGroup(huh.NewSelect[string]().
 		Title("K8s version profile:").
 		Options(options...).
-		Value(&picked).
-		Run(); err != nil {
+		Value(&picked),
+	)).Run(); err != nil {
 		// Bubble up huh.ErrUserAborted unwrapped so the
 		// ConfigFromPrompt-level deferred handler can detect it
 		// via errors.Is and exit cleanly. Wrapping with %w would

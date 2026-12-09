@@ -87,6 +87,11 @@ func shouldRetryGitError(err error) bool {
 	}
 
 	errorMessage := strings.ToLower(err.Error())
+	// A key the server refuses is refused again.
+	if strings.Contains(errorMessage, "unable to authenticate") {
+		return false
+	}
+
 	retryableErrors := []string{
 		"ssh: handshake failed",
 		"failed to sign challenge",

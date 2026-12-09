@@ -552,7 +552,7 @@ type deletionPrompt struct {
 // Defaults to no.
 func askToDelete(prompt deletionPrompt) (bool, error) {
 	agreed := false
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title(prompt.title).

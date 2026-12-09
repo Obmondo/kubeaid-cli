@@ -144,3 +144,13 @@ func MoveFile(src, dst string) (err error) {
 
 	return nil
 }
+
+// SamePath reports whether two paths, ~ allowed, name the same file.
+func SamePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	absoluteA, errA := ToAbsolutePath(a)
+	absoluteB, errB := ToAbsolutePath(b)
+	return errA == nil && errB == nil && absoluteA == absoluteB
+}
