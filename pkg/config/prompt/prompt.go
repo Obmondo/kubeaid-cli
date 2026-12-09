@@ -5,6 +5,7 @@ package prompt
 
 import (
 	"bufio"
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -237,6 +238,7 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 		return PromptResult{}, fmt.Errorf("removing prompt state: %w", err)
 	}
 
+	keys = addDeployKeysWithGH(context.Background(), os.Stderr, cfg.KubeaidConfigForkURL, keys)
 	fmt.Fprint(os.Stderr, deployKeysToAdd(cfg.KubeaidConfigForkURL, keys))
 	printWorkloadNetBirdNextSteps(cfg)
 

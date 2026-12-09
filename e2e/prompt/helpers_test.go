@@ -167,8 +167,10 @@ func newConsole(t *testing.T, binary, outputDir string, extraEnv ...string) (*co
 
 	// Strip SSH_AUTH_SOCK so the prompt doesn't auto-pick the YubiKey flow,
 	// and point HOME at a scratch dir so ~/.aws and ~/.ssh lookups come up
-	// empty.
-	env := filterEnv(os.Environ(), "SSH_AUTH_SOCK", "HOME")
+	// empty. The gh variables go too, so a developer's own gh login doesn't
+	// add the "Add both keys with gh?" question.
+	env := filterEnv(os.Environ(), "SSH_AUTH_SOCK", "HOME",
+		"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GH_CONFIG_DIR", "XDG_CONFIG_HOME")
 	cmd.Env = append(append(env, "HOME="+t.TempDir()), extraEnv...)
 
 	ptmx, err := pty.Start(cmd)
