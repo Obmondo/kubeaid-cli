@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Installs the Platform9 BYOH agent, the way `byohctl onboard --bootstrap-kubeconfig` does,
+# without byohctl's Platform9 login: the bootstrap kubeconfig comes from kubeaid-cli.
+# Rendered by kubeaid-cli (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
+set -Eeuo pipefail
+
+fail() {
+  echo "kubeaid-cli: $*" >&2
+  exit 1
+}
+
+. /etc/os-release
+[ "${ID}" = "ubuntu" ] || fail "this host runs ${ID}, but BYOH only supports Ubuntu"
+[ "${VERSION_ID}" = "{{ .OSVersion }}" ] ||
+  fail "this host runs Ubuntu ${VERSION_ID}, but general.yaml says cloud.byoh.os.version is {{ .OSVersion }}"
+[ "$(dpkg --print-architecture)" = "{{ .Arch }}" ] ||
+  fail "this host is $(dpkg --print-architecture), but general.yaml says cloud.byoh.os.arch is {{ .Arch }}"
+
+export DEBIAN_FRONTEND=noninteractive
+# Wait for the dpkg lock instead of failing : unattended-upgrades holds it for minutes after a
+# fresh host boots, which is exactly when hosts get onboarded.
+apt_get() { apt-get -o DPkg::Lock::Timeout={{ .DpkgLockTimeoutSeconds }} "$@"; }
+# Packages kubeadm and kubelet need that Platform9's Kubernetes bundles don't ship.
+apt_get update -q
+apt_get install -y -q curl socat ebtables ethtool conntrack
+
+# The agent talks to this API for as long as the host is in the cluster. Any HTTP answer (even 401)
+# means it's reachable.
+code=$(curl -sk -o /dev/null -m 10 -w '%{http_code}' "{{ .APIServer }}/version" || true)
+[ -n "${code}" ] && [ "${code}" != "000" ] ||
+  fail "can't reach {{ .APIServer }}, the Kubernetes API the BYOH agent has to talk to (check the address and the firewall)"
+
+# imgpkg pulls the agent package (and later, Platform9's Kubernetes bundles).
+if ! imgpkg version 2>/dev/null | grep -q "{{ .ImgpkgVersion }}"; then
+  curl -fsSL -o /tmp/imgpkg "https://github.com/carvel-dev/imgpkg/releases/download/{{ .ImgpkgVersion }}/imgpkg-linux-{{ .Arch }}"
+  echo "{{ .ImgpkgSHA256 }}  /tmp/imgpkg" | sha256sum -c - >/dev/null || fail "imgpkg checksum mismatch"
+  install -m 0755 /tmp/imgpkg /usr/local/bin/imgpkg
+  rm -f /tmp/imgpkg
+fi
+
+{{- if .NodeIP }}
+# kubelet registers the node with this IP. Not through /etc/default/kubelet : the kubelet package
+# BYOH installs ships it as a config file, and dpkg would stop to ask about the local change. This
+# drop-in is read after the package's (10-kubeadm.conf), so its KUBELET_EXTRA_ARGS wins.
+ip -o addr show | grep -qw "{{ .NodeIP }}" || fail "{{ .NodeIP }} (privateAddress) isn't an address of this host"
+mkdir -p /etc/kubeaid /etc/systemd/system/kubelet.service.d
+echo 'KUBELET_EXTRA_ARGS=--node-ip={{ .NodeIP }}' > /etc/kubeaid/kubelet-node-ip.env
+printf '[Service]\nEnvironmentFile=/etc/kubeaid/kubelet-node-ip.env\n' \
+  > /etc/systemd/system/kubelet.service.d/20-kubeaid-node-ip.conf
+{{- else }}
+# No privateAddress (any more) : drop a node IP an earlier onboarding of this host set.
+rm -f /etc/kubeaid/kubelet-node-ip.env /etc/systemd/system/kubelet.service.d/20-kubeaid-node-ip.conf
+{{- end }}
+
+# The package's post-install script reads these to configure and start the service.
+mkdir -p /root/.byoh /etc/pf9-byohost-agent.service.d
+printf '%s' "{{ .Namespace }}" > /root/.byoh/namespace
+printf '%s' "{{ .Labels }}" > /root/.byoh/region
+(
+  umask 077
+  echo "{{ .BootstrapKubeconfigBase64 }}" | base64 -d > /etc/pf9-byohost-agent.service.d/bootstrap-kubeconfig.yaml
+)
+
+bundle=$(mktemp -d)
+trap 'rm -rf "${bundle}"' EXIT
+imgpkg pull -i "{{ .AgentBundle }}" -o "${bundle}" >/dev/null
+# Through apt-get for the lock wait; --reinstall reruns the package's setup like `dpkg -i` does when
+# this version is installed already (the host is onboarded again).
+apt_get install -y -q --reinstall "${bundle}/pf9-byohost-agent.deb"
+
+systemctl is-active --quiet pf9-byohost-agent || fail "pf9-byohost-agent didn't start: see /var/log/pf9/byoh/byoh-agent.log"
+echo "kubeaid-cli: BYOH agent installed"

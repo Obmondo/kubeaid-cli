@@ -95,6 +95,8 @@ func validateConfigs(ctx context.Context) error {
 		return validateHetznerConfig(ctx)
 	case constants.CloudProviderBareMetal:
 		return validateBareMetalConfig()
+	case constants.CloudProviderBYOH:
+		return validateBYOHConfig(ctx)
 	case constants.CloudProviderLocal:
 		return nil
 	}

@@ -31,6 +31,12 @@ global:
   {{- end }}
   kubeaidConfig:
     repo: {{ .KubeaidConfigFork.URL }}
+  {{- if .BYOHConfig }}
+  # BYOH controller version : must match the agent kubeaid-cli installs on the hosts, and be
+  # vendored in KubeAid's capi-cluster chart (files/byoh/<version>).
+  byoh:
+    version: {{ .BYOHVersion }}
+  {{- end }}
   additionalUsers: {{- .AdditionalUsers | toYAML | nindent 4 }}
 
 {{- if .AWSConfig }}
@@ -290,4 +296,36 @@ hetzner:
     {{- end }}
 
   nodeGroups: {{- .HetznerConfig.NodeGroups | toIndentYAML 2 | nindent 4 }}
+{{- end }}
+
+{{- if .BYOHConfig }}
+provider:
+  byoh: true
+
+byoh:
+  bundleRegistry: {{ .BYOHConfig.BundleRegistry }}
+  installKubernetes: {{ .BYOHConfig.InstallsKubernetes }}
+  {{- with .BYOHConfig.Kubelet }}
+  kubelet: {{- . | toYAML | nindent 4 }}
+  {{- end }}
+  controlPlane:
+    endpoint:
+      host: {{ .BYOHConfig.ControlPlane.Endpoint.Host }}
+      port: {{ .BYOHConfig.ControlPlane.Endpoint.Port }}
+    # cloud.byoh.controlPlane.replicas, or one control-plane node per host.
+    replicas: {{ .BYOHConfig.ControlPlane.DesiredReplicas }}
+    apiServer:
+      extraArgs: {{- .ClusterConfig.APIServer.ExtraArgs | toYAML | nindent 8 }}
+      extraVolumes: {{- .ClusterConfig.APIServer.ExtraVolumes | toYAML | nindent 8 }}
+      files: {{- .ClusterConfig.APIServer.Files | toYAML | nindent 8 }}
+  nodeGroups:
+  {{- range .BYOHConfig.NodeGroups }}
+    - name: {{ .Name }}
+      replicas: {{ .DesiredReplicas }}
+      # A spare host lets rollouts add the new node first; without one, nodes are replaced in place.
+      maxSurge: {{ if .HasSpareHost }}1{{ else }}0{{ end }}
+      labels: {{- .Labels | toYAML | nindent 8 }}
+      taints: {{- .Taints | toYAML | nindent 8 }}
+  {{- else }} []
+  {{- end }}
 {{- end }}

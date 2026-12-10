@@ -70,7 +70,7 @@ func printPostBootstrapNextSteps(ctx context.Context, keycloakAdminPassword stri
 			slog.WarnContext(ctx, "The cluster didn't answer with the kubeconfig the next steps use",
 				slog.String("kubeconfig", kubeconfigPath), logger.Error(reachErr))
 		}
-		lines = generalNextStepsLines(kubeconfigPath, reachErr == nil)
+		lines = generalNextStepsLines(ctx, kubeconfigPath, reachErr == nil)
 	}
 
 	title := "Bootstrap complete — next steps"
@@ -200,7 +200,7 @@ func kubeconfigServerHost(kubeconfigPath string) string {
 // generalNextStepsLines is the closing panel for every non-VPN cluster : how to talk to the
 // cluster, where its state lives, and how day-2 changes flow. When the cluster didn't answer,
 // it says so above the kubectl commands, and points at the log for why.
-func generalNextStepsLines(kubeconfigPath string, clusterReachable bool) []string {
+func generalNextStepsLines(ctx context.Context, kubeconfigPath string, clusterReachable bool) []string {
 	lines := []string{
 		"",
 		"  1. Talk to the cluster",
@@ -230,13 +230,24 @@ func generalNextStepsLines(kubeconfigPath string, clusterReachable bool) []strin
 		"       Bump cluster.k8sVersion in general.yaml, then run : kubeaid-cli cluster upgrade",
 	)
 
-	// 'cluster sync' only exists for the Bare Metal (KubeOne) provider - on the others,
-	// merged kubeaid-config changes get reconciled by ArgoCD (step 2 above).
-	if globals.CloudProviderName == constants.CloudProviderBareMetal {
-		lines = append(
-			lines,
+	switch globals.CloudProviderName {
+	// 'cluster sync' covers the changes ArgoCD can't make on its own.
+	case constants.CloudProviderBareMetal:
+		lines = append(lines,
 			"       Other changes (kubelet, helm releases, hosts)     : kubeaid-cli cluster sync",
 		)
+
+	case constants.CloudProviderBYOH:
+		lines = append(lines,
+			"       Add / remove hosts, kubelet tuning                : kubeaid-cli cluster sync",
+		)
+		// Without clusterctl move the hosts' agents keep talking to the K3D management cluster.
+		if getPivotFn(ctx).State != kubernetes.PivotStatePivoted {
+			lines = append(lines,
+				"       Keep this machine and its K3D management cluster running : the hosts' BYOH",
+				"       agents and Cluster API depend on it",
+			)
+		}
 	}
 
 	return append(

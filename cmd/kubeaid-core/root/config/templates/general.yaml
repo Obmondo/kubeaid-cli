@@ -467,6 +467,68 @@ cloud:
         port: 6443
       hosts:
     nodeGroups:
+  byoh:
+    # SSH settings for reaching the hosts as root. Each host can override them.
+    ssh:
+      port: 22
+      # PrivateKeyFilePath is the on-disk SSH private key
+      # kubeaid-cli reads to derive PublicKey + Fingerprint and
+      # (for cloud-side SSH connections like the Hetzner NAT
+      # gateway setup) to authenticate the SSH session. Required
+      # when UseSSHAgent is false, and asked for on a terminal if
+      # empty; ignored when UseSSHAgent is true (the agent owns
+      # the private key — yubikey case — so there's nothing on
+      # disk to point at).
+      privateKeyFilePath:
+      # UseSSHAgent flips the SSH key sourcing from "read a file
+      # from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask
+      # the agent for its loaded identities". The first identity
+      # supplies PublicKey + Fingerprint; the SSH client (kubeone)
+      # signs through the agent socket so yubikey-resident
+      # private keys never need to be exported.
+      useSSHAgent:
+    # How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every
+    # host talks to it until clusterctl move, or for as long as the cluster exists with
+    # --skip-clusterctl-move.
+    managementCluster:
+      # Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).
+      # When it's an IPv4 address of this machine, the API listens only there; otherwise (a
+      # DNS name, or an address NAT maps to this machine) it listens on every address.
+      apiServerHost:
+      # Port the K3D management cluster's Kubernetes API is published on.
+      apiServerPort: 6550
+    # Ubuntu release on the hosts. Platform9 builds Kubernetes bundles per release.
+    os:
+      version: 24.04
+      arch: amd64
+    # Registry Platform9's Kubernetes bundles are pulled from.
+    bundleRegistry: quay.io/platform9
+    # Install Kubernetes from those bundles. Set to false for golden images that already have
+    # containerd, kubeadm and kubelet at the cluster's Kubernetes version.
+    installKubernetes: true
+    # BYOH agent package (OCI bundle) installed on the hosts. Defaults to the version the
+    # BYOH controller is pinned to.
+    agentBundle:
+    # Kubelet tuning applied to every node, like the Bare Metal (KubeOne) provider's. Changing it
+    # replaces every node, one at a time : BYOH reinstalls a host to change its kubelet.
+    kubelet:
+      systemReserved:
+      kubeReserved:
+      evictionHard:
+      maxPods:
+    controlPlane:
+      # Virtual IP for the Kubernetes API, held by kube-vip on one control-plane host at a time.
+      # Must be a free address on the hosts' subnet, outside any DHCP range.
+      endpoint:
+        host:
+        port: 6443
+      # Hosts the control plane may run on.
+      hosts:
+      # Number of control-plane nodes. Defaults to one per host. Hosts beyond it are spares : with
+      # fewer than 3 control-plane nodes, an upgrade replaces a node by first adding one on a
+      # spare host, so keep one.
+      replicas:
+    nodeGroups:
   local:
     # Address other machines on the LAN reach this one on. Empty means only this machine.
     lanAddress:

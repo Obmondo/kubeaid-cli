@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Upgrades the Platform9 BYOH agent package in place. The package keeps the host's identity,
+# registration and service config on upgrade (its remove script only acts on a real removal).
+# Rendered by kubeaid-cli (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
+set -Eeuo pipefail
+export DEBIAN_FRONTEND=noninteractive
+
+bundle=$(mktemp -d)
+trap 'rm -rf "${bundle}"' EXIT
+imgpkg pull -i "{{ .AgentBundle }}" -o "${bundle}" >/dev/null
+# Through apt-get, which waits for the dpkg lock (unattended-upgrades) instead of failing.
+apt-get -o DPkg::Lock::Timeout={{ .DpkgLockTimeoutSeconds }} install -y -q --reinstall "${bundle}/pf9-byohost-agent.deb"
+systemctl restart pf9-byohost-agent
+systemctl is-active --quiet pf9-byohost-agent || {
+  echo "kubeaid-cli: pf9-byohost-agent didn't start after the upgrade: see /var/log/pf9/byoh/byoh-agent.log" >&2
+  exit 1
+}
+echo "kubeaid-cli: BYOH agent upgraded"

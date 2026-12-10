@@ -1,0 +1,55 @@
+git:
+  sshUsername: git
+  useSSHAgent: true
+
+forkURLs:
+  kubeaid:
+    url: https://github.com/Obmondo/kubeaid.git
+    version: 31.0.4
+  kubeaidConfig:
+    url: git@github.com:demo/kubeaid-config.git
+    directory:
+
+cluster:
+  type: workload
+  name: demo
+  k8sVersion: v1.35.6
+  enableAuditLogging: false
+  apiServer:
+    extraArgs: {}
+    extraVolumes: []
+    files: []
+  argoCD:
+    deployKeys:
+      kubeaidConfig:
+        privateKeyFilePath: /tmp/ssh-priv
+
+cloud:
+  # Experimental : Platform9 Cluster API Provider BYOH, on Ubuntu hosts you already have.
+  byoh:
+    ssh:
+      port: 22
+    managementCluster:
+      # This machine, as the hosts see it. The hosts' BYOH agents talk to the K3D management
+      # cluster's API here until clusterctl move (for as long as the cluster exists with
+      # --skip-clusterctl-move).
+      apiServerHost: 192.0.2.1
+    os:
+      version: "24.04"
+    controlPlane:
+      endpoint:
+        # Free IP on the hosts' subnet, held by kube-vip.
+        host: 192.0.2.100
+        port: 6443
+      hosts:
+        - address: 192.0.2.10
+        - address: 192.0.2.11
+        - address: 192.0.2.12
+    nodeGroups:
+      - name: workers
+        labels:
+          node-role.kubernetes.io/workers: ""
+          node.cluster.x-k8s.io/nodegroup: workers
+        hosts:
+          - address: 192.0.2.20
+

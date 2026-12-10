@@ -90,15 +90,25 @@ func deleteCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 		moveClusterAPIObjects(ctx, reversePivotMove())
 	}
 
+	// The main cluster is about to go : BYOH resets each host from the management cluster. A host
+	// that can't be pointed back doesn't stop the deletion : Cluster API doesn't wait for its reset.
+	var notes []string
+	if provider := byohProvider(); provider != nil {
+		bar.Describe("Pointing the BYOH agents back at k3d")
+		if skipped := rehomeBYOHHosts(ctx, provider, byohManagementTarget(ctx), "management cluster"); len(skipped) > 0 {
+			notes = append(notes, skippedRehomeNote(skipped))
+		}
+	}
+
 	bar.Describe("Deleting " + clusterName())
 	deleteMainCluster(ctx)
 	bar.Substep("Deleted " + clusterName())
 
 	bar.Describe("Cleaning up")
-	notes := offerToDeleteFiles(ctx, c,
+	notes = append(notes, offerToDeleteFiles(ctx, c,
 		clusterName()+" is deleted, so its kubeconfig isn't needed any more.",
 		constants.OutputPathMainClusterKubeconfig,
-	)
+	)...)
 	notes = append(notes, cleanUpK3D(ctx, c, k3dName)...)
 
 	bar.Finish()
@@ -224,6 +234,21 @@ func deleteMainCluster(ctx context.Context) {
 		assert.AssertErrNil(ctx, err, "Failed deleting HetznerBareMetalHosts")
 
 		slog.InfoContext(ctx, "Deleted HetznerBareMetalHosts")
+	}
+
+	// Deleting k3d before the hosts are reset would leave them with a node.
+	if provider := byohProvider(); provider != nil {
+		release := bar.InProgress("Waiting for the BYOH hosts to be reset")
+		err := provider.WaitUntilHostsReset(ctx)
+		release()
+		assert.AssertErrNil(ctx, err, "The BYOH hosts weren't reset")
+		bar.Substep("BYOH hosts reset")
+
+		slog.InfoContext(ctx,
+			"The BYOH hosts were reset and are back in their pools, with the agent still running. "+
+				"To take a host out for good, run `dpkg --purge pf9-byohost-agent` on it and delete its "+
+				"ByoHost and kubeaid-<hostname> BootstrapKubeconfig from the management cluster",
+		)
 	}
 
 	slog.InfoContext(ctx, "Deleted cluster successfully")

@@ -28,6 +28,8 @@ func prompterForProvider(provider string) ProviderPrompter {
 		return newHetznerProvider()
 	case constants.CloudProviderBareMetal:
 		return newBareMetalProvider()
+	case constants.CloudProviderBYOH:
+		return newBYOHProvider()
 	case constants.CloudProviderLocal:
 		return newLocalProvider()
 	default:

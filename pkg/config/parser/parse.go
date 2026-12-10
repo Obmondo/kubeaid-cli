@@ -19,6 +19,7 @@ import (
 
 	awsCloudProvider "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
+	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
@@ -61,6 +62,8 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 
 		// Before defaults.Set, so an unset per-group zfs.size inherits the top-level one, not 220.
 		hydrateHetznerZFSSizes()
+		// Same for a BYOH host's ssh.port, which would otherwise default to 22.
+		hydrateBYOHSSHPorts()
 
 		// Set defaults.
 		err = defaults.Set(config.ParsedGeneralConfig)
@@ -244,6 +247,9 @@ func detectCloudProviderName() {
 	case config.ParsedGeneralConfig.Cloud.BareMetal != nil:
 		globals.CloudProviderName = constants.CloudProviderBareMetal
 
+	case config.ParsedGeneralConfig.Cloud.BYOH != nil:
+		globals.CloudProviderName = constants.CloudProviderBYOH
+
 	case config.ParsedGeneralConfig.Cloud.Local != nil:
 		globals.CloudProviderName = constants.CloudProviderLocal
 
@@ -268,6 +274,9 @@ func setCloudProvider(ctx context.Context) {
 
 	case constants.CloudProviderHetzner:
 		globals.CloudProvider = hetzner.NewHetznerCloudProvider()
+
+	case constants.CloudProviderBYOH:
+		globals.CloudProvider = byoh.NewBYOHCloudProvider()
 	}
 }
 
@@ -355,6 +364,22 @@ func hydrateHetznerZFSSizes() {
 	}
 }
 
+func hydrateBYOHSSHPorts() {
+	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
+	if byohConfig == nil {
+		return
+	}
+	hosts := append([]*config.BYOHHost{}, byohConfig.ControlPlane.Hosts...)
+	for _, nodeGroup := range byohConfig.NodeGroups {
+		hosts = append(hosts, nodeGroup.Hosts...)
+	}
+	for _, h := range hosts {
+		if h != nil && h.SSH != nil && h.SSH.Port == 0 {
+			h.SSH.Port = byohConfig.SSH.Port
+		}
+	}
+}
+
 // For each node-group, fills up the cpu and memory (fetched using the corresponding cloud SDK) of
 // the corresponding VM type being used.
 func hydrateVMSpecs(ctx context.Context) {
@@ -404,8 +429,7 @@ func hydrateVMSpecs(ctx context.Context) {
 			hetznerConfig.NodeGroups.HCloud[i].RootVolumeSize = *machineSpecs.RootVolumeSize
 		}
 
-	case constants.CloudProviderBareMetal:
-	case constants.CloudProviderLocal:
+	case constants.CloudProviderBareMetal, constants.CloudProviderBYOH, constants.CloudProviderLocal:
 		return
 
 	default:

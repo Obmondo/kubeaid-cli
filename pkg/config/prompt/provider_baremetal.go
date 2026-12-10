@@ -9,6 +9,7 @@ import (
 
 	"github.com/charmbracelet/huh"
 
+	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
@@ -118,7 +119,11 @@ func runGenericBareMetalPhase(cfg *PromptedConfig, p genericBMPhase) (genericBMP
 		return genericBMPhaseEndpoint, nil
 
 	case genericBMPhaseEndpoint:
-		if err := promptGenericBareMetalEndpoint(cfg); err != nil {
+		promptEndpoint := promptGenericBareMetalEndpoint
+		if cfg.CloudProvider == constants.CloudProviderBYOH {
+			promptEndpoint = promptBYOHEndpoint
+		}
+		if err := promptEndpoint(cfg); err != nil {
 			return genericBMPhaseDone, err
 		}
 		return genericBMPhaseDone, nil
@@ -151,7 +156,7 @@ func addBareMetalHostLoop(cfg *PromptedConfig, r role) error {
 						return fmt.Sprintf("%s host #%d — address (DNS name or IP):",
 							capitalize(r.label()), nextBareMetalHostIndex(cfg, r))
 					}, cfg).
-					Description("SSH reachable as root — KubeOne provisions Kubernetes over this address.").
+					Description(bareMetalHostDescription(cfg)).
 					Value(&host).
 					Validate(validateBareMetalHostAddress(cfg)),
 			).Title(fmt.Sprintf("Bare Metal — %s host", r.label())),
@@ -177,6 +182,15 @@ func addBareMetalHostLoop(cfg *PromptedConfig, r role) error {
 			}
 		}
 	}
+}
+
+// bareMetalHostDescription says what the host address is used for. The BYOH provider reuses this
+// flow to collect its hosts.
+func bareMetalHostDescription(cfg *PromptedConfig) string {
+	if cfg.CloudProvider == constants.CloudProviderBYOH {
+		return "SSH reachable as root — kubeaid-cli installs the BYOH agent over this address."
+	}
+	return "SSH reachable as root — KubeOne provisions Kubernetes over this address."
 }
 
 func nextBareMetalHostIndex(cfg *PromptedConfig, r role) int {

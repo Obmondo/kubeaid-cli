@@ -14,6 +14,12 @@
 - [AzureConfig](#azureconfig)
 - [AzureControlPlane](#azurecontrolplane)
 - [AzureCredentials](#azurecredentials)
+- [BYOHConfig](#byohconfig)
+- [BYOHControlPlane](#byohcontrolplane)
+- [BYOHHost](#byohhost)
+- [BYOHManagementClusterConfig](#byohmanagementclusterconfig)
+- [BYOHNodeGroup](#byohnodegroup)
+- [BYOHOSConfig](#byohosconfig)
 - [BareMetalConfig](#baremetalconfig)
 - [BareMetalControlPlane](#baremetalcontrolplane)
 - [BareMetalControlPlaneEndpoint](#baremetalcontrolplaneendpoint)
@@ -252,6 +258,72 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
 | clientID | `string` |  |  |
 | clientSecret | `string` |  |  |
 
+## BYOHConfig
+
+<p></p>
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| ssh | [`BareMetalSSHConfig`](#baremetalsshconfig) |  | SSH settings for reaching the hosts as root. Each host can override them.<br> |
+| managementCluster | [`BYOHManagementClusterConfig`](#byohmanagementclusterconfig) |  | How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every<br>host talks to it until clusterctl move, or for as long as the cluster exists with<br>--skip-clusterctl-move.<br> |
+| os | [`BYOHOSConfig`](#byohosconfig) |  | Ubuntu release on the hosts. Platform9 builds Kubernetes bundles per release.<br> |
+| bundleRegistry | `string` | quay.io/platform9 | Registry Platform9's Kubernetes bundles are pulled from.<br> |
+| installKubernetes | `bool` | true | Install Kubernetes from those bundles. Set to false for golden images that already have<br>containerd, kubeadm and kubelet at the cluster's Kubernetes version.<br> |
+| agentBundle | `string` |  | BYOH agent package (OCI bundle) installed on the hosts. Defaults to the version the<br>BYOH controller is pinned to.<br> |
+| kubelet | [`BareMetalKubeletConfig`](#baremetalkubeletconfig) |  | Kubelet tuning applied to every node, like the Bare Metal (KubeOne) provider's. Changing it<br>replaces every node, one at a time : BYOH reinstalls a host to change its kubelet.<br> |
+| controlPlane | [`BYOHControlPlane`](#byohcontrolplane) |  |  |
+| nodeGroups | [][`BYOHNodeGroup`](#byohnodegroup) |  |  |
+
+## BYOHControlPlane
+
+<p></p>
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| endpoint | [`BareMetalControlPlaneEndpoint`](#baremetalcontrolplaneendpoint) |  | Virtual IP for the Kubernetes API, held by kube-vip on one control-plane host at a time.<br>Must be a free address on the hosts' subnet, outside any DHCP range.<br> |
+| hosts | [][`BYOHHost`](#byohhost) |  | Hosts the control plane may run on.<br> |
+| replicas | `uint` |  | Number of control-plane nodes. Defaults to one per host. Hosts beyond it are spares : with<br>fewer than 3 control-plane nodes, an upgrade replaces a node by first adding one on a<br>spare host, so keep one.<br> |
+
+## BYOHHost
+
+<p></p>
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| address | `string` |  | Address kubeaid-cli SSHes to.<br> |
+| privateAddress | `string` |  | The host's IP on the network the cluster's nodes talk to each other over, for hosts with<br>more than one network (like a public and a private one). The node registers with it as<br>its InternalIP. Defaults to the address of the host's default route.<br> |
+| ssh | [`BareMetalSSHConfig`](#baremetalsshconfig) |  | Overrides the top-level SSH settings for this host.<br> |
+
+## BYOHManagementClusterConfig
+
+<p></p>
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| apiServerHost | `string` |  | Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).<br>When it's an IPv4 address of this machine, the API listens only there; otherwise (a<br>DNS name, or an address NAT maps to this machine) it listens on every address.<br> |
+| apiServerPort | `uint` | 6550 | Port the K3D management cluster's Kubernetes API is published on.<br> |
+
+## BYOHNodeGroup
+
+<p></p>
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| hosts | [][`BYOHHost`](#byohhost) |  | Hosts the node group's workers may run on.<br> |
+| replicas | `uint` |  | Number of workers. Defaults to one per host. With a spare host (more hosts than<br>replicas), rollouts add each new node before removing an old one, instead of replacing<br>nodes in place.<br> |
+| name | `string` |  | Nodegroup name.<br> |
+| labels | `map[string]string` | {} | Labels that you want to be propagated to each node in the nodegroup.<br><br>Each label should meet one of the following criterias to propagate to each of the nodes :<br><br>  1. Has node-role.kubernetes.io as prefix.<br>  2. Belongs to node-restriction.kubernetes.io domain.<br>  3. Belongs to node.cluster.x-k8s.io domain.<br><br>REFER : https://cluster-api.sigs.k8s.io/developer/architecture/controllers/metadata-propagation#machine.<br> |
+| taints | []`Taint` | [] | Taints that you want to be propagated to each node in the nodegroup.<br> |
+
+## BYOHOSConfig
+
+<p></p>
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| version | `string` | 24.04 |  |
+| arch | `string` | amd64 |  |
+
 ## BareMetalConfig
 
 <p>BareMetalConfig configures the deprecated Bare Metal (KubeOne) provider. It stays on
@@ -344,6 +416,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 | azure | [`AzureConfig`](#azureconfig) |  |  |
 | hetzner | [`HetznerConfig`](#hetznerconfig) |  |  |
 | bare-metal | [`BareMetalConfig`](#baremetalconfig) |  | The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.35 - v1.36.<br> |
+| byoh | [`BYOHConfig`](#byohconfig) |  |  |
 | local | [`LocalConfig`](#localconfig) |  |  |
 | disasterRecovery | [`DisasterRecoveryConfig`](#disasterrecoveryconfig) |  |  |
 

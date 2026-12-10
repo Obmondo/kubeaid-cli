@@ -212,3 +212,32 @@ func VulnerabilityScanningEnabled() bool {
 func RuntimeDetectionEnabled() bool {
 	return ParsedGeneralConfig.Cluster.Security.RuntimeDetection
 }
+
+// InstallsKubernetes reports whether BYOH installs Kubernetes on the hosts from Platform9's
+// bundles (the default), as opposed to using what a golden image already has.
+func (c *BYOHConfig) InstallsKubernetes() bool {
+	return c.InstallKubernetes == nil || *c.InstallKubernetes
+}
+
+// DesiredReplicas is the number of control-plane nodes : replicas, or one per host.
+func (c *BYOHControlPlane) DesiredReplicas() uint {
+	if c.Replicas != nil {
+		return *c.Replicas
+	}
+	return uint(len(c.Hosts))
+}
+
+// DesiredReplicas is the number of workers in the node group : replicas, or one per host.
+func (n *BYOHNodeGroup) DesiredReplicas() uint {
+	if n.Replicas != nil {
+		return *n.Replicas
+	}
+	return uint(len(n.Hosts))
+}
+
+// HasSpareHost reports whether the node group lists more hosts than it runs nodes : then a rollout
+// adds each new node on a spare host before removing an old one, instead of replacing nodes in
+// place.
+func (n *BYOHNodeGroup) HasSpareHost() bool {
+	return uint(len(n.Hosts)) > n.DesiredReplicas()
+}

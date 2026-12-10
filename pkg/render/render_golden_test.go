@@ -389,6 +389,30 @@ func goldenCases() []goldenCase {
 			},
 		},
 		{
+			name: "byoh-workload",
+			cfg: &PromptedConfig{
+				SSHUsername:                "git",
+				UseSSHAgent:                true,
+				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
+				KubeaidVersion:             "31.0.4",
+				KubeaidConfigForkURL:       "git@github.com:demo/kubeaid-config.git",
+				ClusterName:                "demo",
+				ClusterType:                "workload",
+				K8sVersion:                 "v1.35.6",
+				KubeaidConfigDeployKeyPath: "/tmp/ssh-priv",
+
+				CloudProvider:              "byoh",
+				BareMetalSSHPort:           "22",
+				BareMetalEndpointHost:      "192.0.2.100",
+				BareMetalEndpointPort:      "6443",
+				BareMetalControlPlaneHosts: []string{"192.0.2.10", "192.0.2.11", "192.0.2.12"},
+				BareMetalWorkerHosts:       []string{"192.0.2.20"},
+				BareMetalNodeGroupName:     "workers",
+				BYOHManagementAPIHost:      "192.0.2.1",
+				BYOHOSVersion:              "24.04",
+			},
+		},
+		{
 			name: "local-with-obmondo",
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",

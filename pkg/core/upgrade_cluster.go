@@ -95,6 +95,9 @@ func UpgradeCluster(ctx context.Context, args UpgradeClusterArgs) {
 			upgradeNodeGroup(ctx, clusterClient, clusterctlClient, nodeGroup.Name, args)
 		}
 
+	case constants.CloudProviderBYOH:
+		upgradeBYOHNodeGroups(ctx, clusterClient, clusterctlClient, args)
+
 	default:
 		panic("unreachable")
 	}
@@ -238,6 +241,9 @@ func upgradeControlPlane(ctx context.Context,
 	}
 
 	// Rollout the control-plane, immediately
+	if !needsRolloutRestart(args) {
+		return
+	}
 
 	rolloutErr := clusterctlClient.RolloutRestart(ctx, clusterctlClientLib.RolloutRestartOptions{
 		Namespace: kubernetes.GetCapiClusterNamespace(),
@@ -288,24 +294,22 @@ func upgradeNodeGroup(ctx context.Context,
 		       replica count.
 	*/
 	if len(args.NewKubernetesVersion) > 0 {
+		// BYOH names the KubeadmConfigTemplate after a hash of its content, so a change rolls the
+		// nodes : the name comes from the App.
+		if globals.CloudProviderName == constants.CloudProviderBYOH {
+			kubeadmConfigTemplateName, err = byohKubeadmConfigTemplateName(ctx, machineDeploymentName)
+			assert.AssertErrNil(ctx, err, "Failed finding the node group's KubeadmConfigTemplate")
+		}
 		syncErr := kubernetes.SyncArgoCDApp(ctx, constants.ArgoCDAppCapiCluster,
-			[]*argoCDV1Aplha1.SyncOperationResource{
-				{
-					Group: "bootstrap.cluster.x-k8s.io",
-					Kind:  "KubeadmConfigTemplate",
-					Name:  kubeadmConfigTemplateName,
-				},
-				{
-					Group: "cluster.x-k8s.io",
-					Kind:  "MachineDeployment",
-					Name:  machineDeploymentName,
-				},
-			},
+			nodeGroupSyncResources(kubeadmConfigTemplateName, machineDeploymentName),
 		)
 		assert.AssertErrNil(ctx, syncErr, "Failed syncing capi-cluster ArgoCD app for node-group upgrade")
 	}
 
 	// Rollout the node-group, immediately.
+	if !needsRolloutRestart(args) {
+		return
+	}
 	rolloutErr := clusterctlClient.RolloutRestart(ctx, clusterctlClientLib.RolloutRestartOptions{
 		Namespace: kubernetes.GetCapiClusterNamespace(),
 		Resources: []string{
@@ -313,4 +317,30 @@ func upgradeNodeGroup(ctx context.Context,
 		},
 	})
 	assert.AssertErrNil(ctx, rolloutErr, "Failed rolling out MachineDeployment")
+}
+
+// needsRolloutRestart reports whether the nodes must be rolled out explicitly. For BYOH a version
+// change already rolls them : Cluster API replaces every node whose version differs. A restart on
+// top would set rollout.after to a moment just after Cluster API created the first replacement
+// node, and replace that one again; on BYOH every replacement resets and reinstalls a host.
+func needsRolloutRestart(args UpgradeClusterArgs) bool {
+	return globals.CloudProviderName != constants.CloudProviderBYOH || len(args.NewKubernetesVersion) == 0
+}
+
+// nodeGroupSyncResources is what a node-group upgrade syncs in the capi-cluster ArgoCD App : the
+// node group's KubeadmConfigTemplate and MachineDeployment, and nothing of the other node groups,
+// so they're upgraded one at a time.
+func nodeGroupSyncResources(kubeadmConfigTemplateName, machineDeploymentName string) []*argoCDV1Aplha1.SyncOperationResource {
+	return []*argoCDV1Aplha1.SyncOperationResource{
+		{
+			Group: "bootstrap.cluster.x-k8s.io",
+			Kind:  "KubeadmConfigTemplate",
+			Name:  kubeadmConfigTemplateName,
+		},
+		{
+			Group: "cluster.x-k8s.io",
+			Kind:  "MachineDeployment",
+			Name:  machineDeploymentName,
+		},
+	}
 }

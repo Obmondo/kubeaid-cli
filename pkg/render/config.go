@@ -264,6 +264,14 @@ type PromptedConfig struct {
 	BareMetalWorkerHosts       []string
 	BareMetalNodeGroupName     string
 
+	// BYOH reuses the Bare Metal fields above for its hosts, SSH port and control-plane endpoint
+	// (a kube-vip virtual IP), plus these.
+	//
+	// BYOHManagementAPIHost is this machine's address as the hosts see it : the BYOH agents talk
+	// to the K3D management cluster's API on it.
+	BYOHManagementAPIHost string
+	BYOHOSVersion         string
+
 	// Local.
 	LocalLANAddress string
 

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Checks a host before kubeaid-cli puts the BYOH agent on it. Prints one "PROBLEM: ..." line per
+# failed check and always exits 0, so every problem is reported in one go.
+# Rendered by kubeaid-cli (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
+set -u
+
+problem() { echo "PROBLEM: $*"; }
+
+. /etc/os-release
+if [ "${ID}" != "ubuntu" ]; then
+  problem "runs ${ID}, but BYOH only supports Ubuntu"
+elif [ "${VERSION_ID}" != "{{ .OSVersion }}" ]; then
+  problem "runs Ubuntu ${VERSION_ID}, but cloud.byoh.os.version is {{ .OSVersion }}"
+fi
+
+arch=$(dpkg --print-architecture)
+[ "${arch}" = "{{ .Arch }}" ] || problem "is ${arch}, but cloud.byoh.os.arch is {{ .Arch }}"
+
+# kubelet v1.35 and newer won't start on cgroup v1.
+[ "$(stat -fc %T /sys/fs/cgroup)" = "cgroup2fs" ] || problem "uses cgroup v1 : Kubernetes v1.35 and newer need cgroup v2"
+
+# Without the agent, a host running a node is another cluster's, or this cluster's with its agent
+# stopped : onboarding it would put it in this cluster's pool.
+if [ -e /etc/kubernetes/kubelet.conf ] && ! systemctl is-active --quiet {{ .AgentService }}; then
+  problem "runs a Kubernetes node but not the BYOH agent : {{ .NodeWithoutAgentHint }}"
+fi
+
+{{- if .NodeIP }}
+ip -o addr show | grep -qw "{{ .NodeIP }}" || problem "{{ .NodeIP }} (privateAddress) isn't an address of this host"
+{{- end }}
+
+# curl prints 000 when it can't connect at all. Any HTTP status means the endpoint answered.
+reach() {
+  code=$(curl -sk -o /dev/null -m 10 -w '%{http_code}' "$1" 2>/dev/null || true)
+  [ -n "${code}" ] && [ "${code}" != "000" ]
+}
+# Checks don't change the host : it's only touched once the user has confirmed.
+if ! command -v curl >/dev/null; then
+  problem "has no curl : install it with 'apt-get install curl'"
+else
+{{- if .APIServer }}
+  reach "{{ .APIServer }}/version" ||
+    problem "can't reach {{ .APIServer }}, the Kubernetes API its BYOH agent has to talk to (check the address and the firewall)"
+{{- end }}
+{{- if .BundleRegistry }}
+  reach "{{ .BundleRegistry }}" ||
+    problem "can't reach {{ .BundleRegistry }}, where it pulls the Kubernetes bundle from"
+{{- end }}
+  :
+fi
+
+{{- if .CheckVIPIsUnused }}
+# The control-plane virtual IP has to be free until kube-vip takes it. A firewall can drop the
+# ping, but a host on the same network still answers ARP for it.
+if ping -c 1 -W 1 "{{ .ControlPlaneVIP }}" >/dev/null 2>&1 ||
+  ip neigh show "{{ .ControlPlaneVIP }}" | grep -qw REACHABLE; then
+  problem "something already answers on the control-plane virtual IP {{ .ControlPlaneVIP }} : it must be a free address"
+fi
+{{- end }}
+exit 0

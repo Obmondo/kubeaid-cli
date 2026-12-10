@@ -331,6 +331,15 @@ func RecreateArgoCDApplicationClient(ctx context.Context, clusterClient client.C
 		}
 	}
 
+	// The port-forward usually dies because argocd-server's Pod went away.
+	timeout := argoCDServerReconnectTimeout
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		timeout = byohArgoCDServerReconnectTimeout
+	}
+	if err := WaitForArgoCDServer(ctx, clusterClient, timeout); err != nil {
+		return err
+	}
+
 	// Port-forward ArgoCD and create ArgoCD client.
 	argoCDClient, err := NewArgoCDClient(ctx, clusterClient)
 	if err != nil {
@@ -341,6 +350,13 @@ func RecreateArgoCDApplicationClient(ctx context.Context, clusterClient client.C
 	globals.ArgoCDApplicationClientCloser, globals.ArgoCDApplicationClient = argoCDClient.NewApplicationClientOrDie()
 	return nil
 }
+
+// How long a reconnect waits for argocd-server : long enough for its Pod to be rescheduled, or on
+// BYOH, for its node's host to be reinstalled.
+var (
+	argoCDServerReconnectTimeout     = 5 * time.Minute
+	byohArgoCDServerReconnectTimeout = 30 * time.Minute
+)
 
 func newGlobalArgoCDAppManager() *ArgoCDAppManager {
 	mgr := &ArgoCDAppManager{
@@ -443,11 +459,17 @@ func (m *ArgoCDAppManager) isArgoCDAppHealthy(ctx context.Context, name string) 
 			break
 		}
 
+		if ctx.Err() != nil {
+			return false // The caller's deadline passed : its loop reports it.
+		}
 		slog.ErrorContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
 
 		if m.reconnect != nil {
 			m.reconnect(ctx)
@@ -532,7 +554,7 @@ func (m *ArgoCDAppManager) syncAllArgoCDApps(ctx context.Context,
 	// Sync each of the remaining ArgoCD Apps — those not already synced
 	// as an ordered step above.
 	for _, item := range response.Items {
-		if syncedAsStep[item.Name] {
+		if syncedAsStep[item.Name] || skipOnMainCluster(ctx, item.Name) {
 			continue
 		}
 		if err := m.syncArgoCDAppWithProgress(ctx, item.Name, noResources); err != nil {
@@ -541,6 +563,19 @@ func (m *ArgoCDAppManager) syncAllArgoCDApps(ctx context.Context,
 	}
 
 	return nil
+}
+
+// skipOnMainCluster reports whether the sync-all pass on the main cluster must leave an App alone :
+// a BYOH cluster that wasn't moved keeps Cluster API on the management cluster, and both clusters
+// read the same kubeaid-config.
+func skipOnMainCluster(ctx context.Context, appName string) bool {
+	if globals.CloudProviderName != constants.CloudProviderBYOH {
+		return false
+	}
+	if appName != constants.ArgoCDAppCapiCluster && appName != constants.ArgoCDAppClusterAPIOperator {
+		return false
+	}
+	return GetPivot(ctx).State != PivotStatePivoted
 }
 
 // syncCSIDriverApps syncs the CSI-driver ArgoCD App(s) for the current
@@ -568,7 +603,7 @@ func (m *ArgoCDAppManager) syncCSIDriverApps(ctx context.Context) error {
 			return err
 		}
 
-	case constants.CloudProviderBareMetal:
+	case constants.CloudProviderBareMetal, constants.CloudProviderBYOH:
 		if err := m.syncArgoCDAppWithProgress(ctx, constants.ArgoCDAppLocalPVProvisioner, noResources); err != nil {
 			return err
 		}
@@ -679,6 +714,21 @@ func (m *ArgoCDAppManager) syncArgoCDAppWithProgress(
 	return nil
 }
 
+// GetArgoCDAppResources returns the resources the named App manages, after a hard refresh, so a
+// change just pushed to the App's source is in the list.
+func GetArgoCDAppResources(ctx context.Context, name string) ([]argoCDV1Aplha1.ResourceStatus, error) {
+	argoCDApp, err := globals.ArgoCDApplicationClient.Get(ctx, &application.ApplicationQuery{
+		Name:         &name,
+		Project:      []string{constants.ArgoCDProjectKubeAid},
+		AppNamespace: ptr.To(constants.NamespaceArgoCD),
+		Refresh:      ptr.To(string(argoCDV1Aplha1.RefreshTypeHard)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("getting ArgoCD App %s: %w", name, err)
+	}
+	return argoCDApp.Status.Resources, nil
+}
+
 func SyncArgoCDApp(ctx context.Context, name string, resources []*argoCDV1Aplha1.SyncOperationResource) error {
 	mgr := newGlobalArgoCDAppManager()
 	return mgr.syncArgoCDApp(ctx, name, resources)
@@ -745,6 +795,12 @@ For now, please restart them manually. Later, we'll make KubeAid CLI do it.
 
 	attempts := syncRetryAttempts{}
 	for {
+		// A caller bounds the sync with a context deadline : an App that never gets Synced
+		// otherwise keeps this loop going forever.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("ArgoCD App %s didn't get synced: %w", name, err)
+		}
+
 		_, err := m.client.Sync(ctx, applicationSyncRequest)
 		if err != nil {
 			retry, fatalErr := m.classifyAndHandleSyncError(ctx, err, name, appNamespace, &attempts)
@@ -791,7 +847,10 @@ For now, please restart them manually. Later, we'll make KubeAid CLI do it.
 		// hard refresh and never re-issued Sync, so a single failed
 		// operation wedged the bootstrap here indefinitely.
 		slog.InfoContext(ctx, "ArgoCD App not synced yet; re-triggering sync")
-		time.Sleep(argoCDSyncRetryInterval)
+		select {
+		case <-ctx.Done():
+		case <-time.After(argoCDSyncRetryInterval):
+		}
 	}
 }
 
@@ -1078,11 +1137,17 @@ func (m *ArgoCDAppManager) isArgoCDAppSynced(ctx context.Context, name string, r
 			break
 		}
 
+		if ctx.Err() != nil {
+			return false // The caller's deadline passed : its loop reports it.
+		}
 		slog.ErrorContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
 
 		// Port-forward the ArgoCD server pod and recreate the ArgoCD Application client.
 		if m.reconnect != nil {

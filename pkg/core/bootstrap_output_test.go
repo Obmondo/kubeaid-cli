@@ -128,11 +128,11 @@ func TestGeneralNextStepsLinesWarnWhenTheClusterDidNotAnswer(t *testing.T) {
 
 	const warning = "The cluster didn't answer"
 
-	reachable := strings.Join(generalNextStepsLines("/configs/kubeconfigs/management/host.yaml", true), "\n")
+	reachable := strings.Join(generalNextStepsLines(t.Context(), "/configs/kubeconfigs/management/host.yaml", true), "\n")
 	assert.NotContains(t, reachable, warning)
 	assert.Contains(t, reachable, "export KUBECONFIG=/configs/kubeconfigs/management/host.yaml")
 
-	unreachable := strings.Join(generalNextStepsLines("/configs/kubeconfigs/management/host.yaml", false), "\n")
+	unreachable := strings.Join(generalNextStepsLines(t.Context(), "/configs/kubeconfigs/management/host.yaml", false), "\n")
 	assert.Contains(t, unreachable, warning)
 	assert.Less(t, strings.Index(unreachable, warning), strings.Index(unreachable, "export KUBECONFIG="),
 		"the warning must come before the commands it's about")

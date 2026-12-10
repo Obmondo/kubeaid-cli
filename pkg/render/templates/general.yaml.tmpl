@@ -367,6 +367,39 @@ cloud:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if eq .CloudProvider "byoh" }}
+  # Experimental : Platform9 Cluster API Provider BYOH, on Ubuntu hosts you already have.
+  byoh:
+    ssh:
+      port: {{ .BareMetalSSHPort }}
+    managementCluster:
+      # This machine, as the hosts see it. The hosts' BYOH agents talk to the K3D management
+      # cluster's API here until clusterctl move (for as long as the cluster exists with
+      # --skip-clusterctl-move).
+      apiServerHost: {{ .BYOHManagementAPIHost }}
+    os:
+      version: "{{ .BYOHOSVersion }}"
+    controlPlane:
+      endpoint:
+        # Free IP on the hosts' subnet, held by kube-vip.
+        host: {{ .BareMetalEndpointHost }}
+        port: {{ .BareMetalEndpointPort }}
+      hosts:
+{{- range .BareMetalControlPlaneHosts }}
+        - address: {{ . }}
+{{- end }}
+{{- if .BareMetalWorkerHosts }}
+    nodeGroups:
+      - name: {{ .BareMetalNodeGroupName }}
+        labels:
+          node-role.kubernetes.io/{{ .BareMetalNodeGroupName }}: ""
+          node.cluster.x-k8s.io/nodegroup: {{ .BareMetalNodeGroupName }}
+        hosts:
+{{- range .BareMetalWorkerHosts }}
+          - address: {{ . }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if eq .CloudProvider "local" }}
 {{- if .LocalLANAddress }}
   local:

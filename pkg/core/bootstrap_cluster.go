@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
@@ -70,6 +71,11 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 		devEnvPhaseTitle = "Creating your K3s cluster"
 	}
 	bar.Describe(devEnvPhaseTitle)
+
+	if provider := byohProvider(); provider != nil {
+		preflightBYOHHosts(ctx, provider)
+	}
+
 	CreateDevEnv(ctx, args.CreateDevEnvArgs)
 
 	// The Local provider's cluster was created in the previous step.
@@ -547,6 +553,10 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 		ClusterType:      constants.ClusterTypeMain,
 		ClusterClient:    provisionedClusterClient,
 		GitAuthMethod:    args.GitAuthMethod,
+
+		// Without clusterctl move, Cluster API stays on the management cluster : a BYOH main cluster
+		// then doesn't need the operator or the provider.
+		SkipClusterAPI: globals.CloudProviderName == constants.CloudProviderBYOH && args.SkipClusterctlMove,
 	})
 
 	if !kubernetes.UsingClusterAPI() {
@@ -558,8 +568,25 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 
 	// Pivot ClusterAPI (the provisioned cluster will manage itself),
 	// if enabled by the user and not alredy done.
-	if !args.SkipClusterctlMove && !isClusterPivoted(ctx) {
+	switch {
+	case globals.CloudProviderName == constants.CloudProviderBYOH && args.SkipClusterctlMove:
+		slog.WarnContext(ctx,
+			"Skipping clusterctl move : keep the K3D management cluster (and this machine) running, "+
+				"the hosts' BYOH agents talk to it",
+		)
+
+	case !args.SkipClusterctlMove && !isClusterPivoted(ctx):
+		if provider := byohProvider(); provider != nil {
+			prepareBYOHMove(ctx, provider, byohManagementTarget(ctx).Client)
+		}
 		pivotCluster(ctx, provisionedClusterClient)
+	}
+
+	if provider := byohProvider(); provider != nil && isClusterPivoted(ctx) {
+		skipped := rehomeBYOHHosts(ctx, provider, byohWorkloadTarget(ctx), "main cluster")
+		assert.Assert(ctx, len(skipped) == 0,
+			"Couldn't point these hosts' BYOH agents at the main cluster (fix them and run bootstrap again):\n  "+
+				strings.Join(skipped, "\n  "))
 	}
 
 	// Sync cluster-autoscaler on AWS or Azure workload clusters.
@@ -584,7 +611,9 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 	// if not using Hetzner (since currently we don't support setting up disaster recovery for
 	// Hetzner 🥴; with Rook Ceph it syncs ahead of rook-ceph instead). AKS skips it too — the
 	// app isn't rendered there (AKS ships the snapshot controller with its managed CSI drivers).
-	if globals.CloudProviderName != constants.CloudProviderHetzner && !config.AKSEnabled() {
+	// BYOH skips it too : the app isn't rendered (the hosts have local disks only).
+	if globals.CloudProviderName != constants.CloudProviderHetzner &&
+		globals.CloudProviderName != constants.CloudProviderBYOH && !config.AKSEnabled() {
 		releaseSnap := bar.InProgress("Syncing snapshot-controller ArgoCD app")
 		err = kubernetes.SyncArgoCDApp(
 			ctx, constants.ArgoCDAppSnapshotController,
@@ -623,6 +652,11 @@ func provisionMainClusterUsingClusterAPI(ctx context.Context) {
 			assert.AssertErrNil(ctx, hetznerCloudProvider.PointFailoverIPToInitMasterNode(ctx),
 				"Failed pointing failover IP to the init master node")
 		}
+	}
+
+	// The hosts register as ByoHosts for the Machines to claim.
+	if provider := byohProvider(); provider != nil {
+		onboardBYOHHosts(ctx, provider, byohManagementTarget(ctx))
 	}
 
 	// Wait for the main cluster to be provisioned. The wait function
