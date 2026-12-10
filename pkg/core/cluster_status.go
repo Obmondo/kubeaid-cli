@@ -54,9 +54,10 @@ type CertificateStatus struct {
 	Name      string     `json:"name"`
 	Ready     bool       `json:"ready"`
 	NotAfter  *time.Time `json:"notAfter,omitempty"`
-	// ExpiringSoon is a Ready certificate that expires within certExpiryWarning:
-	// cert-manager renews well before that, so one this close isn't renewing.
-	ExpiringSoon bool `json:"expiringSoon,omitempty"`
+	// RenewalOverdue is a Ready certificate past cert-manager's own renewal time
+	// (status.renewalTime) by renewalGrace: cert-manager should have renewed it,
+	// so it's stuck. A short-lived certificate renewed on schedule isn't.
+	RenewalOverdue bool `json:"renewalOverdue,omitempty"`
 	// Detail says why it isn't Ready.
 	Detail string `json:"detail,omitempty"`
 }
@@ -163,9 +164,9 @@ func appStatuses(apps []unstructured.Unstructured) []AppStatus {
 	return statuses
 }
 
-// certExpiryWarning flags a certificate this close to expiry. cert-manager renews
-// at two thirds of a certificate's life, 30 days ahead for Let's Encrypt's 90.
-const certExpiryWarning = 14 * 24 * time.Hour
+// renewalGrace is how long past its renewal time a certificate may go unrenewed:
+// cert-manager renews within minutes, and retries a failed order for a while.
+const renewalGrace = time.Hour
 
 func certificateStatuses(certificates []unstructured.Unstructured, now time.Time) []CertificateStatus {
 	statuses := make([]CertificateStatus, 0, len(certificates))
@@ -176,7 +177,11 @@ func certificateStatuses(certificates []unstructured.Unstructured, now time.Time
 		if notAfter, found, _ := unstructured.NestedString(cert.Object, "status", "notAfter"); found {
 			if parsed, err := time.Parse(time.RFC3339, notAfter); err == nil {
 				status.NotAfter = &parsed
-				status.ExpiringSoon = ready && parsed.Sub(now) < certExpiryWarning
+			}
+		}
+		if renewal, found, _ := unstructured.NestedString(cert.Object, "status", "renewalTime"); found && ready {
+			if parsed, err := time.Parse(time.RFC3339, renewal); err == nil {
+				status.RenewalOverdue = now.After(parsed.Add(renewalGrace))
 			}
 		}
 		statuses = append(statuses, status)
@@ -185,8 +190,8 @@ func certificateStatuses(certificates []unstructured.Unstructured, now time.Time
 		if statuses[i].Ready != statuses[j].Ready {
 			return !statuses[i].Ready
 		}
-		if statuses[i].ExpiringSoon != statuses[j].ExpiringSoon {
-			return statuses[i].ExpiringSoon
+		if statuses[i].RenewalOverdue != statuses[j].RenewalOverdue {
+			return statuses[i].RenewalOverdue
 		}
 		return statuses[i].Namespace+"/"+statuses[i].Name < statuses[j].Namespace+"/"+statuses[j].Name
 	})
@@ -282,18 +287,18 @@ func renderClusterStatus(report ClusterStatusReport, now time.Time, colour bool)
 		fmt.Fprintln(&w, "\nCertificates: none found")
 		return w.String()
 	}
-	readyCerts, expiring := 0, 0
+	readyCerts, overdue := 0, 0
 	for _, cert := range report.Certificates {
 		if cert.Ready {
 			readyCerts++
 		}
-		if cert.ExpiringSoon {
-			expiring++
+		if cert.RenewalOverdue {
+			overdue++
 		}
 	}
 	summary := fmt.Sprintf("Certificates: %d of %d Ready", readyCerts, len(report.Certificates))
-	if expiring > 0 {
-		summary += fmt.Sprintf(", %d expiring within %d days", expiring, int(certExpiryWarning.Hours()/24))
+	if overdue > 0 {
+		summary += fmt.Sprintf(", %d past their renewal time", overdue)
 	}
 	fmt.Fprintln(&w, "\n"+summary)
 	header := []string{"NAMESPACE", columnName, p.paint(cellPlain, "READY"), p.paint(cellPlain, "EXPIRES"), "DETAIL"}
@@ -309,10 +314,10 @@ func renderClusterStatus(report ClusterStatusReport, now time.Time, colour bool)
 			switch {
 			case cert.NotAfter != nil && cert.NotAfter.Before(now):
 				expires = p.paint(cellBad, expires)
-			case cert.ExpiringSoon:
+			case cert.RenewalOverdue:
 				expires = p.paint(cellWarn, expires)
 				if detail == "" {
-					detail = "not renewing: check cert-manager's logs"
+					detail = "not renewed on time: check cert-manager's logs"
 				}
 			default:
 				expires = p.paint(cellPlain, expires)
