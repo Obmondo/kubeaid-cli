@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 )
@@ -90,7 +91,7 @@ func TestResolveTargetClusterLetsAnExplicitDirectoryWin(t *testing.T) {
 	clusterName, err := resolveTargetCluster()
 	require.NoError(t, err)
 
-	// "" so printNextStep omits --cluster-name: the operator spelled out a
+	// "" so the next steps omit --cluster-name: the operator spelled out a
 	// path, and that is what cluster bootstrap has to be pointed at too.
 	assert.Empty(t, clusterName)
 	assert.Equal(t, "/explicit/path", globals.ConfigsDirectory)
@@ -155,20 +156,20 @@ func TestResolveTargetClusterIgnoresAWorkingDirectoryConfig(t *testing.T) {
 
 // A config in a directory the operator chose is only found again with the same
 // flag, quoted for the shell when the path needs it.
-func TestNextStepCommandPointsBootstrapAtAChosenDirectory(t *testing.T) {
+func TestCommandPointsAtAChosenDirectory(t *testing.T) {
 	freshFlagState(t)
 
 	assert.Equal(t,
 		"kubeaid-cli cluster bootstrap --configs-directory /home/acme/kubeaid-demo",
-		nextStepCommand("/home/acme/kubeaid-demo", ""))
+		clusterdir.Command("cluster bootstrap", "/home/acme/kubeaid-demo", ""))
 	assert.Equal(t,
 		"kubeaid-cli cluster bootstrap --configs-directory '/home/acme/kubeaid demo'",
-		nextStepCommand("/home/acme/kubeaid demo", ""))
+		clusterdir.Command("cluster bootstrap", "/home/acme/kubeaid demo", ""))
 }
 
 // Under the per-user root, the only saved cluster is picked without a flag;
 // with several, bootstrap has to be told which one.
-func TestNextStepCommandNamesTheClusterOnlyWhenThereAreSeveral(t *testing.T) {
+func TestCommandNamesTheClusterOnlyWhenThereAreSeveral(t *testing.T) {
 	home, _ := freshFlagState(t)
 	saveConfig := func(clusterName string) string {
 		t.Helper()
@@ -179,10 +180,10 @@ func TestNextStepCommandNamesTheClusterOnlyWhenThereAreSeveral(t *testing.T) {
 	}
 
 	directory := saveConfig(flagClusterName)
-	assert.Equal(t, "kubeaid-cli cluster bootstrap", nextStepCommand(directory, flagClusterName))
+	assert.Equal(t, "kubeaid-cli cluster bootstrap", clusterdir.Command("cluster bootstrap", directory, flagClusterName))
 
 	saveConfig(pickedClusterName)
 	assert.Equal(t,
 		"kubeaid-cli cluster bootstrap --cluster-name "+flagClusterName,
-		nextStepCommand(directory, flagClusterName))
+		clusterdir.Command("cluster bootstrap", directory, flagClusterName))
 }

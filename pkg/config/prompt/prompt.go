@@ -125,6 +125,14 @@ func exitCleanlyOnAbort(
 type PromptResult struct {
 	ConfigsDirectory string
 	ClusterName      string
+	// DeployKeysStep adds the deploy keys to the repo, nil when there's none to add by hand.
+	DeployKeysStep *ui.Step
+	// DeployKeysToAdd is how many keys DeployKeysStep lists.
+	DeployKeysToAdd int
+	// NetBirdStep lets the operator's laptop through NetBird before bootstrap, nil when it isn't needed.
+	NetBirdStep *ui.Step
+	// PushWithAgent is set when kubeaid-cli pushes with the SSH agent, so bootstrap waits for ENTER after the merge.
+	PushWithAgent bool
 }
 
 // resolveWriteTarget decides where this config is written and what the cluster
@@ -233,9 +241,11 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 		return PromptResult{}, fmt.Errorf("removing prompt state: %w", err)
 	}
 
-	fmt.Fprint(os.Stderr, deployKeysToAdd(cfg.KubeaidConfigForkURL, keys))
-	printWorkloadNetBirdNextSteps(cfg)
-
+	// The caller prints these as next steps, under what was written.
+	target.DeployKeysStep = deployKeysStep(cfg.KubeaidConfigForkURL, keys)
+	target.DeployKeysToAdd = len(keys)
+	target.NetBirdStep = netBirdPolicyStep(cfg)
+	target.PushWithAgent = cfg.UseSSHAgent
 	return target, nil
 }
 
@@ -721,32 +731,23 @@ func runWorkloadLockdownForm(cfg *PromptedConfig) error {
 	return nil
 }
 
-// printWorkloadNetBirdNextSteps prints the manual NetBird step left before
-// `kubeaid-cli bootstrap` on a locked-down workload cluster: configuring the
-// group ACL so the operator's laptop can reach the cluster over the mesh.
-// No-op for VPN clusters and workload clusters that didn't lock down.
-func printWorkloadNetBirdNextSteps(cfg *PromptedConfig) {
+// netBirdPolicyStep is the next step that lets the operator's laptop reach a locked-down workload
+// cluster over the NetBird mesh. nil for VPN clusters and workload clusters that didn't lock down.
+func netBirdPolicyStep(cfg *PromptedConfig) *ui.Step {
 	if cfg.ClusterType != constants.ClusterTypeWorkload || !cfg.LockdownValue() {
-		return
+		return nil
 	}
-
-	netbirdURL := "https://" + cfg.NetBirdDNS + "/"
-	clusterGroup := "k8s-" + cfg.ClusterName
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "──────────────────────────────────────────────────────────────────")
-	fmt.Fprintln(os.Stderr, "  One manual step before `kubeaid-cli bootstrap`:")
-	fmt.Fprintln(os.Stderr, "──────────────────────────────────────────────────────────────────")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  Configure NetBird group ACLs so your laptop can reach the new cluster:")
-	fmt.Fprintf(os.Stderr, "    In %s, ensure a policy lets your laptop's group reach\n", netbirdURL)
-	fmt.Fprintf(os.Stderr, "    the cluster's routing peers (typically the group %q) on TCP 6443.\n", clusterGroup)
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "──────────────────────────────────────────────────────────────────")
+	return &ui.Step{
+		Text: "Let your laptop reach the cluster through NetBird:",
+		Body: []string{
+			"     In https://" + cfg.NetBirdDNS + "/, add a policy that lets your laptop's group",
+			"     reach the cluster's routing peers, usually the group \"k8s-" + cfg.ClusterName + "\", on TCP 6443.",
+		},
+	}
 }
 
-// runBasicsForm shows Step 1 — provider, cluster name, and cluster kind.
-func runBasicsForm(cfg *PromptedConfig) error {
+// runBasicsForm asks for the provider, the cluster name unless askName is false, and the cluster kind.
+func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 	const (
 		optVPN      = "A new VPN cluster (Phase 0 — hosts Keycloak + NetBird mesh)"
 		optWorkload = "A workload cluster (joins a NetBird mesh; optional lockdown)"

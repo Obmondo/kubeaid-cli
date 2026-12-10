@@ -13,13 +13,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/crypto/ssh"
 
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 const (
@@ -212,53 +212,50 @@ func shellPath(p string) string {
 }
 
 var (
-	keysHeadingStyle = lipgloss.NewStyle().Bold(true)
-	keysLinkStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("39")).Underline(true)
-	keysNameStyle    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#02BF87"))
-	keysWriteOnStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214"))
+	keysLinkStyle    = lipgloss.NewStyle().Foreground(ui.LinkColour).Underline(true)
+	keysNameStyle    = lipgloss.NewStyle().Bold(true).Foreground(ui.Success)
+	keysWriteOnStyle = lipgloss.NewStyle().Bold(true).Foreground(ui.WarningColour)
 	keysHintStyle    = lipgloss.NewStyle().Faint(true)
 )
 
-// deployKeysToAdd leaves keys and commands unstyled at column 0, so a triple-click copies exactly one.
-func deployKeysToAdd(repoURL string, keys []newDeployKey) string {
-	if len(keys) == 0 {
-		return ""
+// repoDisplayName is owner/repo, or the URL as given when it doesn't parse.
+func repoDisplayName(repoURL string) string {
+	if parsed, err := repourl.Parse(repoURL); err == nil {
+		return parsed.Owner + "/" + parsed.Repository
 	}
-	var w strings.Builder
+	return repoURL
+}
 
-	repoName := repoURL
+// deployKeysStep is the next step that adds the keys to the repo: the deploy key page, each key, and
+// the gh commands for the ones with a .pub file. nil when there's no key to add. The keys sit
+// unstyled at column 0, so a triple-click copies exactly one.
+func deployKeysStep(repoURL string, keys []newDeployKey) *ui.Step {
+	if len(keys) == 0 {
+		return nil
+	}
+	repoName := repoDisplayName(repoURL)
 	parsed, err := repourl.Parse(repoURL)
 	onGitHub := err == nil && parsed.Host == "github.com"
-	if err == nil {
-		repoName = parsed.Owner + "/" + parsed.Repository
-	}
 
-	fmt.Fprintln(&w)
-	heading := "  Add the deploy keys to "
+	step := &ui.Step{Text: "Add the deploy keys to " + repoName + ". Skip any you've already added."}
 	if len(keys) == 1 {
-		heading = "  Add the deploy key to "
+		step.Text = "Add the deploy key to " + repoName + ", unless you've already added it."
 	}
-	fmt.Fprintln(&w, keysHeadingStyle.Render(heading+repoName))
 	if onGitHub {
-		fmt.Fprintln(&w, "  "+keysLinkStyle.Render(deployKeySettingsURL(repoURL)))
+		step.Body = append(step.Body, "     "+keysLinkStyle.Render(deployKeySettingsURL(repoURL)))
 	} else {
-		fmt.Fprintln(&w, keysHintStyle.Render("  In the repo's deploy key settings."))
+		step.Body = append(step.Body, keysHintStyle.Render("     In the repo's deploy key settings."))
 	}
-	fmt.Fprintln(&w, keysHintStyle.Render("  Skip any you've already added."))
 
-	for i, key := range keys {
+	for _, key := range keys {
 		writeAccess := keysHintStyle.Render("write access: off")
 		if key.write {
 			writeAccess = keysWriteOnStyle.Render("write access: ON")
 		}
-		fmt.Fprintln(&w)
-		fmt.Fprintf(&w, "  %d. %s   %s\n", i+1, keysNameStyle.Render(key.name), writeAccess)
-		fmt.Fprintln(&w, key.authorizedKey)
+		step.Body = append(step.Body, "", "     "+keysNameStyle.Render(key.name)+"   "+writeAccess, key.authorizedKey)
 	}
 
-	if onGitHub && slices.ContainsFunc(keys, func(key newDeployKey) bool { return key.pubFile != "" }) {
-		fmt.Fprintln(&w)
-		fmt.Fprintln(&w, keysHintStyle.Render("  Or add them with the GitHub CLI:"))
+	if onGitHub {
 		for _, key := range keys {
 			if key.pubFile == "" {
 				continue
@@ -267,7 +264,14 @@ func deployKeysToAdd(repoURL string, keys []newDeployKey) string {
 			if key.write {
 				command += " --allow-write"
 			}
-			fmt.Fprintln(&w, command)
+			step.Commands = append(step.Commands, command)
+		}
+		switch len(step.Commands) {
+		case 0:
+		case 1:
+			step.Body = append(step.Body, "", keysHintStyle.Render("     Or add it with the GitHub CLI:"))
+		default:
+			step.Body = append(step.Body, "", keysHintStyle.Render("     Or add them with the GitHub CLI:"))
 		}
 	}
 
@@ -278,19 +282,14 @@ func deployKeysToAdd(repoURL string, keys []newDeployKey) string {
 		}
 	}
 	if agentKeys > 0 {
-		note := "  The push key is in your SSH agent."
+		note := "The push key is in your SSH agent."
 		if agentKeys > 1 {
-			note = "  The push keys are the ones in your SSH agent: add only the one you push with."
+			note = "The push keys are the ones in your SSH agent: add only the one you push with."
 		}
-		fmt.Fprintln(&w)
-		fmt.Fprintln(&w, note+" If it's already on your account, skip it:"+
-			" it can push already, and the server won't take the same key twice.")
+		step.Notes = append(step.Notes, note+" If it's already on your account, skip it:",
+			"it can push already, and the server won't take the same key twice.")
 	}
-
-	fmt.Fprintln(&w)
-	fmt.Fprintln(&w, keysHintStyle.Render("  Bootstrap checks the keys before it creates anything."))
-	fmt.Fprintln(&w)
-	return w.String()
+	return step
 }
 
 func agentPublicKeys() []string {

@@ -18,10 +18,14 @@ package clusterdir
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 )
 
 // dirName is the per-user root every cluster's config directory sits under.
@@ -217,4 +221,48 @@ func List() []string {
 
 	sort.Strings(names)
 	return names
+}
+
+// Command is a kubeaid-cli command line for the cluster whose config is in configsDirectory.
+// A config under the per-user root is found by its name, and the name is only needed when
+// several clusters have one there. Anywhere else, the command needs --configs-directory.
+func Command(command, configsDirectory, clusterName string) string {
+	command = cliName() + " " + command
+	if dir, err := For(clusterName); clusterName != "" && err == nil &&
+		filepath.Clean(dir) == filepath.Clean(configsDirectory) {
+		if len(List()) > 1 {
+			return command + " --" + constants.FlagNameClusterName + " " + clusterName
+		}
+		return command
+	}
+	return command + " --" + constants.FlagNameConfigsDirectory + " " + utils.ShellQuote(configsDirectory)
+}
+
+// cliName is how to run this kubeaid-cli: "kubeaid-cli" when that's what PATH finds, else this
+// binary's path, so a printed command doesn't run another build. Test binaries say "kubeaid-cli".
+func cliName() string {
+	executable, err := os.Executable()
+	if err != nil {
+		return cliCommandName
+	}
+	onPath, _ := exec.LookPath(cliCommandName)
+	return cliNameFor(executable, onPath)
+}
+
+const cliCommandName = "kubeaid-cli"
+
+// cliNameFor is cliName for the running binary at executable, and onPath what PATH finds ("" for nothing).
+// A 'go run' binary is gone once it exits, so it says "kubeaid-cli" too.
+func cliNameFor(executable, onPath string) string {
+	if filepath.Base(executable) != cliCommandName || strings.Contains(executable, string(filepath.Separator)+"go-build") ||
+		(onPath != "" && sameFile(executable, onPath)) {
+		return cliCommandName
+	}
+	return utils.ShellQuote(executable)
+}
+
+func sameFile(a, b string) bool {
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
 }
