@@ -27,6 +27,9 @@ type fakeGH struct {
 	confirmErr error
 	// refuse maps a key title to the error gh gives for it.
 	refuse map[string]error
+	// onRepo is what gh api lists as the repo's keys, one "<read_only> <key>" line each.
+	onRepo string
+	apiErr error
 
 	asked bool
 	calls []ghCall
@@ -51,6 +54,10 @@ func (f *fakeGH) install(t *testing.T) {
 				return "", errors.New("You are not logged into any GitHub hosts")
 			}
 			return "", nil
+		}
+		if args[0] == "api" {
+			f.calls = append(f.calls, call)
+			return f.onRepo, f.apiErr
 		}
 		// The public key file only exists while gh runs.
 		pubKey, err := os.ReadFile(args[3])
@@ -224,7 +231,112 @@ func TestAddWithGHTitle(t *testing.T) {
 		addWithGHTitle("acme/kubeaid-config", []newDeployKey{argocdKey}))
 }
 
-func TestFirstLine(t *testing.T) {
-	assert.Equal(t, "HTTP 422: key is already in use", firstLine("\nHTTP 422: key is already in use\nmore\n"))
-	assert.Empty(t, firstLine("  \n"))
+func TestAddWithGHWording(t *testing.T) {
+	both := []newDeployKey{argocdKey, pushKey}
+	assert.Equal(t, "No, I'll add them myself", addWithGHNegative(both))
+	assert.Contains(t, addWithGHDescription(both), "ArgoCD's key gets read-only access, the push key write access.")
+
+	assert.Equal(t, "No, I'll add it myself", addWithGHNegative([]newDeployKey{pushKey}))
+	assert.Contains(t, addWithGHDescription([]newDeployKey{pushKey}), "It gets write access.")
+	assert.Contains(t, addWithGHDescription([]newDeployKey{argocdKey}), "It gets read-only access.")
+}
+
+func TestLastLine(t *testing.T) {
+	assert.Equal(t, "key is already in use", lastLine(
+		"HTTP 422: Validation Failed (https://api.github.com/repos/acme/kubeaid-config/keys)\nkey is already in use\n"))
+	assert.Equal(t, "not found", lastLine("not found"))
+	assert.Empty(t, lastLine("  \n"))
+}
+
+func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
+	testCases := []struct {
+		name       string
+		onRepo     string
+		apiErr     error
+		wantAsked  bool
+		wantAdded  []string
+		wantRemain []newDeployKey
+		wantOut    []string
+	}{
+		{
+			name:       "both already there: nothing to ask",
+			onRepo:     "true ssh-ed25519 AAAAargocd\nfalse ssh-ed25519 AAAApush\n",
+			wantRemain: nil,
+			wantOut: []string{
+				"kubeaid-demo-argocd is already on acme/kubeaid-config, read-only",
+				"kubeaid-demo-push is already on acme/kubeaid-config, write access",
+			},
+		},
+		{
+			name:       "one there: only the other is offered",
+			onRepo:     "true ssh-ed25519 AAAAargocd\n",
+			wantAsked:  true,
+			wantAdded:  []string{"kubeaid-demo-push"},
+			wantRemain: nil,
+			wantOut:    []string{"kubeaid-demo-argocd is already on", "Added kubeaid-demo-push"},
+		},
+		{
+			name:       "push key there read-only: printed to fix by hand",
+			onRepo:     "true ssh-ed25519 AAAAargocd\ntrue ssh-ed25519 AAAApush\n",
+			wantRemain: []newDeployKey{pushKey},
+			wantOut: []string{
+				"kubeaid-demo-push is on acme/kubeaid-config read-only, but needs write access: delete it there and add it again",
+			},
+		},
+		{
+			name:       "ArgoCD key there with write access: printed to fix by hand",
+			onRepo:     "false ssh-ed25519 AAAAargocd\n",
+			wantAsked:  true,
+			wantAdded:  []string{"kubeaid-demo-push"},
+			wantRemain: []newDeployKey{argocdKey},
+			wantOut: []string{
+				"kubeaid-demo-argocd is on acme/kubeaid-config with write access, but needs read-only: delete it there and add it again",
+			},
+		},
+		{
+			name:       "keys can't be read: both offered",
+			apiErr:     errors.New("HTTP 404"),
+			wantAsked:  true,
+			wantAdded:  []string{"kubeaid-demo-argocd", "kubeaid-demo-push"},
+			wantRemain: nil,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			gh := &fakeGH{installed: true, loggedIn: true, answer: true, onRepo: tc.onRepo, apiErr: tc.apiErr}
+			gh.install(t)
+
+			var out bytes.Buffer
+			remaining := addDeployKeysWithGH(t.Context(), &out, gitHubRepoURL, []newDeployKey{argocdKey, pushKey})
+
+			assert.Equal(t, tc.wantRemain, remaining)
+			assert.Equal(t, tc.wantAsked, gh.asked)
+			var added []string
+			for _, call := range gh.addCalls() {
+				added = append(added, call.args[slices.Index(call.args, "--title")+1])
+			}
+			assert.Equal(t, tc.wantAdded, added)
+			for _, want := range tc.wantOut {
+				assert.Contains(t, out.String(), want)
+			}
+		})
+	}
+}
+
+func TestRepoDeployKeys_AsksGHForTheRepoKeys(t *testing.T) {
+	gh := &fakeGH{installed: true, loggedIn: true, onRepo: "true ssh-ed25519 AAAA one\n"}
+	gh.install(t)
+
+	keys, err := repoDeployKeys(t.Context(), "acme/kubeaid-config")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"ssh-ed25519 AAAA": false}, keys)
+	require.Len(t, gh.calls, 1)
+	assert.Equal(t, []string{"api", "--paginate", "repos/acme/kubeaid-config/keys", "--jq", `.[] | "\(.read_only) \(.key)"`},
+		gh.calls[0].args)
+}
+
+func TestKeyMaterial(t *testing.T) {
+	assert.Equal(t, "ssh-ed25519 AAAA", keyMaterial("ssh-ed25519 AAAA kubeaid-demo-push"))
+	assert.Equal(t, "ssh-ed25519 AAAA", keyMaterial("ssh-ed25519 AAAA"))
 }

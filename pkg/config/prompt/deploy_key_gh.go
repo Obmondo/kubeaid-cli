@@ -60,9 +60,16 @@ func addDeployKeysWithGH(ctx context.Context, w io.Writer, repoURL string, keys 
 		return keys
 	}
 
+	// A re-run finds the keys it added last time: those are done, not refused.
+	fileKeys, wrongAccess := skipKeysOnRepo(ctx, w, repoName, fileKeys)
+	rest = append(wrongAccess, rest...)
+	if len(fileKeys) == 0 {
+		return rest
+	}
+
 	add, err := confirmAddByGH(repoName, fileKeys)
 	if err != nil || !add {
-		return keys
+		return append(fileKeys, rest...)
 	}
 
 	var notAdded []newDeployKey
@@ -73,13 +80,85 @@ func addDeployKeysWithGH(ctx context.Context, w io.Writer, repoURL string, keys 
 			notAdded = append(notAdded, key)
 			continue
 		}
-		access := "read-only"
-		if key.write {
-			access = "write access"
-		}
-		_, _ = fmt.Fprintln(w, keysAddedStyle.Render(fmt.Sprintf("  ✓ Added %s to %s, %s", key.name, repoName, access)))
+		_, _ = fmt.Fprintln(w, keysAddedStyle.Render(fmt.Sprintf("  ✓ Added %s to %s, %s", key.name, repoName, accessText(key.write))))
 	}
 	return append(notAdded, rest...)
+}
+
+func accessText(write bool) string {
+	if write {
+		return "write access"
+	}
+	return "read-only"
+}
+
+// onRepoAccessText reads after "is on owner/repo".
+func onRepoAccessText(write bool) string {
+	if write {
+		return "with write access"
+	}
+	return "read-only"
+}
+
+// skipKeysOnRepo drops the keys already on the repo with the right access, and
+// returns apart the ones there with the wrong access: GitHub can't change that,
+// so they have to be deleted and added again by hand. When the repo's keys
+// can't be read, every key is offered as before.
+func skipKeysOnRepo(ctx context.Context, w io.Writer, repoName string, keys []newDeployKey) (toAdd, wrongAccess []newDeployKey) {
+	onRepo, err := repoDeployKeys(ctx, repoName)
+	if err != nil {
+		return keys, nil
+	}
+
+	var printed bool
+	for _, key := range keys {
+		write, found := onRepo[keyMaterial(key.authorizedKey)]
+		if !found {
+			toAdd = append(toAdd, key)
+			continue
+		}
+		if !printed {
+			_, _ = fmt.Fprintln(w)
+			printed = true
+		}
+		if write == key.write {
+			_, _ = fmt.Fprintln(w, keysAddedStyle.Render(
+				fmt.Sprintf("  ✓ %s is already on %s, %s", key.name, repoName, accessText(write))))
+			continue
+		}
+		_, _ = fmt.Fprintln(w, keysFailedStyle.Render(fmt.Sprintf(
+			"  ✗ %s is on %s %s, but needs %s: delete it there and add it again",
+			key.name, repoName, onRepoAccessText(write), accessText(key.write))))
+		wrongAccess = append(wrongAccess, key)
+	}
+	return toAdd, wrongAccess
+}
+
+// repoDeployKeys maps each deploy key on the repo, as "type base64", to whether it can push.
+func repoDeployKeys(ctx context.Context, repoName string) (map[string]bool, error) {
+	out, err := runGH(ctx, "api", "--paginate", "repos/"+repoName+"/keys",
+		"--jq", `.[] | "\(.read_only) \(.key)"`)
+	if err != nil {
+		return nil, err
+	}
+	keys := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		readOnly, key, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		keys[keyMaterial(key)] = readOnly == "false"
+	}
+	return keys, nil
+}
+
+// keyMaterial is the "type base64" part of an authorized_keys line, without the comment.
+func keyMaterial(authorizedKey string) string {
+	fields := strings.Fields(authorizedKey)
+	if len(fields) < 2 {
+		return authorizedKey
+	}
+	return fields[0] + " " + fields[1]
 }
 
 // gitHubRepoName returns owner/repo when the repo is on github.com, the only
@@ -127,8 +206,8 @@ func ghDeployKeyAddArgs(pubFile, repoName string, key newDeployKey) []string {
 	return args
 }
 
-// runGHCommand returns gh's first line of stderr as the error, which is where
-// it says why, like "key is already in use".
+// runGHCommand returns gh's last line of stderr as the error: gh prints the
+// HTTP status first and GitHub's reason, like "key is already in use", last.
 func runGHCommand(ctx context.Context, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...) //nolint:gosec // fixed binary, args built by kubeaid-cli
 	var stdout, stderr bytes.Buffer
@@ -136,7 +215,7 @@ func runGHCommand(ctx context.Context, args ...string) (string, error) {
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		if reason := firstLine(stderr.String()); reason != "" {
+		if reason := lastLine(stderr.String()); reason != "" {
 			return "", errors.New(reason)
 		}
 		return "", err
@@ -144,9 +223,9 @@ func runGHCommand(ctx context.Context, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-func firstLine(s string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(line)
+func lastLine(s string) string {
+	s = strings.TrimSpace(s)
+	return strings.TrimSpace(s[strings.LastIndex(s, "\n")+1:])
 }
 
 func askAddWithGH(repoName string, keys []newDeployKey) (bool, error) {
@@ -154,13 +233,31 @@ func askAddWithGH(repoName string, keys []newDeployKey) (bool, error) {
 	err := ui.NewForm(huh.NewGroup(
 		huh.NewConfirm().
 			Title(addWithGHTitle(repoName, keys)).
-			Description("Uses your gh login, and kubeaid-cli stores nothing. ArgoCD's key gets read-only access," +
-				" the push key write access.\nGitHub removes keys added with gh if gh's token is revoked.").
+			Description(addWithGHDescription(keys)).
 			Affirmative("Yes").
-			Negative("No, I'll add them myself").
+			Negative(addWithGHNegative(keys)).
 			Value(&add),
 	)).Run()
 	return add, err
+}
+
+func addWithGHDescription(keys []newDeployKey) string {
+	access := "ArgoCD's key gets read-only access, the push key write access."
+	if len(keys) == 1 {
+		access = "It gets read-only access."
+		if keys[0].write {
+			access = "It gets write access."
+		}
+	}
+	return "Uses your gh login, and kubeaid-cli stores nothing. " + access +
+		"\nGitHub removes keys added with gh if gh's token is revoked."
+}
+
+func addWithGHNegative(keys []newDeployKey) string {
+	if len(keys) == 1 {
+		return "No, I'll add it myself"
+	}
+	return "No, I'll add them myself"
 }
 
 func addWithGHTitle(repoName string, keys []newDeployKey) string {
