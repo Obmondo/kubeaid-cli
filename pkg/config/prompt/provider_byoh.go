@@ -30,12 +30,13 @@ func newBYOHProvider() *byohPrompter {
 var byohOSVersions = []string{"24.04", "22.04", "26.04"}
 
 func (p *byohPrompter) SummaryLines(cfg *PromptedConfig) []string {
+	// Labels pad to 15 columns, like every other summary line.
 	return []string{
-		fmt.Sprintf("  Endpoint (VIP): %s:%s", cfg.BareMetalEndpointHost, cfg.BareMetalEndpointPort),
-		fmt.Sprintf("  Control plane:  %d host(s)", len(cfg.BareMetalControlPlaneHosts)),
-		fmt.Sprintf("  Workers:        %d host(s)", len(cfg.BareMetalWorkerHosts)),
-		fmt.Sprintf("  Ubuntu:         %s", cfg.BYOHOSVersion),
-		fmt.Sprintf("  Hosts reach the management cluster at: %s", cfg.BYOHManagementAPIHost),
+		fmt.Sprintf("  Endpoint:      %s:%s (virtual IP)", cfg.BareMetalEndpointHost, cfg.BareMetalEndpointPort),
+		fmt.Sprintf("  Control plane: %d host(s)", len(cfg.BareMetalControlPlaneHosts)),
+		fmt.Sprintf("  Workers:       %d host(s)", len(cfg.BareMetalWorkerHosts)),
+		fmt.Sprintf("  Ubuntu:        %s", cfg.BYOHOSVersion),
+		fmt.Sprintf("  This machine:  %s, as the hosts reach it", cfg.BYOHManagementAPIHost),
 	}
 }
 
