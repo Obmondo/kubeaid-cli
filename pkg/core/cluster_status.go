@@ -61,13 +61,15 @@ type CertificateStatus struct {
 // with kubeconfigPath. Like backup status, it exits non-zero only when the
 // cluster can't be read, not when something in it is unhealthy.
 func ClusterStatus(ctx context.Context, kubeconfigPath, outputFormat string) {
+	missingMessage := "Can't read the kubeconfig passed with --kubeconfig"
 	if kubeconfigPath == "" {
 		kubeconfigPath = generalKubeconfigPath()
+		missingMessage = "No kubeconfig for this cluster: bootstrap it first, or pass --kubeconfig"
 	}
 	kubeconfigPath = absolutePath(kubeconfigPath)
 
 	_, err := os.Stat(kubeconfigPath)
-	assert.AssertErrNil(ctx, err, "No kubeconfig for this cluster: bootstrap it first, or pass --kubeconfig")
+	assert.AssertErrNil(ctx, err, missingMessage)
 
 	clusterClient, err := kubernetes.CreateKubernetesClient(ctx, kubeconfigPath)
 	assert.AssertErrNil(ctx, err, "Couldn't reach the cluster with "+kubeconfigPath)
