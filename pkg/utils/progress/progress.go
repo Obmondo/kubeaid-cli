@@ -216,9 +216,7 @@ func (b *Bar) leaveOutInputWait() {
 }
 
 // detectYubiKeyInAgent dials $SSH_AUTH_SOCK and returns true if any
-// loaded identity has "cardno:" in its comment — the standard
-// OpenSSH-agent / scdaemon marker for a smartcard-backed key
-// (which the operator must touch when signing). False when there's
+// loaded identity is hardware-backed (see needsTouch). False when there's
 // no agent, no identities, or only software-backed identities.
 //
 // Run once at Bar construction; the result is cached and re-used
@@ -238,11 +236,17 @@ func detectYubiKeyInAgent() bool {
 		return false
 	}
 	for _, k := range identities {
-		if strings.Contains(k.Comment, "cardno:") {
+		if needsTouch(k) {
 			return true
 		}
 	}
 	return false
+}
+
+// needsTouch spots keys on a hardware token: "cardno:" is how gpg-agent names an OpenPGP card key,
+// and sk- key types are FIDO2 keys (ssh-keygen -t ed25519-sk).
+func needsTouch(key *agent.Key) bool {
+	return strings.Contains(key.Comment, "cardno:") || strings.HasPrefix(key.Format, "sk-")
 }
 
 // Describe opens a new major-step section. Prints a blank line (when

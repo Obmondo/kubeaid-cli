@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh/agent"
 )
 
 // TestNoopBarIsSafe — every method on a zero-value Bar (the
@@ -128,4 +129,10 @@ func TestInputWaitIsLeftOutOfSubstepDurations(t *testing.T) {
 	bar.Pause()
 	bar.Resume()
 	assert.Equal(t, workStarted, bar.lastProgressAt)
+}
+
+func TestNeedsTouch(t *testing.T) {
+	assert.True(t, needsTouch(&agent.Key{Format: "ssh-rsa", Comment: "cardno:000612345678"}))
+	assert.True(t, needsTouch(&agent.Key{Format: "sk-ssh-ed25519@openssh.com", Comment: "you@laptop"}))
+	assert.False(t, needsTouch(&agent.Key{Format: "ssh-ed25519", Comment: "you@laptop"}))
 }

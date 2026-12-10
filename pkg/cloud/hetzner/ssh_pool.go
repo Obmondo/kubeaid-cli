@@ -106,7 +106,7 @@ func (p *sshConnPool) getOrOpen(ctx context.Context, address, privateKey, touchR
 	// would mislead the operator into tapping for a sig that won't
 	// happen — see the privateKey-vs-agent split documented at
 	// os_install.go::isHBMSReachable. The progress bar's hasYubiKey
-	// gate fires on "any cardno: identity loaded in $SSH_AUTH_SOCK",
+	// gate fires on "any hardware-backed identity loaded in $SSH_AUTH_SOCK",
 	// which is true whenever the operator has the YubiKey plugged in
 	// for unrelated uses (GPG signing, git auth), so we can't rely on
 	// it to suppress the prompt here.
