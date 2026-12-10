@@ -204,7 +204,7 @@ func TestRenderClusterStatus_Empty(t *testing.T) {
 	assert.Contains(t, out, "Certificates: none found")
 }
 
-func TestRenderClusterStatus_FlagsCertificatesExpiringSoon(t *testing.T) {
+func TestRenderClusterStatus_FlagsCertificatesPastRenewal(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	soon := now.Add(5 * 24 * time.Hour)
 	later := now.Add(60 * 24 * time.Hour)
@@ -212,13 +212,13 @@ func TestRenderClusterStatus_FlagsCertificatesExpiringSoon(t *testing.T) {
 	out := renderClusterStatus(ClusterStatusReport{
 		Kubeconfig: "/k",
 		Certificates: []CertificateStatus{
-			{Namespace: "traefik", Name: "soon", Ready: true, NotAfter: &soon, ExpiringSoon: true},
+			{Namespace: "traefik", Name: "soon", Ready: true, NotAfter: &soon, RenewalOverdue: true},
 			{Namespace: "traefik", Name: "later", Ready: true, NotAfter: &later},
 		},
 	}, now, false)
 
-	assert.Contains(t, out, "Certificates: 2 of 2 Ready, 1 expiring within 14 days\n")
-	assert.Regexp(t, `soon\s+True\s+2026-12-15 \(in 5d\)\s+not renewing: check cert-manager's logs`, out)
+	assert.Contains(t, out, "Certificates: 2 of 2 Ready, 1 past their renewal time\n")
+	assert.Regexp(t, `soon\s+True\s+2026-12-15 \(in 5d\)\s+not renewed on time: check cert-manager's logs`, out)
 	assert.Regexp(t, `later\s+True\s+2027-02-08 \(in 60d\)\n`, out)
 }
 
@@ -247,27 +247,33 @@ func TestRenderClusterStatus_ColourKeepsColumnsAligned(t *testing.T) {
 	assert.Equal(t, plain, regexp.MustCompile("\033\\[[0-9]+m").ReplaceAllString(coloured, ""))
 }
 
-func TestCertificateStatuses_ExpiringSoonComesFirst(t *testing.T) {
+func TestCertificateStatuses_PastRenewalComesFirst(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	cert := func(name, notAfter string) unstructured.Unstructured {
+	cert := func(name, notAfter, renewalTime string) unstructured.Unstructured {
 		return unstructured.Unstructured{Object: map[string]any{
 			"metadata": map[string]any{"name": name, "namespace": "ns"},
 			"status": map[string]any{
-				"notAfter":   notAfter,
-				"conditions": []any{map[string]any{"type": "Ready", "status": "True"}},
+				"notAfter":    notAfter,
+				"renewalTime": renewalTime,
+				"conditions":  []any{map[string]any{"type": "Ready", "status": "True"}},
 			},
 		}}
 	}
 
 	statuses := certificateStatuses([]unstructured.Unstructured{
-		cert("a-later", "2027-03-01T00:00:00Z"),
-		cert("b-soon", "2026-12-20T00:00:00Z"),
+		// A one-day certificate, renewed on schedule: expires soon, but fine.
+		cert("a-short-lived", "2026-12-11T06:00:00Z", "2026-12-10T22:00:00Z"),
+		// Renewal was due two days ago and it hasn't happened: stuck.
+		cert("b-stuck", "2026-12-20T00:00:00Z", "2026-12-08T00:00:00Z"),
+		// Renewal time passed half an hour ago: cert-manager may still be on it.
+		cert("c-just-due", "2027-01-20T00:00:00Z", "2026-12-10T11:30:00Z"),
 	}, now)
 
-	require.Len(t, statuses, 2)
-	assert.Equal(t, "b-soon", statuses[0].Name)
-	assert.True(t, statuses[0].ExpiringSoon)
-	assert.False(t, statuses[1].ExpiringSoon)
+	require.Len(t, statuses, 3)
+	assert.Equal(t, "b-stuck", statuses[0].Name, "the stuck one is listed first")
+	assert.True(t, statuses[0].RenewalOverdue)
+	assert.False(t, statuses[1].RenewalOverdue)
+	assert.False(t, statuses[2].RenewalOverdue)
 }
 
 func TestFormatExpiry(t *testing.T) {
