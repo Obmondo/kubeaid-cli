@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os/exec"
 	"strings"
+	"time"
 
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
 )
@@ -34,6 +35,44 @@ const (
 	gitHubHost = "github.com"
 	gitLabHost = "gitlab.com"
 )
+
+// ErrRefused is the forge refusing a request for good: a revoked or expired
+// login (401), no permission (403), or a repo or pull request that isn't there
+// (404). Asking again gets the same answer.
+var ErrRefused = errors.New("refused by the forge")
+
+// refusedError reads as the forge's reason, and is ErrRefused for errors.Is.
+type refusedError struct{ reason string }
+
+func (e *refusedError) Error() string        { return e.reason }
+func (e *refusedError) Is(target error) bool { return target == ErrRefused }
+
+// refusalMarkers are how gh, glab, tea and the forges word a 401, 403 or 404.
+var refusalMarkers = []string{
+	"http 401", "http 403", "http 404", "401 unauthorized", "403 forbidden", "404 not found",
+	"bad credentials", "unauthorized", "forbidden", "not found", "token is required", "user does not exist",
+}
+
+// classify marks a refusal, so a wait can stop instead of asking again forever.
+func classify(err error) error {
+	if err == nil {
+		return nil
+	}
+	message := strings.ToLower(err.Error())
+	for _, marker := range refusalMarkers {
+		if strings.Contains(message, marker) {
+			return &refusedError{reason: err.Error()}
+		}
+	}
+	return err
+}
+
+// DetectTimeout bounds finding the CLI: gh and glab check their login over the
+// network, and a dead network mustn't hang config generate or bootstrap.
+const DetectTimeout = 15 * time.Second
+
+// callTimeout bounds every other CLI call, for the same reason.
+const callTimeout = time.Minute
 
 // Swapped in tests, so they don't depend on this machine's CLIs and logins.
 var (
@@ -92,11 +131,16 @@ func (c *Client) PRWord() string {
 // none. github.com only tries gh and gitlab.com only glab. Any other host is
 // self-hosted, so it tries tea, then glab, then gh (GitHub Enterprise).
 func Detect(ctx context.Context, repoURL string) *Client {
+	ctx, cancel := context.WithTimeout(ctx, DetectTimeout)
+	defer cancel()
+
 	parsed, err := repourl.Parse(repoURL)
 	if err != nil || parsed == nil {
 		return nil
 	}
 	host := parsed.HostName()
+	// The URL parser keeps two path segments; GitLab subgroups need all of them.
+	owner, repo := repoPath(repoURL, parsed.Owner, parsed.Repository)
 
 	kinds := []Kind{Gitea, GitLab, GitHub}
 	switch host {
@@ -107,7 +151,7 @@ func Detect(ctx context.Context, repoURL string) *Client {
 	}
 
 	for _, kind := range kinds {
-		client := &Client{Kind: kind, Host: host, Owner: parsed.Owner, Repo: parsed.Repository}
+		client := &Client{Kind: kind, Host: host, Owner: owner, Repo: repo}
 		if _, err := lookPath(client.CLI()); err != nil {
 			continue
 		}
@@ -116,6 +160,29 @@ func Detect(ctx context.Context, repoURL string) *Client {
 		}
 	}
 	return nil
+}
+
+// repoPath splits the repo's full path into everything but the last segment, and
+// the last: group/subgroup and kubeaid-config. It keeps owner and repo when the
+// URL can't be read that way.
+func repoPath(repoURL, owner, repo string) (string, string) {
+	raw := strings.TrimSpace(repoURL)
+	var path string
+	if strings.Contains(raw, "://") {
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			return owner, repo
+		}
+		path = parsed.Path
+	} else {
+		_, path, _ = strings.Cut(raw, ":")
+	}
+	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	i := strings.LastIndex(path, "/")
+	if i <= 0 || i == len(path)-1 {
+		return owner, repo
+	}
+	return path[:i], path[i+1:]
 }
 
 func (c *Client) loggedIn(ctx context.Context) bool {
@@ -183,14 +250,16 @@ func (c *Client) api(ctx context.Context, method, path string, fields ...field) 
 		args = append(args, flag, f.key+"="+f.value)
 	}
 	args = append(args, path)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
 	out, err := run(ctx, c.CLI(), args...)
 	if err != nil {
-		return "", err
+		return "", classify(err)
 	}
 	// tea api exits 0 on an HTTP error, so Gitea's error body is the only sign of one.
 	if c.Kind == Gitea {
 		if message, failed := giteaError(out); failed {
-			return "", errors.New(message)
+			return "", classify(errors.New(message))
 		}
 	}
 	return out, nil

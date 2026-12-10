@@ -150,6 +150,22 @@ func TestDetect(t *testing.T) {
 	}
 }
 
+func TestDetect_GitLabSubgroup(t *testing.T) {
+	fake := fakeCLIs{installed: map[string]bool{"glab": true}, loggedIn: map[string]bool{"glab": true}}
+	fake.install(t)
+
+	for _, repoURL := range []string{
+		"git@gitlab.com:acme/platform/kubeaid-config.git",
+		"ssh://git@gitlab.com/acme/platform/kubeaid-config.git",
+		"https://gitlab.com/acme/platform/kubeaid-config",
+	} {
+		client := Detect(context.Background(), repoURL)
+		require.NotNil(t, client, repoURL)
+		assert.Equal(t, "acme/platform/kubeaid-config", client.RepoName(), repoURL)
+		assert.Equal(t, "projects/acme%2Fplatform%2Fkubeaid-config", client.projectPath(), repoURL)
+	}
+}
+
 func TestDeployKeys(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -319,18 +335,76 @@ func TestMergePR(t *testing.T) {
 	}
 }
 
-func TestMergePR_GitLabRetriesWhileChecking(t *testing.T) {
+func TestMergePR_GitLabRetriesOnlyWhileChecking(t *testing.T) {
 	oldDelay := mergeRetryDelay
 	mergeRetryDelay = time.Millisecond
 	t.Cleanup(func() { mergeRetryDelay = oldDelay })
 
-	fake := fakeCLIs{failures: map[string]error{"glab api": errors.New("405 Method Not Allowed")}}
-	fake.install(t)
-	client := Client{Kind: GitLab, Host: "gitlab.com", Owner: "acme", Repo: "cfg"}
+	const mergeCall = "glab api --hostname gitlab.com --method PUT"
+	tests := []struct {
+		name       string
+		status     string
+		wantMerges int
+	}{
+		{"still checking: waits it out", `{"detailed_merge_status":"checking","merge_status":"checking"}`, mergeRetries},
+		{"conflict: says no straight away", `{"detailed_merge_status":"conflict","merge_status":"cannot_be_merged"}`, 1},
+		{"no permission: says no straight away", `{"detailed_merge_status":"not_approved"}`, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := fakeCLIs{
+				failures: map[string]error{mergeCall: errors.New("405 Method Not Allowed")},
+				replies:  map[string]string{"glab api --hostname gitlab.com projects/": tt.status},
+			}
+			fake.install(t)
+			client := Client{Kind: GitLab, Host: "gitlab.com", Owner: "acme", Repo: "cfg"}
 
-	err := client.MergePR(context.Background(), &PR{Number: 7})
-	assert.EqualError(t, err, "405 Method Not Allowed")
-	assert.Len(t, fake.calls, mergeRetries)
+			err := client.MergePR(context.Background(), &PR{Number: 7})
+
+			assert.EqualError(t, err, "405 Method Not Allowed")
+			merges := 0
+			for _, call := range fake.calls {
+				if strings.HasPrefix(call, mergeCall) {
+					merges++
+				}
+			}
+			assert.Equal(t, tt.wantMerges, merges)
+		})
+	}
+}
+
+func TestRefusalsAreErrRefused(t *testing.T) {
+	for _, reason := range []string{
+		"Bad credentials (HTTP 401)", "401 Unauthorized", "HTTP 403: Resource not accessible by integration",
+		"404 Not Found", "not found", "user does not exist [uid: 0, name: ]",
+	} {
+		fake := fakeCLIs{failures: map[string]error{"gh api": errors.New(reason)}}
+		fake.install(t)
+		client := Client{Kind: GitHub, Host: "github.com", Owner: "acme", Repo: "cfg"}
+
+		_, err := client.PRState(context.Background(), &PR{Number: 7})
+		require.ErrorIs(t, err, ErrRefused, reason)
+		assert.EqualError(t, err, reason, "the forge's reason reads as is")
+	}
+
+	fake := fakeCLIs{failures: map[string]error{"gh api": errors.New("error connecting to api.github.com")}}
+	fake.install(t)
+	client := Client{Kind: GitHub, Host: "github.com", Owner: "acme", Repo: "cfg"}
+	_, err := client.PRState(context.Background(), &PR{Number: 7})
+	assert.NotErrorIs(t, err, ErrRefused, "a network error is worth asking again")
+}
+
+func TestDetect_HasADeadline(t *testing.T) {
+	fake := fakeCLIs{installed: map[string]bool{"gh": true}}
+	fake.install(t)
+	var deadlineSet bool
+	run = func(ctx context.Context, _ string, _ ...string) (string, error) {
+		_, deadlineSet = ctx.Deadline()
+		return "", nil
+	}
+
+	Detect(context.Background(), "git@github.com:acme/cfg.git")
+	assert.True(t, deadlineSet, "gh auth status goes over the network, so it can't wait forever")
 }
 
 func TestPRState(t *testing.T) {

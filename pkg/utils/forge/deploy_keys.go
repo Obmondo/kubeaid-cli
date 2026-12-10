@@ -66,7 +66,10 @@ func (c *Client) AddDeployKey(ctx context.Context, title, authorizedKey string, 
 
 // apiPaginated is a GET of every page: gh and glab print the pages back to back.
 func (c *Client) apiPaginated(ctx context.Context, path string) (string, error) {
-	return run(ctx, c.CLI(), "api", "--hostname", c.Host, "--paginate", path)
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	out, err := run(ctx, c.CLI(), "api", "--hostname", c.Host, "--paginate", path)
+	return out, classify(err)
 }
 
 // KeyMaterial is the "type base64" part of an authorized_keys line, without the comment.

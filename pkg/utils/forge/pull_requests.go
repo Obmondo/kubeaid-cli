@@ -143,7 +143,9 @@ func (c *Client) MergePR(ctx context.Context, pr *PR) error {
 	}
 
 	err := merge()
-	for attempt := 1; err != nil && c.Kind == GitLab && attempt < mergeRetries; attempt++ {
+	// Only GitLab's "still checking" is worth waiting out; a conflict, a missing
+	// permission or a protected branch says no again.
+	for attempt := 1; err != nil && c.Kind == GitLab && attempt < mergeRetries && c.stillChecking(ctx, number); attempt++ {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -152,6 +154,26 @@ func (c *Client) MergePR(ctx context.Context, pr *PR) error {
 		err = merge()
 	}
 	return err
+}
+
+// stillChecking reports whether GitLab is still working out if the merge request can merge.
+func (c *Client) stillChecking(ctx context.Context, number string) bool {
+	out, err := c.api(ctx, "", c.projectPath()+"/merge_requests/"+number)
+	if err != nil {
+		return false
+	}
+	var mr struct {
+		MergeStatus         string `json:"merge_status"`
+		DetailedMergeStatus string `json:"detailed_merge_status"`
+	}
+	if json.Unmarshal([]byte(out), &mr) != nil {
+		return false
+	}
+	switch mr.DetailedMergeStatus {
+	case "checking", "unchecked", "preparing":
+		return true
+	}
+	return mr.MergeStatus == "checking" || mr.MergeStatus == "unchecked"
 }
 
 // PRState reads whether the pull request is open, merged or closed unmerged.
