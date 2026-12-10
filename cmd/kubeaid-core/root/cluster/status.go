@@ -25,6 +25,10 @@ var StatusCmd = &cobra.Command{
   - the cert-manager certificates, whether they're Ready and when they expire
   - the kubeconfig path
 
+It still reads general.yaml first, like every cluster command, so it needs the cluster's config
+directory (--configs-directory or --cluster-name) even with --kubeconfig. Without --kubeconfig,
+the kubeconfig is the one bootstrap wrote under that directory's outputs.
+
 It exits non-zero only when it can't read the cluster, not when something in it is unhealthy.
 Use backup status for backups.`,
 
@@ -54,6 +58,7 @@ func init() {
 
 	StatusCmd.Flags().
 		StringVar(&statusKubeconfig, "kubeconfig", "",
-			"Kubeconfig to read the cluster with. Default: the one bootstrap wrote for this cluster",
+			"Kubeconfig to read the cluster with. Default: the one bootstrap wrote for this cluster. "+
+				"The cluster's config directory is still needed",
 		)
 }

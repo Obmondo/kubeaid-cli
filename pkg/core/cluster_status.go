@@ -13,6 +13,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"golang.org/x/term"
 	coreV1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -45,7 +46,7 @@ type AppStatus struct {
 
 // OK is true for an app that's Synced and Healthy.
 func (a AppStatus) OK() bool {
-	return a.Sync == "Synced" && a.Health == "Healthy"
+	return a.Sync == synced && a.Health == healthy
 }
 
 type CertificateStatus struct {
@@ -53,6 +54,9 @@ type CertificateStatus struct {
 	Name      string     `json:"name"`
 	Ready     bool       `json:"ready"`
 	NotAfter  *time.Time `json:"notAfter,omitempty"`
+	// ExpiringSoon is a Ready certificate that expires within certExpiryWarning:
+	// cert-manager renews well before that, so one this close isn't renewing.
+	ExpiringSoon bool `json:"expiringSoon,omitempty"`
 	// Detail says why it isn't Ready.
 	Detail string `json:"detail,omitempty"`
 }
@@ -83,7 +87,9 @@ func ClusterStatus(ctx context.Context, kubeconfigPath, outputFormat string) {
 		assert.AssertErrNil(ctx, encoder.Encode(report), "Failed writing cluster status JSON to stdout")
 		return
 	}
-	fmt.Print(renderClusterStatus(report, time.Now())) //nolint:forbidigo // operator-facing terminal output
+	// Colour only on a terminal, so a piped table has no escape codes in it.
+	colour := term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("NO_COLOR") == "" //nolint:gosec,forbidigo // fd fits an int
+	fmt.Print(renderClusterStatus(report, time.Now(), colour))                    //nolint:forbidigo // operator-facing terminal output
 }
 
 func collectClusterStatus(ctx context.Context, clusterClient client.Client, kubeconfigPath string) (ClusterStatusReport, error) {
@@ -105,7 +111,7 @@ func collectClusterStatus(ctx context.Context, clusterClient client.Client, kube
 	if err != nil {
 		return report, err
 	}
-	report.Certificates = certificateStatuses(certificates)
+	report.Certificates = certificateStatuses(certificates, time.Now())
 
 	return report, nil
 }
@@ -157,7 +163,11 @@ func appStatuses(apps []unstructured.Unstructured) []AppStatus {
 	return statuses
 }
 
-func certificateStatuses(certificates []unstructured.Unstructured) []CertificateStatus {
+// certExpiryWarning flags a certificate this close to expiry. cert-manager renews
+// at two thirds of a certificate's life, 30 days ahead for Let's Encrypt's 90.
+const certExpiryWarning = 14 * 24 * time.Hour
+
+func certificateStatuses(certificates []unstructured.Unstructured, now time.Time) []CertificateStatus {
 	statuses := make([]CertificateStatus, 0, len(certificates))
 	for i := range certificates {
 		cert := &certificates[i]
@@ -166,6 +176,7 @@ func certificateStatuses(certificates []unstructured.Unstructured) []Certificate
 		if notAfter, found, _ := unstructured.NestedString(cert.Object, "status", "notAfter"); found {
 			if parsed, err := time.Parse(time.RFC3339, notAfter); err == nil {
 				status.NotAfter = &parsed
+				status.ExpiringSoon = ready && parsed.Sub(now) < certExpiryWarning
 			}
 		}
 		statuses = append(statuses, status)
@@ -173,6 +184,9 @@ func certificateStatuses(certificates []unstructured.Unstructured) []Certificate
 	sort.Slice(statuses, func(i, j int) bool {
 		if statuses[i].Ready != statuses[j].Ready {
 			return !statuses[i].Ready
+		}
+		if statuses[i].ExpiringSoon != statuses[j].ExpiringSoon {
+			return statuses[i].ExpiringSoon
 		}
 		return statuses[i].Namespace+"/"+statuses[i].Name < statuses[j].Namespace+"/"+statuses[j].Name
 	})
@@ -186,8 +200,40 @@ func orUnknown(value string) string {
 	return value
 }
 
-func renderClusterStatus(report ClusterStatusReport, now time.Time) string {
+// Cell colours. Every one is the same length, so a column whose cells all carry
+// one stays aligned in tabwriter, which counts the escape codes as text.
+const (
+	cellPlain  = "39" // the terminal's own colour
+	cellBad    = "31"
+	cellWarn   = "33"
+	certTrue   = "True"
+	certFalse  = "False"
+	healthy    = "Healthy"
+	synced     = "Synced"
+	inProgress = "Progressing"
+)
+
+// statusPainter colours table cells, or leaves them be without a terminal.
+type statusPainter bool
+
+func (p statusPainter) paint(colour, text string) string {
+	if !p {
+		return text
+	}
+	return "\033[" + colour + "m" + text + "\033[0m"
+}
+
+// painted is text in red when bad, else plain.
+func (p statusPainter) painted(text string, bad bool) string {
+	if bad {
+		return p.paint(cellBad, text)
+	}
+	return p.paint(cellPlain, text)
+}
+
+func renderClusterStatus(report ClusterStatusReport, now time.Time, colour bool) string {
 	var w strings.Builder
+	p := statusPainter(colour)
 
 	fmt.Fprintf(&w, "Kubeconfig: %s\n", report.Kubeconfig)
 
@@ -198,7 +244,7 @@ func renderClusterStatus(report ClusterStatusReport, now time.Time) string {
 		}
 	}
 	fmt.Fprintf(&w, "\nNodes: %d of %d Ready\n", ready, len(report.Nodes))
-	writeTable(&w, []string{columnName, "STATUS", "ROLES", "VERSION"}, len(report.Nodes), func(i int) []string {
+	writeTable(&w, []string{columnName, p.paint(cellPlain, "STATUS"), "ROLES", "VERSION"}, len(report.Nodes), func(i int) []string {
 		node := report.Nodes[i]
 		status := "NotReady"
 		if node.Ready {
@@ -208,7 +254,7 @@ func renderClusterStatus(report ClusterStatusReport, now time.Time) string {
 		if roles == "" {
 			roles = "<none>"
 		}
-		return []string{node.Name, status, roles, node.Version}
+		return []string{node.Name, p.painted(status, !node.Ready), roles, node.Version}
 	})
 
 	if len(report.Apps) == 0 {
@@ -221,9 +267,14 @@ func renderClusterStatus(report ClusterStatusReport, now time.Time) string {
 			}
 		}
 		fmt.Fprintf(&w, "\nArgoCD apps: %d of %d Synced and Healthy\n", ok, len(report.Apps))
-		writeTable(&w, []string{columnName, "SYNC", "HEALTH"}, len(report.Apps), func(i int) []string {
+		header := []string{columnName, p.paint(cellPlain, "SYNC"), p.paint(cellPlain, "HEALTH")}
+		writeTable(&w, header, len(report.Apps), func(i int) []string {
 			app := report.Apps[i]
-			return []string{app.Name, app.Sync, app.Health}
+			health := p.painted(app.Health, app.Health != healthy)
+			if app.Health == inProgress {
+				health = p.paint(cellWarn, app.Health)
+			}
+			return []string{app.Name, p.painted(app.Sync, app.Sync != synced), health}
 		})
 	}
 
@@ -231,21 +282,42 @@ func renderClusterStatus(report ClusterStatusReport, now time.Time) string {
 		fmt.Fprintln(&w, "\nCertificates: none found")
 		return w.String()
 	}
-	readyCerts := 0
+	readyCerts, expiring := 0, 0
 	for _, cert := range report.Certificates {
 		if cert.Ready {
 			readyCerts++
 		}
+		if cert.ExpiringSoon {
+			expiring++
+		}
 	}
-	fmt.Fprintf(&w, "\nCertificates: %d of %d Ready\n", readyCerts, len(report.Certificates))
-	writeTable(&w, []string{"NAMESPACE", columnName, "READY", "EXPIRES", "DETAIL"}, len(report.Certificates),
+	summary := fmt.Sprintf("Certificates: %d of %d Ready", readyCerts, len(report.Certificates))
+	if expiring > 0 {
+		summary += fmt.Sprintf(", %d expiring within %d days", expiring, int(certExpiryWarning.Hours()/24))
+	}
+	fmt.Fprintln(&w, "\n"+summary)
+	header := []string{"NAMESPACE", columnName, p.paint(cellPlain, "READY"), p.paint(cellPlain, "EXPIRES"), "DETAIL"}
+	writeTable(&w, header, len(report.Certificates),
 		func(i int) []string {
 			cert := report.Certificates[i]
-			readyText := "False"
+			readyText := certFalse
 			if cert.Ready {
-				readyText = "True"
+				readyText = certTrue
 			}
-			return []string{cert.Namespace, cert.Name, readyText, formatExpiry(cert.NotAfter, now), cert.Detail}
+			expires := formatExpiry(cert.NotAfter, now)
+			detail := cert.Detail
+			switch {
+			case cert.NotAfter != nil && cert.NotAfter.Before(now):
+				expires = p.paint(cellBad, expires)
+			case cert.ExpiringSoon:
+				expires = p.paint(cellWarn, expires)
+				if detail == "" {
+					detail = "not renewing: check cert-manager's logs"
+				}
+			default:
+				expires = p.paint(cellPlain, expires)
+			}
+			return []string{cert.Namespace, cert.Name, p.painted(readyText, !cert.Ready), expires, detail}
 		})
 
 	return w.String()
