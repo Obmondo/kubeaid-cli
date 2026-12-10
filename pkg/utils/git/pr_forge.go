@@ -96,21 +96,27 @@ func waitForPRWithForgeCLI(ctx context.Context, cli prForge, base, head, title s
 		return state == forge.PRMerged, nil
 	}
 
-	bar.PauseForInput()
-	// Saved at the cleared spinner line, so the box disappears once merged.
-	fmt.Fprint(os.Stderr, "\033[s")
-	fmt.Fprintln(os.Stderr, renderPRMergeBox("Merge the "+cli.PRWord()+" on "+cli.ForgeName()+":", pr.URL, mergePollHint()))
-	err = pollUntilMerged(ctx, mergePollInterval, merged)
-	fmt.Fprint(os.Stderr, "\033[u\033[J")
-	bar.Resume()
-
-	if errors.Is(err, errPRClosed) {
+	err = pollWithMergeBox(ctx, "Merge the "+cli.PRWord()+" on "+cli.ForgeName()+":", pr.URL, merged)
+	switch {
+	case errors.Is(err, errPRClosed):
 		assert.AssertErrNil(ctx, err, fmt.Sprintf(
 			"The %s was closed without merging. Reopen and merge it, or run this again to open a new one: %s",
 			cli.PRWord(), pr.URL))
+	case errors.Is(err, forge.ErrRefused):
+		assert.AssertErrNil(ctx, err, fmt.Sprintf(
+			"%s can't read the %s any more. Check its login with `%s`, then run this again: %s",
+			cli.CLI(), cli.PRWord(), loginCheckCommand(cli.CLI()), pr.URL))
 	}
 	assert.AssertErrNil(ctx, err, "Stopped waiting for the "+cli.PRWord())
 	return true
+}
+
+// loginCheckCommand shows whether the CLI's login still works.
+func loginCheckCommand(cli string) string {
+	if cli == "tea" {
+		return "tea whoami"
+	}
+	return cli + " auth status"
 }
 
 // askMergeHereOnTTY asks whether to merge now. Without a terminal there's no one

@@ -6,6 +6,8 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,6 +17,8 @@ import (
 	gossh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/forge"
 )
 
 func TestIsAgentAuth(t *testing.T) {
@@ -98,6 +102,12 @@ func TestPollUntilMerged(t *testing.T) {
 			wantErr:   errPRClosed,
 		},
 		{
+			name:      "forge refusing the login or the PR stops the wait",
+			results:   []checkResult{{err: fmt.Errorf("reading the PR: %w", forgeRefusal("Bad credentials (HTTP 401)"))}},
+			wantCalls: 1,
+			wantErr:   forge.ErrRefused,
+		},
+		{
 			name:      "refused key stops the wait",
 			results:   []checkResult{{err: transport.ErrAuthorizationFailed}},
 			wantCalls: 1,
@@ -108,7 +118,8 @@ func TestPollUntilMerged(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			merged, calls := checks(tc.results...)
-			err := pollUntilMerged(t.Context(), time.Millisecond, merged)
+			var reported []error
+			err := pollUntilMerged(t.Context(), time.Millisecond, merged, func(e error) { reported = append(reported, e) })
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
 			} else {
@@ -124,7 +135,7 @@ func TestPollUntilMerged_StopsWhenCancelled(t *testing.T) {
 	merged, calls := checks(checkResult{})
 
 	done := make(chan error, 1)
-	go func() { done <- pollUntilMerged(ctx, time.Hour, merged) }()
+	go func() { done <- pollUntilMerged(ctx, time.Hour, merged, func(error) {}) }()
 
 	// The first check runs right away; the next would be an hour later.
 	require.Eventually(t, func() bool { return calls.Load() == 1 }, time.Second, time.Millisecond)
@@ -140,11 +151,39 @@ func TestPollUntilMerged_StopsWhenCancelled(t *testing.T) {
 
 func TestRenderPRMergeBox_ShowsHint(t *testing.T) {
 	box := renderPRMergeBox(openAndMergeHeader,
-		"https://github.com/acme/kubeaid-config/compare/main...kubeaid-demo", mergePollHint())
+		"https://github.com/acme/kubeaid-config/compare/main...kubeaid-demo", mergePollHint(), "")
 	assert.Contains(t, box, "https://github.com/acme/kubeaid-config/compare/main...kubeaid-demo")
 	assert.Contains(t, box, "Checking every 10s")
 	assert.NotContains(t, box, "ENTER")
 
-	box = renderPRMergeBox(openAndMergeHeader, "https://example.com/pr", mergeEnterHint)
+	box = renderPRMergeBox(openAndMergeHeader, "https://example.com/pr", mergeEnterHint, "")
 	assert.Contains(t, box, "Press ENTER once merged")
+}
+
+// forgeRefusal is what the forge package returns for a 401, 403 or 404.
+func forgeRefusal(reason string) error {
+	return fmt.Errorf("%w: %s", forge.ErrRefused, reason)
+}
+
+func TestPollUntilMerged_ReportsEachCheck(t *testing.T) {
+	networkErr := errors.New("dial tcp: lookup github.com: no such host")
+	merged, _ := checks(checkResult{err: networkErr}, checkResult{}, checkResult{merged: true})
+
+	var reported []error
+	err := pollUntilMerged(t.Context(), time.Millisecond, merged, func(e error) { reported = append(reported, e) })
+
+	require.NoError(t, err)
+	assert.Equal(t, []error{networkErr, nil}, reported, "the failure, then the recovery, so the box can clear it")
+}
+
+func TestRenderPRMergeBox_ShowsProblem(t *testing.T) {
+	box := renderPRMergeBox(openAndMergeHeader, "https://example.com/pr", mergePollHint(),
+		"Couldn't check: no such host. Trying again.")
+	assert.Contains(t, box, "Couldn't check: no such host. Trying again.")
+}
+
+func TestOneLine(t *testing.T) {
+	assert.Equal(t, "first", oneLine("first\nsecond"))
+	long := oneLine(strings.Repeat("x", 300))
+	assert.Equal(t, maxProblemLength+len("…"), len(long))
 }

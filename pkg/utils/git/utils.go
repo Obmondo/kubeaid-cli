@@ -116,6 +116,13 @@ func originShortName(repo *goGit.Repository) string {
 // automatically, but GitHub doesn't, so we just print the URL and let
 // the operator click it.)
 func BuildPRCompareURL(repo *goGit.Repository, defaultBranch, featureBranch string) string {
+	return buildPRCompareURL(repo, defaultBranch, featureBranch, false)
+}
+
+// buildPRCompareURL is BuildPRCompareURL that also takes the GitLab page when
+// onGitLab: glab was found logged in to the host, which a self-hosted GitLab's
+// name may not show.
+func buildPRCompareURL(repo *goGit.Repository, defaultBranch, featureBranch string, onGitLab bool) string {
 	originURL, err := originRemoteURL(repo)
 	if err != nil {
 		panic("BuildPRCompareURL: " + err.Error())
@@ -124,14 +131,15 @@ func BuildPRCompareURL(repo *goGit.Repository, defaultBranch, featureBranch stri
 	if err != nil {
 		panic("BuildPRCompareURL: parse origin URL " + originURL + ": " + err.Error())
 	}
-	return prCompareURL(parsed, defaultBranch, featureBranch)
+	return prCompareURL(parsed, defaultBranch, featureBranch, onGitLab)
 }
 
 // prCompareURL is the forge's "new pull request" page. GitLab's lives under
-// /-/merge_requests/new; GitHub and Gitea take /compare/base...head.
-func prCompareURL(parsed *repourl.Parsed, defaultBranch, featureBranch string) string {
+// /-/merge_requests/new; GitHub and Gitea take /compare/base...head. Without a
+// CLI to say which forge it is, a host with "gitlab" in its name is GitLab.
+func prCompareURL(parsed *repourl.Parsed, defaultBranch, featureBranch string, onGitLab bool) string {
 	base := strings.TrimSuffix(parsed.AsHTTPsURL(), ".git")
-	if strings.Contains(parsed.HostName(), "gitlab") {
+	if onGitLab || strings.Contains(parsed.HostName(), "gitlab") {
 		return base + "/-/merge_requests/new?" + url.Values{
 			"merge_request[source_branch]": {featureBranch},
 			"merge_request[target_branch]": {defaultBranch},

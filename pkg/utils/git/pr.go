@@ -23,6 +23,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/forge"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 )
 
@@ -216,13 +217,16 @@ func WaitUntilPRMerged(ctx context.Context,
 	)
 
 	// A logged-in gh, glab or tea opens the PR, and can merge it too.
-	if cli := repoPRForge(ctx, repo); cli != nil &&
+	cli := repoPRForge(ctx, repo)
+	if cli != nil &&
 		waitForPRWithForgeCLI(ctx, cli, defaultBranchName, branchToBeMerged, commitPRTitle(repo, commitHash, branchToBeMerged)) {
 		slog.InfoContext(ctx, "Confirmed PR merged")
 		return
 	}
 
-	prURL := BuildPRCompareURL(repo, defaultBranchName, branchToBeMerged)
+	// When the CLI couldn't open the PR, it still says which forge this is.
+	onGitLab := cli != nil && cli.ForgeName() == "GitLab"
+	prURL := buildPRCompareURL(repo, defaultBranchName, branchToBeMerged, onGitLab)
 	merged := func() (bool, error) {
 		return isBranchMerged(ctx, repo, defaultBranchName, commitHash, auth)
 	}
@@ -239,24 +243,66 @@ func WaitUntilPRMerged(ctx context.Context,
 var mergePollInterval = 10 * time.Second
 
 func waitForMergeByPolling(ctx context.Context, prURL string, merged func() (bool, error)) {
-	bar := progress.FromCtx(ctx)
-	bar.PauseForInput()
-	// Saved at the cleared spinner line, so the box disappears once merged.
-	fmt.Fprint(os.Stderr, "\033[s")
-	fmt.Fprintln(os.Stderr, renderPRMergeBox(openAndMergeHeader, prURL, mergePollHint()))
-
-	err := pollUntilMerged(ctx, mergePollInterval, merged)
-
-	fmt.Fprint(os.Stderr, "\033[u\033[J")
-	bar.Resume()
+	err := pollWithMergeBox(ctx, openAndMergeHeader, prURL, merged)
 	assert.AssertErrNil(ctx, err, "Stopped waiting for PR merge")
 }
 
-// pollUntilMerged checks right away and then every interval. Only an answer that
-// won't change stops the wait: a refused key, a missing repo or a closed PR.
-// Anything else, like a dropped network or a laptop waking from sleep, is
-// logged and checked again on the next tick.
-func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() (bool, error)) error {
+// pollWithMergeBox shows the merge box while it polls, with the last check's
+// problem in it, and erases it by line count once done: a saved cursor position
+// goes stale when the box makes the terminal scroll.
+func pollWithMergeBox(ctx context.Context, header, prURL string, merged func() (bool, error)) error {
+	bar := progress.FromCtx(ctx)
+	bar.PauseForInput()
+	defer bar.Resume()
+
+	shown, problem := 0, ""
+	draw := func() {
+		eraseLines(shown)
+		box := renderPRMergeBox(header, prURL, mergePollHint(), problem)
+		fmt.Fprintln(os.Stderr, box)
+		shown = lipgloss.Height(box)
+	}
+	draw()
+	err := pollUntilMerged(ctx, mergePollInterval, merged, func(checkErr error) {
+		latest := ""
+		if checkErr != nil {
+			latest = "Couldn't check: " + oneLine(checkErr.Error()) + ". Trying again."
+		}
+		if latest != problem {
+			problem = latest
+			draw()
+		}
+	})
+	eraseLines(shown)
+	return err
+}
+
+// eraseLines moves up n lines and clears from there down.
+func eraseLines(n int) {
+	if n > 0 {
+		fmt.Fprintf(os.Stderr, "\033[%dF\033[J", n)
+	}
+}
+
+// oneLine keeps an error's first line, short enough for the box.
+func oneLine(message string) string {
+	message, _, _ = strings.Cut(strings.TrimSpace(message), "\n")
+	if len(message) > maxProblemLength {
+		message = message[:maxProblemLength] + "…"
+	}
+	return message
+}
+
+const maxProblemLength = 100
+
+// pollUntilMerged checks right away and then every interval, and tells
+// afterCheck how each check went: nil, or the error it's retrying. Only an
+// answer that won't change stops the wait: a refused key or login, a missing
+// repo or PR, or a closed PR. Anything else, like a dropped network or a laptop
+// waking from sleep, is checked again on the next tick.
+func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() (bool, error),
+	afterCheck func(error),
+) error {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -271,6 +317,7 @@ func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() 
 			slog.WarnContext(ctx, "Couldn't check whether the PR is merged; checking again",
 				slog.Duration("in", interval), slog.String("error", err.Error()))
 		}
+		afterCheck(err)
 
 		select {
 		case <-ctx.Done():
@@ -283,6 +330,7 @@ func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() 
 func isPermanentMergeCheckError(err error) bool {
 	switch {
 	case errors.Is(err, errPRClosed),
+		errors.Is(err, forge.ErrRefused),
 		errors.Is(err, context.Canceled),
 		errors.Is(err, transport.ErrAuthenticationRequired),
 		errors.Is(err, transport.ErrAuthorizationFailed),
@@ -315,18 +363,18 @@ func waitForMergeOnEnter(ctx context.Context,
 
 	for {
 		// Pause the bar so its 100ms auto-render goroutine can't overwrite the
-		// prompt via `\r`, and save the cursor at the cleared spinner line so the
-		// whole prompt block can be erased afterwards.
+		// prompt via `\r`. The block is erased by line count afterwards.
 		bar.PauseForInput()
-		fmt.Fprint(os.Stderr, "\033[s")
-		fmt.Fprintln(os.Stderr, renderPRMergeBox(openAndMergeHeader, prURL, mergeEnterHint))
+		box := renderPRMergeBox(openAndMergeHeader, prURL, mergeEnterHint, "")
+		fmt.Fprintln(os.Stderr, box)
 		fmt.Fprint(os.Stderr, "> ")
 
 		if err := readLineCtx(ctx, stdin); err != nil {
 			assert.AssertErrNil(ctx, err, "Stopped waiting for PR merge")
 		}
 
-		fmt.Fprint(os.Stderr, "\033[u\033[J")
+		// The box, and the "> " line that ENTER ended.
+		eraseLines(lipgloss.Height(box) + 1)
 		bar.Resume()
 
 		releaseFetchTouch := requestTouchIfAuth(ctx, "verify PR merge on "+originShortName(repo), auth)
@@ -493,21 +541,20 @@ func isCommitPresentInBranch(repo *goGit.Repository, commitHash, branchHash plum
 // stays clickable as a single target, which is what actually matters.
 //
 // hint says how the wait ends: ENTER for SSH agent users, or the polling
-// interval for key files. Either way the whole block is erased once merged.
-func renderPRMergeBox(header, prURL, hint string) string {
+// interval otherwise; problem, when set, is why the last check failed. Either
+// way the whole block is erased once merged.
+func renderPRMergeBox(header, prURL, hint, problem string) string {
 	headerStyle := lipgloss.NewStyle().Bold(true)
 	urlStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("39")). // bright blue
 		Underline(true)
 	hintStyle := lipgloss.NewStyle().Faint(true)
 
-	content := lipgloss.JoinVertical(
-		lipgloss.Left,
-		headerStyle.Render(header),
-		urlStyle.Render(prURL),
-		"",
-		hintStyle.Render(hint),
-	)
+	lines := []string{headerStyle.Render(header), urlStyle.Render(prURL), "", hintStyle.Render(hint)}
+	if problem != "" {
+		lines = append(lines, warningStyle.Render(problem))
+	}
+	content := lipgloss.JoinVertical(lipgloss.Left, lines...)
 	boxStyle := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		Padding(0, 1)

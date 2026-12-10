@@ -150,6 +150,17 @@ func TestBuildPRCompareURL(t *testing.T) {
 	}
 }
 
+func TestBuildPRCompareURL_SelfHostedGitLabFoundByGlab(t *testing.T) {
+	repo := newTestRepo(t)
+	createOriginRemote(t, repo, "git@git.acme.com:platform/kubeaid-config.git")
+
+	assert.Equal(t, "https://git.acme.com/platform/kubeaid-config/compare/main...feature/test",
+		buildPRCompareURL(repo, "main", "feature/test", false), "nothing says it's GitLab")
+	assert.Equal(t, "https://git.acme.com/platform/kubeaid-config/-/merge_requests/new?"+
+		"merge_request%5Bsource_branch%5D=feature%2Ftest&merge_request%5Btarget_branch%5D=main",
+		buildPRCompareURL(repo, "main", "feature/test", true), "glab was logged in to it")
+}
+
 func TestBuildPRCompareURLPanicsWhenOriginIsMissing(t *testing.T) {
 	repo := newTestRepo(t)
 
