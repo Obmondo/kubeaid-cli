@@ -9,6 +9,13 @@ With the `local` provider there is only one cluster: the K3D cluster the CLI
 normally uses as a temporary management cluster is the cluster you end up
 with.
 
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f"><img src="../images/kubeaid-cli-local-demo.gif" width="900" alt="This guide from start to finish: config generate adds the deploy keys with gh, config check passes, cluster bootstrap opens and merges its pull request, and cluster status shows every app Synced and Healthy"></a>
+</p>
+
+<p align="center"><sub>This guide from start to finish, with the waits sped up.
+<a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f">Watch it as a video</a>, with pause and seek.</sub></p>
+
 ## Before you start
 
 - Docker is installed and running, uses cgroup v2, and has about 4 GB of
