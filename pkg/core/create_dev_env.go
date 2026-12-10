@@ -145,22 +145,24 @@ func checkGitAccess(ctx context.Context) transport.AuthMethod {
 
 // Without this check, a missing deploy key shows up only after the PR is merged, as an ArgoCD sync that never finishes.
 func checkArgoCDDeployKey(ctx context.Context) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
 	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
-	canPush, err := argoCDDeployKeyAccess(ctx)
+	auth, err := argoCDDeployKeyReadAccess(ctx)
 	assertAccess(ctx, err, slog.String("deploy-key", deployKey.PrivateKeyFilePath))
 	bar := progress.FromCtx(ctx)
 	bar.Substep("ArgoCD's deploy key can read kubeaid-config")
 
-	if canPush {
+	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own GitOps repo.
+	if gitUtils.CheckCanPush(ctx, repoURL, auth) == nil {
 		bar.Pause()
-		fmt.Fprintln(os.Stderr, color.YellowString("  ⚠ "+argoCDKeyCanPushWarning()))
+		fmt.Fprintln(os.Stderr, color.YellowString("  ⚠ ArgoCD's deploy key can push to "+repoURL+
+			". It goes into the cluster, so turn its write access off in the repo's deploy key settings."))
 		bar.Resume()
 	}
 }
 
-// argoCDDeployKeyAccess returns an error saying what to do when ArgoCD's key
-// can't read kubeaid-config, and whether it can push too.
-func argoCDDeployKeyAccess(ctx context.Context) (canPush bool, err error) {
+// argoCDDeployKeyReadAccess returns ArgoCD's key, or an error saying what to do when it can't read kubeaid-config.
+func argoCDDeployKeyReadAccess(ctx context.Context) (transport.AuthMethod, error) {
 	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
 	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
 	keyAdvice := "Add its public key to the repo as a deploy key, with write access off, then run this again: " +
@@ -171,14 +173,23 @@ func argoCDDeployKeyAccess(ctx context.Context) (canPush bool, err error) {
 		err = gitUtils.CheckCanRead(ctx, repoURL, auth)
 	}
 	if err != nil {
-		return false, &accessError{
+		return nil, &accessError{
 			message: "ArgoCD's deploy key can't read " + repoURL + ". " + explainAccessError(err, keyAdvice),
 			err:     err,
 		}
 	}
+	return auth, nil
+}
 
-	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own GitOps repo.
-	return gitUtils.CheckCanPush(ctx, repoURL, auth) == nil, nil
+// argoCDDeployKeyAccess is argoCDDeployKeyReadAccess for config check, which also
+// reports whether the key can push: it's sealed into the cluster, so one that can
+// push gives the cluster write access to its own GitOps repo.
+func argoCDDeployKeyAccess(ctx context.Context) (canPush bool, err error) {
+	auth, err := argoCDDeployKeyReadAccess(ctx)
+	if err != nil {
+		return false, err
+	}
+	return gitUtils.CheckCanPush(ctx, config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL, auth) == nil, nil
 }
 
 func argoCDKeyCanPushWarning() string {
