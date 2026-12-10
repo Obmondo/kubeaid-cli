@@ -39,7 +39,7 @@ type CheckConfigArgs struct {
 var (
 	dockerReachableFn       = utils.EnsureDockerDaemonReachable
 	dockerCanRunK3sFn       = utils.EnsureDockerCanRunK3s
-	gitAuthMethodFn         = gitUtils.GetGitAuthMethod
+	gitAuthMethodFn         = gitUtils.GitAuthMethod
 	argoCDDeployKeyAccessFn = argoCDDeployKeyAccess
 	pushKeyAccessFn         = pushKeyAccess
 )
@@ -90,7 +90,7 @@ func dockerChecks(ctx context.Context, provider string, skipMonitoringSetup bool
 
 func gitAccessChecks(ctx context.Context) []ConfigCheck {
 	// First: it writes the known hosts file the deploy key check reads.
-	auth := gitAuthMethodFn(ctx)
+	auth, authErr := gitAuthMethodFn(ctx)
 
 	argoCD := ConfigCheck{Name: "ArgoCD's deploy key can read kubeaid-config"}
 	canPush, err := argoCDDeployKeyAccessFn(ctx)
@@ -100,7 +100,13 @@ func gitAccessChecks(ctx context.Context) []ConfigCheck {
 		argoCD.Warning = argoCDKeyCanPushWarning()
 	}
 
-	push := ConfigCheck{Name: "kubeaid-cli can push to kubeaid-config", Err: pushKeyAccessFn(ctx, auth)}
+	push := ConfigCheck{Name: "kubeaid-cli can push to kubeaid-config"}
+	if authErr != nil {
+		// Without a Git login there's nothing to push with, but the other checks still run.
+		push.Err = &accessError{message: gitLoginAdvice(authErr), err: authErr}
+	} else {
+		push.Err = pushKeyAccessFn(ctx, auth)
+	}
 
 	for _, check := range []ConfigCheck{argoCD, push} {
 		if check.Err != nil {
@@ -108,6 +114,15 @@ func gitAccessChecks(ctx context.Context) []ConfigCheck {
 		}
 	}
 	return []ConfigCheck{argoCD, push}
+}
+
+// gitLoginAdvice says how to fix a Git login kubeaid-cli couldn't set up.
+func gitLoginAdvice(err error) string {
+	if gitUtils.UsesSSHAgent(config.ParsedGeneralConfig.Git) {
+		return "kubeaid-cli can't use your SSH agent (" + err.Error() + "). " +
+			"Start it and load your key, or set git.privateKeyFilePath to a push key file in general.yaml."
+	}
+	return "kubeaid-cli can't load its push key (" + err.Error() + ")."
 }
 
 var (
