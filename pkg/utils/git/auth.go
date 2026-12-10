@@ -5,6 +5,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
@@ -52,11 +53,28 @@ func gitAuthModeFor(gitConfig config.GitConfig) gitAuthMode {
 	return gitAuthModeAgent
 }
 
+// UsesSSHAgent reports whether kubeaid-cli pushes with the SSH agent rather than a key file.
+func UsesSSHAgent(gitConfig config.GitConfig) bool {
+	return gitAuthModeFor(gitConfig) == gitAuthModeAgent
+}
+
 // Returns the Git authentication method which KubeAid CLI will use to interact with the
-// KubeAid Config and / or KubeAid repositories.
+// KubeAid Config and / or KubeAid repositories. It stops the run when that fails.
 //
 // The config parser refuses a key file with a passphrase; such keys go through the SSH agent.
 func GetGitAuthMethod(ctx context.Context) transport.AuthMethod {
+	authMethod, err := GitAuthMethod(ctx)
+	var setupErr *authSetupError
+	if errors.As(err, &setupErr) {
+		assert.AssertErrNil(ctx, setupErr.err, setupErr.message)
+	}
+	assert.AssertErrNil(ctx, err, "Failed setting up Git authentication")
+	return authMethod
+}
+
+// GitAuthMethod is GetGitAuthMethod returning the error, for config check, which
+// reports it with every other check instead of stopping.
+func GitAuthMethod(ctx context.Context) (transport.AuthMethod, error) {
 	slog.InfoContext(ctx, "Determining Git auth method")
 
 	gitConfig := config.ParsedGeneralConfig.Git
@@ -67,9 +85,10 @@ func GetGitAuthMethod(ctx context.Context) transport.AuthMethod {
 	createKnownHostsFile(ctx)
 
 	knownHostsCallback, err := gossh.NewKnownHostsCallback(constants.OutputPathKnownHostsFile)
-	assert.AssertErrNil(ctx, err, "Failed creating known hosts callback")
+	if err != nil {
+		return nil, &authSetupError{message: "Failed creating known hosts callback", err: err}
+	}
 
-	var authMethod transport.AuthMethod
 	switch gitAuthModeFor(gitConfig) {
 	case gitAuthModePrivateKeyFile:
 		publicKeysAuthMethod, err := gossh.NewPublicKeysFromFile(
@@ -77,24 +96,32 @@ func GetGitAuthMethod(ctx context.Context) transport.AuthMethod {
 			gitConfig.PrivateKeyFilePath,
 			"",
 		)
-		assert.AssertErrNil(ctx, err, "Failed generating SSH public key from SSH private key")
-
+		if err != nil {
+			return nil, &authSetupError{message: "Failed generating SSH public key from SSH private key", err: err}
+		}
 		publicKeysAuthMethod.HostKeyCallback = knownHostsCallback
 
-		authMethod = publicKeysAuthMethod
-
 		slog.InfoContext(ctx, "Using SSH private key")
+		return publicKeysAuthMethod, nil
 
 	case gitAuthModeAgent:
-		sshAgentAuthMethod, err := gossh.NewSSHAgentAuth(gitConfig.SSHUsername)
-		assert.AssertErrNil(ctx, err, "SSH agent failed")
-
-		sshAgentAuthMethod.HostKeyCallback = knownHostsCallback
-
-		authMethod = sshAgentAuthMethod
-
-		slog.InfoContext(ctx, "Using SSH agent")
 	}
 
-	return authMethod
+	sshAgentAuthMethod, err := gossh.NewSSHAgentAuth(gitConfig.SSHUsername)
+	if err != nil {
+		return nil, &authSetupError{message: "SSH agent failed", err: err}
+	}
+	sshAgentAuthMethod.HostKeyCallback = knownHostsCallback
+
+	slog.InfoContext(ctx, "Using SSH agent")
+	return sshAgentAuthMethod, nil
 }
+
+// authSetupError reads as what failed, and keeps the cause for the log and errors.Is.
+type authSetupError struct {
+	message string
+	err     error
+}
+
+func (e *authSetupError) Error() string { return e.message + ": " + e.err.Error() }
+func (e *authSetupError) Unwrap() error { return e.err }

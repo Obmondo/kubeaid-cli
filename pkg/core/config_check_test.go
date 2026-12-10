@@ -117,9 +117,9 @@ func stubGitAccess(t *testing.T, argoCDCanPush bool, argoCDErr, pushErr error) *
 
 	agent := &gossh.PublicKeysCallback{}
 	var order []string
-	gitAuthMethodFn = func(context.Context) transport.AuthMethod {
+	gitAuthMethodFn = func(context.Context) (transport.AuthMethod, error) {
 		order = append(order, "auth")
-		return agent
+		return agent, nil
 	}
 	argoCDDeployKeyAccessFn = func(context.Context) (bool, error) {
 		order = append(order, "argocd")
@@ -164,6 +164,25 @@ func TestGitAccessChecks(t *testing.T) {
 		assert.ErrorIs(t, got[1].Err, transport.ErrRepositoryNotFound)
 		assert.Equal(t, []string{"auth", "argocd", "push"}, *order)
 	})
+}
+
+func TestGitAccessChecks_NoSSHAgentStillListsEveryCheck(t *testing.T) {
+	order := stubGitAccess(t, false, nil, nil)
+	config.ParsedGeneralConfig.Git.SSHKeyPairConfig = &config.SSHKeyPairConfig{UseSSHAgent: true}
+	agentErr := errors.New("SSH agent failed: SSH_AUTH_SOCK not-specified")
+	gitAuthMethodFn = func(context.Context) (transport.AuthMethod, error) {
+		*order = append(*order, "auth")
+		return nil, agentErr
+	}
+
+	got := gitAccessChecks(t.Context())
+
+	require.Len(t, got, 2, "config check doesn't stop: both checks are listed")
+	require.NoError(t, got[0].Err, "ArgoCD's key doesn't need the agent")
+	require.ErrorIs(t, got[1].Err, agentErr)
+	assert.Contains(t, got[1].Err.Error(), "kubeaid-cli can't use your SSH agent")
+	assert.Contains(t, got[1].Err.Error(), "git.privateKeyFilePath")
+	assert.Equal(t, []string{"auth", "argocd"}, *order, "no push attempt without a Git login")
 }
 
 func TestAccessError(t *testing.T) {
