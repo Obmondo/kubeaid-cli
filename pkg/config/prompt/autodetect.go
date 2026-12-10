@@ -29,10 +29,10 @@ type autoDetectedConfig struct {
 //
 // Runs silently — the slog handler's stdout level is LevelError, so
 // the per-step slog.Info calls inside the detect* helpers land in
-// the log file only. The K8s version surfaces in the Step 0 profile
+// the log file only. The K8s version surfaces in the version profile
 // picker (the auto-detected row is starred); the KubeAid tag
 // surfaces in the configuration-summary box; the SSH agent state
-// drives whether Step 4 asks for a key path. Nothing needs to be
+// drives whether the Git step offers the agent. Nothing needs to be
 // drawn to the TTY between `kubeaid-cli cluster bootstrap` and the
 // first interactive prompt — earlier revisions opened four empty
 // progress-bar step panels here that printed `● Detecting X` /

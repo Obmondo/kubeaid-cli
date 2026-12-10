@@ -11,9 +11,11 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/lipgloss"
 
 	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
@@ -153,18 +155,13 @@ func resolveWriteTarget(configsDirectory, pickedClusterName, finalClusterName st
 // landed — see PromptResult, which is not always the directory passed in.
 //
 // The flow is:
-//   - Phase 1: Auto-detect K8s version (latest-1), KubeAid version (latest-1), SSH agent.
-//   - Phase 2: Grouped form prompts. Related fields are shown together on the
-//     same screen. Steps:
-//     Step 1 — Cluster basics (provider, name, kind)
-//     Step 2a — VPN Keycloak setup (mode + DNS) — hidden for workload clusters
-//     Step 2b — VPN endpoints (NetBird DNS, CP endpoint, ACME email) — hidden
-//     for workload clusters; pre-filled by auto-derive from Keycloak DNS
-//     Step 2c — OIDC (optional) — hidden for VPN clusters
-//     Step 3 — Cloud credentials (provider-specific)
-//     Step 4 — Git/SSH (deploy key, config repo, optional Git SSH key)
-//   - Phase 3: Print summary; "Looks good?" confirm. Loop back to Phase 2 on No.
-//   - Phase 4: Collect optional Obmondo support details after the summary is accepted.
+//   - Auto-detect the K8s version (latest-1), KubeAid version (latest release) and SSH agent.
+//   - Ask, in order: cluster basics (provider, name unless the cluster picker asked it, kind),
+//     the K8s version profile, VPN Keycloak and endpoints (VPN clusters), NetBird (workload clusters),
+//     provider credentials, lockdown, security apps, then the Git repo and keys.
+//     Local picks from its built-in Kubernetes versions and skips NetBird and Obmondo support.
+//   - Print the summary and ask "Looks good?"; No goes round again with the answers pre-filled.
+//   - Ask about Obmondo support once the summary is accepted.
 //
 // dockerErr is what CheckRequirements returned. When it isn't nil, providers
 // that need Docker stop right after the provider question.
@@ -264,6 +261,10 @@ type promptSession struct {
 	cfg              *PromptedConfig
 	state            *promptState
 	dockerErr        error
+	// False when the cluster picker in config generate already asked for the name.
+	askClusterName bool
+	// The step whose header was printed last, so a step with several forms gets one header.
+	lastStep string
 }
 
 func (s *promptSession) loadExistingConfigIfRequested() error {
@@ -432,6 +433,7 @@ func (s *promptSession) collectVPNNetBirdZoneIfNeeded() error {
 		return nil
 	}
 
+	s.beginStep(stepVPN)
 	if err := runNetBirdZoneForm(s.cfg); err != nil {
 		return fmt.Errorf("collecting NetBird mesh DNS zone: %w", err)
 	}
@@ -471,6 +473,7 @@ func (s *promptSession) collectWorkloadNetBirdIfNeeded() error {
 
 func (s *promptSession) collectVPNConfigIfNeeded() error {
 	if !s.state.VPNKeycloak || missingVPNKeycloak(s.cfg) {
+		s.beginStep(stepVPN)
 		if err := runVPNKeycloakForm(s.cfg); err != nil {
 			return fmt.Errorf("collecting VPN Keycloak setup: %w", err)
 		}
@@ -480,6 +483,7 @@ func (s *promptSession) collectVPNConfigIfNeeded() error {
 	applyVPNDefaults(s.cfg)
 
 	if !s.state.VPNEndpoints || missingVPNEndpoints(s.cfg) {
+		s.beginStep(stepVPN)
 		if err := runVPNEndpointsForm(s.cfg); err != nil {
 			return fmt.Errorf("collecting VPN endpoints: %w", err)
 		}
@@ -514,6 +518,7 @@ func (s *promptSession) collectWorkloadLockdownIfNeeded() error {
 		return nil
 	}
 
+	s.beginStep(stepSecurity)
 	if err := runLockdownForm(s.cfg); err != nil {
 		return fmt.Errorf("collecting lockdown config: %w", err)
 	}
@@ -527,6 +532,9 @@ func (s *promptSession) collectProviderCredentialsIfNeeded(prompter ProviderProm
 		return nil
 	}
 
+	if title := providerStepTitle(s.cfg.CloudProvider); title != "" {
+		s.beginStep(title)
+	}
 	if err := prompter.RunCredentialsForm(s.cfg, s.detected); err != nil {
 		return fmt.Errorf("collecting provider credentials: %w", err)
 	}
@@ -540,6 +548,7 @@ func (s *promptSession) collectGitSSHIfNeeded() error {
 		return nil
 	}
 
+	s.beginStep(stepGit)
 	for {
 		err := runGitSSHForm(s.cfg, s.detected)
 		// A full disk or read-only folder shouldn't cost the answers to every earlier step.
@@ -574,7 +583,7 @@ func (s *promptSession) collectSecurityIfNeeded() error {
 	if s.state.Security {
 		return nil
 	}
-
+	s.beginStep(stepSecurity)
 	if err := runSecurityFormFn(s.cfg); err != nil {
 		return fmt.Errorf("collecting security config: %w", err)
 	}
@@ -655,7 +664,7 @@ func runWorkloadLockdownForm(cfg *PromptedConfig) error {
 				Affirmative("Yes").
 				Negative("No").
 				Value(&lockdown),
-		),
+		).Description(docsLink("reference/config-reference.md#clusterconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -772,7 +781,7 @@ func applyVPNDefaults(cfg *PromptedConfig) {
 	}
 }
 
-// runVPNKeycloakForm shows Step 2a — Keycloak mode and DNS.
+// runVPNKeycloakForm asks for the Keycloak mode and DNS.
 func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	const (
 		optManaged  = "managed (kubeaid-cli installs Keycloak on this cluster)"
@@ -804,7 +813,7 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	err := ui.NewForm(
 		huh.NewGroup(fields...).
 			Title("VPN — Keycloak setup").
-			Description("Step 2a/4"),
+			Description(docsLink("architecture/keycloak-bootstrap.md")),
 	).Run()
 	if err != nil {
 		return err
@@ -831,14 +840,14 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 					EchoMode(huh.EchoModePassword).
 					Value(&cfg.NetBirdBackendClientSecret).
 					Validate(nonEmpty),
-			).Title("VPN — external Keycloak secret").Description("Step 2a/4 (cont.)"),
+			).Title("VPN — external Keycloak secret").Description(docsLink("architecture/keycloak-bootstrap.md")),
 		).Run()
 	}
 
 	return nil
 }
 
-// runVPNEndpointsForm shows Step 2b — NetBird DNS, CP endpoint, ACME email.
+// runVPNEndpointsForm asks for the NetBird DNS, control plane endpoint and ACME email.
 // These are pre-filled by applyVPNDefaults before this form renders.
 func runVPNEndpointsForm(cfg *PromptedConfig) error {
 	return ui.NewForm(
@@ -855,7 +864,7 @@ func runVPNEndpointsForm(cfg *PromptedConfig) error {
 				Title("ACME email for Let's Encrypt (e.g. ops@acme.com):").
 				Value(&cfg.ACMEEmail).
 				Validate(nonEmpty),
-		).Title("VPN — endpoints").Description("Step 2b/4"),
+		).Title("VPN — endpoints").Description(docsLink("architecture/hetzner-hcloud-vpn-cluster.md")),
 	).Run()
 }
 
@@ -926,7 +935,7 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 				Affirmative("Yes").
 				Negative("No").
 				Value(&joining),
-		),
+		).Description(docsLink("architecture/netbird-vpn-architecture.md")),
 	).Run(); err != nil {
 		return false, err
 	}
@@ -964,7 +973,7 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 				EchoMode(huh.EchoModePassword).
 				Value(&cfg.NetBirdAPIKey).
 				Validate(nonEmpty),
-		).Title("NetBird — mesh join"),
+		).Title("NetBird — mesh join").Description(docsLink("architecture/netbird-vpn-architecture.md")),
 	).Run(); err != nil {
 		return false, err
 	}
@@ -1026,7 +1035,7 @@ func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitl
 	}
 }
 
-// runGitSSHForm is Step 4. Both keys are deploy keys of the one repo, so no key with access to the whole account is needed.
+// runGitSSHForm asks for the repo and keys. Both keys are deploy keys of the one repo, so no key with access to the whole account is needed.
 func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	plan, err := planGitSSHForm(cfg)
 	if err != nil {
@@ -1094,7 +1103,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	}
 
 	groups := []*huh.Group{
-		huh.NewGroup(fields...).Title("Git / SSH").Description("Step 4/4"),
+		huh.NewGroup(fields...).Title("Git / SSH").Description(docsLink("setup/git-ssh-keys.md")),
 	}
 	if plan.deployKey {
 		groups = append(groups, keyPathGroups(&deployKeyChoice, &newDeployKeyPath, &existingDeployKeyPath,
@@ -1150,7 +1159,7 @@ func runObmondoSupportForm(cfg *PromptedConfig) error {
 				Affirmative("Yes").
 				Negative("No").
 				Value(&obmondoSupport),
-		).Title("Obmondo support").Description("Step 5/5"),
+		).Description(docsLink("reference/config-reference.md#generalconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -1174,7 +1183,7 @@ func runObmondoSupportForm(cfg *PromptedConfig) error {
 				Validate(func(keyPath string) error {
 					return validateObmondoKeyPath(obmondo.CertPath, keyPath)
 				}),
-		).Title("Obmondo support details").Description("Step 5/5"),
+		).Title("Obmondo support details").Description(docsLink("reference/config-reference.md#generalconfig")),
 	).Run()
 }
 
@@ -1223,4 +1232,112 @@ func writeConfigFiles(configsDirectory string, cfg *PromptedConfig) error {
 	}
 
 	return nil
+}
+
+func isLocal(cfg *PromptedConfig) bool {
+	return cfg.CloudProvider == constants.CloudProviderLocal
+}
+
+const docsBaseURL = "https://github.com/Obmondo/kubeaid-cli/blob/main/docs/"
+
+// docsPages names each docs page the questions link to, so the link reads as a title, not a URL.
+var docsPages = map[string]string{
+	"setup/README.md":       "Setup guide",
+	"setup/git-ssh-keys.md": "Git and SSH keys",
+	"setup/local-k3d.md#reach-the-cluster-from-your-lan":  "Reach the cluster from your LAN",
+	"setup/local-k3d.md#which-k3s-image-the-cluster-runs": "Kubernetes versions on Local",
+	"reference/kubernetes-version-support.md":             "Kubernetes versions",
+	"reference/config-reference.md#awsconfig":             "AWS settings",
+	"reference/config-reference.md#azureconfig":           "Azure settings",
+	"reference/config-reference.md#hetznerconfig":         "Hetzner settings",
+	"reference/config-reference.md#securityconfig":        "Security settings",
+	"reference/config-reference.md#clusterconfig":         "Cluster settings",
+	"reference/config-reference.md#generalconfig":         "Config reference",
+	"architecture/keycloak-bootstrap.md":                  "Keycloak setup",
+	"architecture/hetzner-hcloud-vpn-cluster.md":          "VPN cluster on Hetzner",
+	"architecture/netbird-vpn-architecture.md":            "NetBird and VPN clusters",
+}
+
+// docsLink goes in a question group's description: the page's title, as a link terminals open on
+// Ctrl/Cmd+click. A terminal without link support shows just the title.
+func docsLink(path string) string {
+	title, ok := docsPages[path]
+	if !ok {
+		title = path
+	}
+	return "Docs: " + ui.Link(docsBaseURL+path, title+" ↗")
+}
+
+const (
+	stepBasics     = "Cluster basics"
+	stepK8sVersion = "Kubernetes version"
+	stepVPN        = "VPN cluster"
+	stepNetBird    = "NetBird mesh"
+	stepSecurity   = "Security"
+	stepGit        = "Git repo and keys"
+	stepObmondo    = "Obmondo support"
+)
+
+// providerStepTitle is "" for a provider with no questions of its own.
+func providerStepTitle(provider string) string {
+	switch provider {
+	case constants.CloudProviderAWS:
+		return "AWS settings"
+	case constants.CloudProviderAzure:
+		return "Azure settings"
+	case constants.CloudProviderHetzner:
+		return "Hetzner settings"
+	case constants.CloudProviderBareMetal:
+		return "Bare metal hosts"
+	case constants.CloudProviderBYOH:
+		return "BYOH hosts"
+	case constants.CloudProviderLocal:
+		return "Local cluster access"
+	}
+	return ""
+}
+
+// promptSteps lists the steps this provider and cluster kind go through, in order.
+func promptSteps(cfg *PromptedConfig) []string {
+	steps := []string{stepBasics, stepK8sVersion}
+	switch {
+	case cfg.ClusterType == constants.ClusterTypeVPN:
+		steps = append(steps, stepVPN)
+	case !isLocal(cfg):
+		steps = append(steps, stepNetBird)
+	}
+	if title := providerStepTitle(cfg.CloudProvider); title != "" {
+		steps = append(steps, title)
+	}
+	steps = append(steps, stepSecurity, stepGit)
+	if !isLocal(cfg) {
+		steps = append(steps, stepObmondo)
+	}
+	return steps
+}
+
+var stepNumberStyle = lipgloss.NewStyle().Bold(true).Foreground(ui.Accent)
+
+// stepHeader is "Step 3 of 7 · Hetzner settings". The first step has no total: the provider isn't picked yet.
+// A step outside the plan, like NetBird on Local when a mesh is already set, gets no number.
+func stepHeader(cfg *PromptedConfig, step string) string {
+	title := lipgloss.NewStyle().Bold(true).Render(step)
+	steps := promptSteps(cfg)
+	switch {
+	case cfg.CloudProvider == "" && step == stepBasics:
+		return "  " + stepNumberStyle.Render("Step 1") + " · " + title
+	case cfg.CloudProvider != "" && slices.Contains(steps, step):
+		number := fmt.Sprintf("Step %d of %d", slices.Index(steps, step)+1, len(steps))
+		return "  " + stepNumberStyle.Render(number) + " · " + title
+	}
+	return "  " + title
+}
+
+func (s *promptSession) beginStep(step string) {
+	if step == s.lastStep {
+		return
+	}
+	s.lastStep = step
+	fmt.Println()
+	fmt.Println(stepHeader(s.cfg, step))
 }

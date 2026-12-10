@@ -9,9 +9,9 @@ import (
 
 // ProviderPrompter collects provider-specific credentials and config.
 type ProviderPrompter interface {
-	// RunCredentialsForm shows the provider-specific Step 3 form and
+	// RunCredentialsForm shows the provider-specific form and
 	// populates provider credential fields on cfg. It also handles the
-	// SSH auth form (Step 4 precursor) for providers that need it.
+	// SSH auth form (before the Git questions) for providers that need it.
 	RunCredentialsForm(cfg *PromptedConfig, detected *autoDetectedConfig) error
 
 	// SummaryLines returns provider-specific lines for the summary box.

@@ -214,7 +214,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 					huh.NewOption("hybrid", "hybrid"),
 				).
 				Value(&cfg.HetznerMode),
-		).Title("Hetzner credentials").Description("Step 3/4"),
+		).Title("Hetzner credentials").Description(docsLink("reference/config-reference.md#hetznerconfig")),
 		apiTokenGroup,
 		sshKeyGroup,
 		haGroup,
