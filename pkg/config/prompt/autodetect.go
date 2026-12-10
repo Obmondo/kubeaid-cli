@@ -179,8 +179,9 @@ func detectKubeAidVersion() string {
 
 	var releases []releaseInfo
 	if err := utils.FetchJSON(url, &releases); err != nil {
-		slog.Warn("Failed fetching KubeAid releases", slog.Any("error", err))
-		return ""
+		// Usually GitHub's rate limit on anonymous API calls, which git doesn't have.
+		slog.Warn("Failed fetching KubeAid releases, reading the tags instead", slog.Any("error", err))
+		return latestKubeAidTag()
 	}
 
 	// Return the first stable release (latest).
@@ -194,6 +195,46 @@ func detectKubeAidVersion() string {
 
 	slog.Warn("Could not find any stable KubeAid release")
 	return ""
+}
+
+// latestKubeAidTag is the newest stable release tag, read over git.
+func latestKubeAidTag() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	remote := gogit.NewRemote(memory.NewStorage(), &gitconfig.RemoteConfig{
+		Name: gogit.DefaultRemoteName,
+		URLs: []string{constants.KubeAidPublicHTTPSURL},
+	})
+	refs, err := remote.ListContext(ctx, &gogit.ListOptions{})
+	if err != nil {
+		slog.Warn("Failed listing KubeAid's tags", slog.Any("error", err))
+		return ""
+	}
+
+	tags := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if ref.Name().IsTag() {
+			tags = append(tags, ref.Name().Short())
+		}
+	}
+	return newestStableTag(tags)
+}
+
+// newestStableTag skips pre-releases (40.0.0-rc1) and tags that aren't versions (kd-32.9.1).
+func newestStableTag(tags []string) string {
+	var newest *semver.Version
+	newestTag := ""
+	for _, tag := range tags {
+		version, err := semver.NewVersion(tag)
+		if err != nil || version.Prerelease() != "" {
+			continue
+		}
+		if newest == nil || version.GreaterThan(newest) {
+			newest, newestTag = version, tag
+		}
+	}
+	return newestTag
 }
 
 // detectSSHAgent checks whether an SSH agent is available and has keys loaded.
