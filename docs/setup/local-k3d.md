@@ -116,9 +116,10 @@ On GitHub, open your `kubeaid-config` repository, go to **Settings** →
 | `kubeaid-demo-argocd` | The line from `~/.ssh/kubeaid-demo-argocd.pub` | Off |
 | `kubeaid-demo-push` | The line from `~/.ssh/kubeaid-demo-push.pub` | On |
 
-With [`gh`](https://cli.github.com/) installed and logged in, `config generate`
-offers to add both for you at the end; skip this step if you said yes and it
-printed `✓ Added` for each. If the printout scrolled away, print the keys again:
+With [`gh`](https://cli.github.com/), [`glab`](https://gitlab.com/gitlab-org/cli)
+or [`tea`](https://gitea.com/gitea/tea) logged in to the repository's host,
+`config generate` offers to add both for you at the end; skip this step if you
+said yes and it printed `✓ Added` for each. If the printout scrolled away, print the keys again:
 
 ```sh
 cat ~/.ssh/kubeaid-demo-argocd.pub ~/.ssh/kubeaid-demo-push.pub

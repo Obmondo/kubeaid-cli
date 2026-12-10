@@ -111,8 +111,9 @@ on GitHub. It can be empty. kubeaid-cli and Argo CD reach it with two deploy key
 | Push key | The CLI, to clone and push the repository | Read and write |
 | Argo CD deploy key | Argo CD inside the cluster, to read the repository | Read only |
 
-`config generate` creates both keys and prints them. You add them to the repository as deploy keys (on GitHub,
-it offers to add them for you with `gh`), and bootstrap checks they work before it creates anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
+`config generate` creates both keys and prints them. You add them to the repository as deploy keys (with `gh`,
+`glab` or `tea` logged in, it offers to add them for you), and bootstrap checks they work before it creates
+anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
 
 To try it on your own machine first, without a cloud account, follow the
 [Local K3D cluster](docs/setup/local-k3d.md) guide.
