@@ -476,7 +476,7 @@ func TestGetK3sImage(t *testing.T) {
 			k8sVersion: "v1.36.5",
 			images:     testBuiltInImages,
 			wantTag:    "v1.36.7-k3s1",
-			wantNote:   "general.yaml asks for Kubernetes v1.36.5; this kubeaid-cli runs v1.36.7",
+			wantNote:   "Running Kubernetes v1.36.7, the v1.36 patch built into kubeaid-cli (general.yaml says v1.36.5)",
 		},
 		{
 			name:       "stops for a minor that isn't built in",

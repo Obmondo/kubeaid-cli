@@ -199,9 +199,6 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 	if err := session.loadExistingConfigIfRequested(); err != nil {
 		return PromptResult{}, err
 	}
-	if err := session.pickK8sProfileIfNeeded(); err != nil {
-		return PromptResult{}, err
-	}
 	if err := session.runPromptLoop(); err != nil {
 		return PromptResult{}, err
 	}
@@ -315,12 +312,20 @@ func (s *promptSession) pickK8sProfileIfNeeded() error {
 		return nil
 	}
 
-	pickedK8s, err := pickK8sProfile(s.detected)
+	s.beginStep(stepK8sVersion)
+	// Local runs only the K3s images built into kubeaid-cli, so it picks from those, not the profiles.
+	pick := pickK8sProfile
+	if isLocal(s.cfg) {
+		pick = func(_ *autoDetectedConfig, current string) (string, error) { return pickLocalK8sVersionFn(current) }
+	}
+	pickedK8s, err := pick(s.detected, s.cfg.K8sVersion)
 	if err != nil {
 		return fmt.Errorf("picking K8s profile: %w", err)
 	}
 	if pickedK8s != "" {
 		s.cfg.K8sVersion = pickedK8s
+		// Detected for the auto-detected K8s version, so it may not work with the one picked.
+		s.cfg.KubePrometheusVersion = kubePrometheusFor(pickedK8s, s.cfg.KubePrometheusVersion)
 	}
 	s.state.K8sProfile = true
 
@@ -358,6 +363,9 @@ func (s *promptSession) runPromptSteps() error {
 		return err
 	}
 	if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
+		return err
+	}
+	if err := s.pickK8sProfileIfNeeded(); err != nil {
 		return err
 	}
 	if err := s.collectClusterAuthIfNeeded(); err != nil {
@@ -458,9 +466,16 @@ func (s *promptSession) collectWorkloadNetBirdIfNeeded() error {
 		return nil
 	}
 
-	joined, err := runNetBirdJoinForm(s.cfg)
-	if err != nil {
-		return fmt.Errorf("collecting NetBird mesh join: %w", err)
+	// A local cluster rarely joins a mesh, so it isn't asked about one it doesn't have. A mesh it does
+	// have, from general.yaml or an earlier answer, gets the join form pre-filled: a half-filled block
+	// is finished or cleared there, not kept.
+	joined := false
+	if !isLocal(s.cfg) || s.cfg.NetBirdDNS != "" {
+		s.beginStep(stepNetBird)
+		var err error
+		if joined, err = runNetBirdJoinForm(s.cfg); err != nil {
+			return fmt.Errorf("collecting NetBird mesh join: %w", err)
+		}
 	}
 	if !joined {
 		// Clear any values carried in from a resume / edit-loop redo so the
@@ -574,8 +589,14 @@ func (s *promptSession) collectObmondoSupportIfNeeded() error {
 	if s.state.ObmondoSupport && !missingObmondoSupportConfig(s.cfg) {
 		return nil
 	}
+	// Not asked for Local, unless general.yaml turns support on without the cert and key it needs.
+	if isLocal(s.cfg) && !missingObmondoSupportConfig(s.cfg) {
+		s.state.ObmondoSupport = true
+		return nil
+	}
 
-	if err := runObmondoSupportForm(s.cfg); err != nil {
+	s.beginStep(stepObmondo)
+	if err := runObmondoSupportFormFn(s.cfg); err != nil {
 		return fmt.Errorf("collecting Obmondo support config: %w", err)
 	}
 	s.state.ObmondoSupport = true
@@ -601,6 +622,9 @@ func (s *promptSession) collectSecurityIfNeeded() error {
 // runSecurityFormFn is the test seam for the security form.
 var runSecurityFormFn = runSecurityForm
 
+// runObmondoSupportFormFn is the test seam for the Obmondo support form.
+var runObmondoSupportFormFn = runObmondoSupportForm
+
 // runSecurityForm asks which optional security Apps to deploy.
 //
 // Risk-exposure monitoring defaults to yes: it is two lightweight workloads
@@ -608,9 +632,27 @@ var runSecurityFormFn = runSecurityForm
 // Runtime detection defaults to no — Tetragon is a per-node DaemonSet and,
 // without TracingPolicy resources, produces an event stream rather than
 // alerts.
+// securityDefaults is where the security questions start: the config's answers when it has them,
+// else on for risk scans and off for Tetragon. Local starts with both off: on a laptop, trivy-operator
+// scanning every image and Tetragon watching every process cost more than most people want.
+func securityDefaults(cfg *PromptedConfig) (vulnerabilityScanning, runtimeDetection bool) {
+	vulnerabilityScanning = !isLocal(cfg)
+	if cfg.VulnerabilityScanning != nil {
+		vulnerabilityScanning = *cfg.VulnerabilityScanning
+	}
+	if cfg.RuntimeDetection != nil {
+		runtimeDetection = *cfg.RuntimeDetection
+	}
+	return vulnerabilityScanning, runtimeDetection
+}
+
 func runSecurityForm(cfg *PromptedConfig) error {
-	vulnerabilityScanning := true
-	runtimeDetection := false
+	vulnerabilityScanning, runtimeDetection := securityDefaults(cfg)
+	scanCost, tetragonCost := "", ""
+	if isLocal(cfg) {
+		scanCost = "\n\nOn Local it scans every image on this machine, which takes CPU for a while."
+		tetragonCost = "\n\nOn Local it watches every process in the cluster's Docker containers."
+	}
 
 	if err := ui.NewForm(
 		huh.NewGroup(
@@ -619,26 +661,26 @@ func runSecurityForm(cfg *PromptedConfig) error {
 				Description("Deploys trivy-operator and version-checker together.\n"+
 					"Alerts when a running image has fixable Critical/High CVEs\n"+
 					"AND a newer tag exists upstream — so every alert has an\n"+
-					"upgrade you can actually apply."),
+					"upgrade you can actually apply."+scanCost),
 			huh.NewConfirm().
 				Title("Enable risk exposure monitoring?").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&vulnerabilityScanning),
-		),
+		).Description(docsLink("reference/config-reference.md#securityconfig")),
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Runtime detection (Tetragon)").
 				Description("eBPF process, network and file events from every node,\n"+
 					"exported to your log stack. Observability-only until you\n"+
 					"apply TracingPolicy resources.\n\n"+
-					"Needs a BTF-enabled kernel (>= 5.4) on every node."),
+					"Needs a BTF-enabled kernel (>= 5.4) on every node."+tetragonCost),
 			huh.NewConfirm().
 				Title("Enable runtime detection?").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&runtimeDetection),
-		),
+		).Description(docsLink("reference/config-reference.md#securityconfig")),
 	).Run(); err != nil {
 		return err
 	}

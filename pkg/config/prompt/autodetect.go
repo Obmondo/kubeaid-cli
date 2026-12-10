@@ -4,14 +4,23 @@
 package prompt
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/Masterminds/semver/v3"
+	gogit "github.com/go-git/go-git/v5"
+	gitconfig "github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/storage/memory"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 )
@@ -113,6 +122,36 @@ func detectKubePrometheusVersion(k8sVersion string) string {
 	slog.Info("Auto-detected kube-prometheus version",
 		slog.String("version", selected))
 	return selected
+}
+
+// kubePrometheusFor keeps current when it works with k8sVersion, else picks the newest version that does.
+func kubePrometheusFor(k8sVersion, current string) string {
+	minor, err := parseMinorVersion(k8sVersion)
+	if err != nil {
+		return current
+	}
+	compatible := constants.KubernetesKubePrometheusVersionCompatibilityMatrix[fmt.Sprintf("v1.%d", minor)]
+	if slices.Contains(compatible, current) || len(compatible) == 0 {
+		return current
+	}
+	return compatible[len(compatible)-1]
+}
+
+// localK8sVersion is the version Local's built-in K3s image runs for version's minor, or version
+// when kubeaid-cli has no image for it (bootstrap then says which versions it runs).
+func localK8sVersion(version string) string {
+	minor, err := parseMinorVersion(version)
+	if err != nil {
+		return version
+	}
+	images, err := parser.BuiltInK3sImages()
+	if err != nil {
+		return version
+	}
+	if image, ok := images[fmt.Sprintf("1.%d", minor)]; ok {
+		return image.K8sVersion
+	}
+	return version
 }
 
 // parseMinorVersion extracts the minor version number from a semver string like "v1.35.1".

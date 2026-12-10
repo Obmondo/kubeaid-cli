@@ -562,7 +562,8 @@ func getK3sImage(ctx context.Context) (tag, note string, err error) {
 	}
 
 	if image.K8sVersion != k8sVersion {
-		note = fmt.Sprintf("general.yaml asks for Kubernetes %s; this kubeaid-cli runs %s", k8sVersion, image.K8sVersion)
+		note = fmt.Sprintf("Running Kubernetes %s, the %s patch built into kubeaid-cli (general.yaml says %s)",
+			image.K8sVersion, "v"+minorVersion, k8sVersion)
 		slog.InfoContext(ctx, "Running another patch of the K8s minor version general.yaml asks for",
 			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", image.Tag))
 	}
