@@ -185,6 +185,8 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 		cfg:              cfg,
 		state:            state,
 		dockerErr:        dockerErr,
+		// --cluster-name only passes clusterdir's looser check, so a name the prompt would refuse is asked again.
+		askClusterName: clusterName == "" || ClusterName(clusterName) != nil,
 	}
 
 	// Catch huh's user-abort sentinel at the single ConfigFromPrompt
@@ -283,6 +285,7 @@ func (s *promptSession) loadExistingConfigIfRequested() error {
 		// instead of offering the old cluster as the answer — and the name
 		// they give then decides where this config is written.
 		s.cfg.ClusterName = ""
+		s.askClusterName = true
 		return nil
 	}
 
@@ -345,6 +348,8 @@ func (s *promptSession) runPromptLoop() error {
 		// Operator picked No — loop back; all cfg fields carry the
 		// last-entered values so the form reopens pre-filled.
 		*s.state = promptState{}
+		s.askClusterName = true
+		s.lastStep = ""
 	}
 }
 
@@ -396,7 +401,8 @@ func (s *promptSession) collectBasicsIfNeeded() error {
 		return nil
 	}
 
-	if err := runBasicsForm(s.cfg); err != nil {
+	s.beginStep(stepBasics)
+	if err := runBasicsForm(s.cfg, s.askClusterName); err != nil {
 		return fmt.Errorf("collecting cluster basics: %w", err)
 	}
 	s.state.Basics = true
@@ -717,31 +723,36 @@ func runBasicsForm(cfg *PromptedConfig) error {
 				huh.NewOption(optVPN, optVPN),
 			).
 			Value(&clusterKindChoice),
-	).WithHideFunc(func() bool {
+	).Description(docsLink("architecture/netbird-vpn-architecture.md")).WithHideFunc(func() bool {
 		// VPN clusters are only supported on Hetzner today.
 		return cfg.CloudProvider != constants.CloudProviderHetzner
 	})
 
+	basics := []huh.Field{
+		huh.NewSelect[string]().
+			Title("Cloud provider:").
+			Options(
+				huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
+				huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
+				huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
+				// BYOH: Bring Your Own Host. kubeaid-cli installs Kubernetes on the operator's own machines.
+				huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
+				huh.NewOption(constants.CloudProviderLocal+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
+				// Last: nobody should pick it for a new cluster.
+				huh.NewOption(constants.CloudProviderBareMetal+" (KubeOne, deprecated)", constants.CloudProviderBareMetal),
+			).
+			Value(&cfg.CloudProvider),
+	}
+	if askName {
+		basics = append(basics, huh.NewInput().
+			Title("Cluster name:").
+			Description("Lowercase letters, digits and '-'. No dots — the name becomes a DNS label (NetBird peer k8s-<name>, HCloud / Robot resource names).").
+			Value(&cfg.ClusterName).
+			Validate(clusterName))
+	}
+
 	err := ui.NewForm(
-		huh.NewGroup(
-			huh.NewSelect[string]().
-				Title("Cloud provider:").
-				Options(
-					huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
-					huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
-					huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
-					huh.NewOption(constants.CloudProviderBareMetal+" (deprecated)", constants.CloudProviderBareMetal),
-					huh.NewOption(constants.CloudProviderLocal+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
-					// Last, so adding it didn't shift the existing options.
-					huh.NewOption(constants.CloudProviderBYOH+" (experimental)", constants.CloudProviderBYOH),
-				).
-				Value(&cfg.CloudProvider),
-			huh.NewInput().
-				Title("Cluster name:").
-				Description("Lowercase letters, digits and '-'. No dots — the name becomes a DNS label (NetBird peer k8s-<name>, HCloud / Robot resource names).").
-				Value(&cfg.ClusterName).
-				Validate(clusterName),
-		).Title("Cluster basics").Description("Step 1/4"),
+		huh.NewGroup(basics...).Description(docsLink("setup/README.md")),
 		clusterKindGroup,
 	).Run()
 	if err != nil {
