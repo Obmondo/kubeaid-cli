@@ -76,6 +76,28 @@ func TestPollUntilMerged(t *testing.T) {
 			wantCalls: 2,
 		},
 		{
+			name:      "dropped network or DNS is checked again",
+			results:   []checkResult{{err: errors.New("dial tcp: lookup github.com: no such host")}, {err: errors.New("network is unreachable")}, {merged: true}},
+			wantCalls: 3,
+		},
+		{
+			name:      "an unknown error is checked again",
+			results:   []checkResult{{err: errors.New("gh: HTTP 502")}, {merged: true}},
+			wantCalls: 2,
+		},
+		{
+			name:      "missing repo stops the wait",
+			results:   []checkResult{{err: transport.ErrRepositoryNotFound}},
+			wantCalls: 1,
+			wantErr:   transport.ErrRepositoryNotFound,
+		},
+		{
+			name:      "closed PR stops the wait",
+			results:   []checkResult{{}, {err: errPRClosed}},
+			wantCalls: 2,
+			wantErr:   errPRClosed,
+		},
+		{
 			name:      "refused key stops the wait",
 			results:   []checkResult{{err: transport.ErrAuthorizationFailed}},
 			wantCalls: 1,
@@ -117,11 +139,12 @@ func TestPollUntilMerged_StopsWhenCancelled(t *testing.T) {
 }
 
 func TestRenderPRMergeBox_ShowsHint(t *testing.T) {
-	box := renderPRMergeBox("https://github.com/acme/kubeaid-config/compare/main...kubeaid-demo", mergePollHint())
+	box := renderPRMergeBox(openAndMergeHeader,
+		"https://github.com/acme/kubeaid-config/compare/main...kubeaid-demo", mergePollHint())
 	assert.Contains(t, box, "https://github.com/acme/kubeaid-config/compare/main...kubeaid-demo")
 	assert.Contains(t, box, "Checking every 10s")
 	assert.NotContains(t, box, "ENTER")
 
-	box = renderPRMergeBox("https://example.com/pr", mergeEnterHint)
+	box = renderPRMergeBox(openAndMergeHeader, "https://example.com/pr", mergeEnterHint)
 	assert.Contains(t, box, "Press ENTER once merged")
 }

@@ -18,6 +18,7 @@ import (
 	goGit "github.com/go-git/go-git/v5"
 	goGitConfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
@@ -209,13 +210,19 @@ func WaitUntilPRMerged(ctx context.Context,
 	auth transport.AuthMethod,
 	branchToBeMerged string,
 ) {
-	prURL := BuildPRCompareURL(repo, defaultBranchName, branchToBeMerged)
-
 	slog.InfoContext(ctx, "Waiting for PR merge",
 		slog.String("from-branch", branchToBeMerged),
 		slog.String("to-branch", defaultBranchName),
 	)
 
+	// A logged-in gh, glab or tea opens the PR, and can merge it too.
+	if cli := repoPRForge(ctx, repo); cli != nil &&
+		waitForPRWithForgeCLI(ctx, cli, defaultBranchName, branchToBeMerged, commitPRTitle(repo, commitHash, branchToBeMerged)) {
+		slog.InfoContext(ctx, "Confirmed PR merged")
+		return
+	}
+
+	prURL := BuildPRCompareURL(repo, defaultBranchName, branchToBeMerged)
 	merged := func() (bool, error) {
 		return isBranchMerged(ctx, repo, defaultBranchName, commitHash, auth)
 	}
@@ -236,7 +243,7 @@ func waitForMergeByPolling(ctx context.Context, prURL string, merged func() (boo
 	bar.PauseForInput()
 	// Saved at the cleared spinner line, so the box disappears once merged.
 	fmt.Fprint(os.Stderr, "\033[s")
-	fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL, mergePollHint()))
+	fmt.Fprintln(os.Stderr, renderPRMergeBox(openAndMergeHeader, prURL, mergePollHint()))
 
 	err := pollUntilMerged(ctx, mergePollInterval, merged)
 
@@ -245,9 +252,10 @@ func waitForMergeByPolling(ctx context.Context, prURL string, merged func() (boo
 	assert.AssertErrNil(ctx, err, "Stopped waiting for PR merge")
 }
 
-// pollUntilMerged checks right away and then every interval. A network error is
-// logged and checked again on the next tick; anything else, like a refused
-// key, stops the wait.
+// pollUntilMerged checks right away and then every interval. Only an answer that
+// won't change stops the wait: a refused key, a missing repo or a closed PR.
+// Anything else, like a dropped network or a laptop waking from sleep, is
+// logged and checked again on the next tick.
 func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() (bool, error)) error {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -257,7 +265,7 @@ func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() 
 		switch {
 		case err == nil && done:
 			return nil
-		case err != nil && !shouldRetryGitError(err):
+		case err != nil && isPermanentMergeCheckError(err):
 			return fmt.Errorf("checking whether the PR is merged: %w", err)
 		case err != nil:
 			slog.WarnContext(ctx, "Couldn't check whether the PR is merged; checking again",
@@ -272,10 +280,24 @@ func pollUntilMerged(ctx context.Context, interval time.Duration, merged func() 
 	}
 }
 
+func isPermanentMergeCheckError(err error) bool {
+	switch {
+	case errors.Is(err, errPRClosed),
+		errors.Is(err, context.Canceled),
+		errors.Is(err, transport.ErrAuthenticationRequired),
+		errors.Is(err, transport.ErrAuthorizationFailed),
+		errors.Is(err, transport.ErrRepositoryNotFound):
+		return true
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "unable to authenticate")
+}
+
 func mergePollHint() string {
 	return fmt.Sprintf("Checking every %s, and continuing once it's merged  •  Ctrl+C to abort",
 		mergePollInterval)
 }
+
+const openAndMergeHeader = "Open this link, create the pull request, then merge it:"
 
 const mergeEnterHint = "Press ENTER once merged  •  Ctrl+C to abort"
 
@@ -297,7 +319,7 @@ func waitForMergeOnEnter(ctx context.Context,
 		// whole prompt block can be erased afterwards.
 		bar.PauseForInput()
 		fmt.Fprint(os.Stderr, "\033[s")
-		fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL, mergeEnterHint))
+		fmt.Fprintln(os.Stderr, renderPRMergeBox(openAndMergeHeader, prURL, mergeEnterHint))
 		fmt.Fprint(os.Stderr, "> ")
 
 		if err := readLineCtx(ctx, stdin); err != nil {
@@ -322,7 +344,9 @@ func waitForMergeOnEnter(ctx context.Context,
 	}
 }
 
-// isBranchMerged fetches the default branch and reports whether commitHash is on it.
+// isBranchMerged fetches the default branch and reports whether commitHash is on
+// it, or its changes are: a squash or rebase merge puts new commits on the
+// default branch, but leaves every file the commit changed as the commit has it.
 func isBranchMerged(ctx context.Context,
 	repo *goGit.Repository,
 	defaultBranchName string,
@@ -350,7 +374,65 @@ func isBranchMerged(ctx context.Context,
 	if err != nil {
 		return false, fmt.Errorf("reading %s: %w", defaultBranchName, err)
 	}
-	return isCommitPresentInBranch(repo, commitHash, defaultBranchRef.Hash()), nil
+	if isCommitPresentInBranch(repo, commitHash, defaultBranchRef.Hash()) {
+		return true, nil
+	}
+	return isCommitContentOnBranch(repo, commitHash, defaultBranchRef.Hash())
+}
+
+// isCommitContentOnBranch reports whether every file the commit added, changed
+// or deleted is the same on the branch: present with the same content, or gone.
+func isCommitContentOnBranch(repo *goGit.Repository, commitHash, branchHash plumbing.Hash) (bool, error) {
+	commit, err := repo.CommitObject(commitHash)
+	if err != nil {
+		return false, fmt.Errorf("reading commit %s: %w", commitHash, err)
+	}
+	if commit.NumParents() == 0 {
+		return false, nil
+	}
+	parent, err := commit.Parent(0)
+	if err != nil {
+		return false, fmt.Errorf("reading the parent of %s: %w", commitHash, err)
+	}
+	parentTree, err := parent.Tree()
+	if err != nil {
+		return false, err
+	}
+	commitTree, err := commit.Tree()
+	if err != nil {
+		return false, err
+	}
+	changes, err := object.DiffTree(parentTree, commitTree)
+	if err != nil {
+		return false, fmt.Errorf("diffing commit %s: %w", commitHash, err)
+	}
+	if len(changes) == 0 {
+		return false, nil
+	}
+
+	branchCommit, err := repo.CommitObject(branchHash)
+	if err != nil {
+		return false, err
+	}
+	branchTree, err := branchCommit.Tree()
+	if err != nil {
+		return false, err
+	}
+
+	for _, change := range changes {
+		if change.To.Name == "" {
+			// Deleted by the commit: it has to be gone on the branch too.
+			if _, err := branchTree.FindEntry(change.From.Name); err == nil {
+				return false, nil
+			}
+			continue
+		}
+		entry, err := branchTree.FindEntry(change.To.Name)
+		if err != nil || entry.Hash != change.To.TreeEntry.Hash {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // readLineCtx reads one line from r, but cancels and returns ctx.Err()
@@ -412,7 +494,7 @@ func isCommitPresentInBranch(repo *goGit.Repository, commitHash, branchHash plum
 //
 // hint says how the wait ends: ENTER for SSH agent users, or the polling
 // interval for key files. Either way the whole block is erased once merged.
-func renderPRMergeBox(prURL, hint string) string {
+func renderPRMergeBox(header, prURL, hint string) string {
 	headerStyle := lipgloss.NewStyle().Bold(true)
 	urlStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("39")). // bright blue
@@ -421,7 +503,7 @@ func renderPRMergeBox(prURL, hint string) string {
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
-		headerStyle.Render("Open this link, create the pull request, then merge it:"),
+		headerStyle.Render(header),
 		urlStyle.Render(prURL),
 		"",
 		hintStyle.Render(hint),

@@ -5,7 +5,10 @@ package git
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net/url"
 	"path"
 	"strings"
 
@@ -113,20 +116,40 @@ func originShortName(repo *goGit.Repository) string {
 // automatically, but GitHub doesn't, so we just print the URL and let
 // the operator click it.)
 func BuildPRCompareURL(repo *goGit.Repository, defaultBranch, featureBranch string) string {
-	remote, err := repo.Remote(goGit.DefaultRemoteName)
+	originURL, err := originRemoteURL(repo)
 	if err != nil {
-		panic("BuildPRCompareURL: get origin remote: " + err.Error())
+		panic("BuildPRCompareURL: " + err.Error())
 	}
-	if len(remote.Config().URLs) == 0 {
-		panic("BuildPRCompareURL: origin remote has no URLs")
-	}
-	originURL := remote.Config().URLs[0]
 	parsed, err := repourl.Parse(originURL)
 	if err != nil {
 		panic("BuildPRCompareURL: parse origin URL " + originURL + ": " + err.Error())
 	}
+	return prCompareURL(parsed, defaultBranch, featureBranch)
+}
+
+// prCompareURL is the forge's "new pull request" page. GitLab's lives under
+// /-/merge_requests/new; GitHub and Gitea take /compare/base...head.
+func prCompareURL(parsed *repourl.Parsed, defaultBranch, featureBranch string) string {
 	base := strings.TrimSuffix(parsed.AsHTTPsURL(), ".git")
+	if strings.Contains(parsed.HostName(), "gitlab") {
+		return base + "/-/merge_requests/new?" + url.Values{
+			"merge_request[source_branch]": {featureBranch},
+			"merge_request[target_branch]": {defaultBranch},
+		}.Encode()
+	}
 	return base + "/compare/" + defaultBranch + "..." + featureBranch
+}
+
+// originRemoteURL is the first URL of the origin remote.
+func originRemoteURL(repo *goGit.Repository) (string, error) {
+	remote, err := repo.Remote(goGit.DefaultRemoteName)
+	if err != nil {
+		return "", fmt.Errorf("get origin remote: %w", err)
+	}
+	if len(remote.Config().URLs) == 0 {
+		return "", errors.New("origin remote has no URLs")
+	}
+	return remote.Config().URLs[0], nil
 }
 
 // ParseURL is a thin wrapper over repourl.NewURL, kept here so callers
