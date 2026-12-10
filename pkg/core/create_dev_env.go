@@ -12,7 +12,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/fatih/color"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
@@ -25,6 +24,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 type CreateDevEnvArgs struct {
@@ -165,7 +165,7 @@ func checkArgoCDDeployKey(ctx context.Context) {
 	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own GitOps repo.
 	if gitUtils.CheckCanPush(ctx, repoURL, auth) == nil {
 		bar.Pause()
-		fmt.Fprintln(os.Stderr, color.YellowString("  ⚠ ArgoCD's deploy key can push to "+repoURL+
+		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ ArgoCD's deploy key can push to "+repoURL+
 			". It goes into the cluster, so turn its write access off in the repo's deploy key settings."))
 		bar.Resume()
 	}

@@ -10,23 +10,31 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/fatih/color"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/go-logr/logr"
+	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	clusterctlLogger "sigs.k8s.io/cluster-api/cmd/clusterctl/log"
 )
+
+// withoutColour turns colour codes off for the test, so log lines compare as plain text.
+func withoutColour(t *testing.T) {
+	t.Helper()
+	orig := lipgloss.ColorProfile()
+	t.Cleanup(func() { lipgloss.SetColorProfile(orig) })
+	lipgloss.SetColorProfile(termenv.Ascii)
+}
 
 // Sets up the logger on buffers, and restores the global loggers afterwards.
 func createTestLogger(t *testing.T) (file, stdout *bytes.Buffer) {
 	t.Helper()
 
-	origDefault, origClusterctl, origNoColor := slog.Default(), clusterctlLogger.Log, color.NoColor
+	origDefault, origClusterctl := slog.Default(), clusterctlLogger.Log
 	t.Cleanup(func() {
 		slog.SetDefault(origDefault)
 		clusterctlLogger.SetLogger(origClusterctl)
-		color.NoColor = origNoColor
 	})
-	color.NoColor = true
+	withoutColour(t)
 
 	file, stdout = &bytes.Buffer{}, &bytes.Buffer{}
 	CreateLogger(false, []io.Writer{file, stdout})
@@ -58,9 +66,7 @@ func TestLoggerWithAttrsKeepsContextualAttributes(t *testing.T) {
 }
 
 func TestCustomTextHandlerAttrsAndGroups(t *testing.T) {
-	origNoColor := color.NoColor
-	t.Cleanup(func() { color.NoColor = origNoColor })
-	color.NoColor = true
+	withoutColour(t)
 
 	out := &bytes.Buffer{}
 	base := slog.New(NewCustomTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -81,9 +87,7 @@ func TestCustomTextHandlerAttrsAndGroups(t *testing.T) {
 }
 
 func TestClusterctlLoggerSetsAreIndependent(t *testing.T) {
-	origNoColor := color.NoColor
-	t.Cleanup(func() { color.NoColor = origNoColor })
-	color.NoColor = true
+	withoutColour(t)
 
 	out := &bytes.Buffer{}
 	log := logr.FromSlogHandler(NewCustomTextHandler(out, &slog.HandlerOptions{Level: slog.LevelInfo}))

@@ -11,8 +11,18 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/fatih/color"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
+
+// levelStyles colours each log level from the CLI's palette.
+var levelStyles = map[slog.Level]lipgloss.Style{
+	slog.LevelDebug: lipgloss.NewStyle().Foreground(ui.Accent),
+	slog.LevelInfo:  lipgloss.NewStyle().Foreground(ui.Success),
+	slog.LevelWarn:  lipgloss.NewStyle().Foreground(ui.WarningColour),
+	slog.LevelError: lipgloss.NewStyle().Foreground(ui.ErrorColour),
+}
 
 type CustomTextHandler struct {
 	writer  io.Writer
@@ -48,21 +58,13 @@ func (c *CustomTextHandler) Handle(ctx context.Context, record slog.Record) erro
 
 	// Log level.
 	logLevel := record.Level.String() + " :"
-	switch record.Level {
-	case slog.LevelDebug:
-		logLevel = color.MagentaString(logLevel)
-	case slog.LevelInfo:
-		logLevel = color.GreenString(logLevel)
-	case slog.LevelWarn:
-		logLevel = color.YellowString(logLevel)
-	case slog.LevelError:
-		logLevel = color.RedString(logLevel)
+	if style, ok := levelStyles[record.Level]; ok {
+		logLevel = style.Render(logLevel)
 	}
 	logSections = append(logSections, logLevel)
 
-	// Message.
-	message := color.WhiteString(record.Message)
-	logSections = append(logSections, message)
+	// Message, in the terminal's own colour: forcing white hid it on light terminals.
+	logSections = append(logSections, record.Message)
 
 	// Attributes: the handler's, then the record's.
 	for _, attribute := range c.attrs {
@@ -81,7 +83,7 @@ func (c *CustomTextHandler) Handle(ctx context.Context, record slog.Record) erro
 }
 
 func formatAttribute(key string, value slog.Value) string {
-	return fmt.Sprintf("%s=%s", color.CyanString(key), value.String())
+	return fmt.Sprintf("%s=%s", ui.Label(key), value.String())
 }
 
 // clusterctl calls this, through logr's WithValues, for every object it moves.
