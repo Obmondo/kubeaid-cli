@@ -1069,6 +1069,31 @@ func keyChoice(newKeyPath, configuredPath string) (choice, existingPath string) 
 	return keyCreate, configuredPath
 }
 
+// freeKeyPath is keyPath-2, keyPath-3 and so on, the first that no file has taken.
+func freeKeyPath(keyPath string) string {
+	for i := 2; i < 100; i++ {
+		if candidate := fmt.Sprintf("%s-%d", keyPath, i); validateNewKeyPath(candidate) == nil {
+			return candidate
+		}
+	}
+	return keyPath
+}
+
+// keyOptions marks the option keyChoice picked as recommended. A key found at the default path is named,
+// so it's clear why the cursor starts on it.
+func keyOptions(choice, foundPath string) []huh.Option[string] {
+	if choice == keyExisting {
+		return []huh.Option[string]{
+			huh.NewOption("Create a new key", keyCreate),
+			huh.NewOption("Use the key at "+foundPath+" (recommended)", keyExisting),
+		}
+	}
+	return []huh.Option[string]{
+		huh.NewOption("Create a new key (recommended)", keyCreate),
+		huh.NewOption("Use a key file I already have", keyExisting),
+	}
+}
+
 func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitle string,
 	validateNew, validateExisting func(string) error,
 ) []*huh.Group {
@@ -1076,6 +1101,7 @@ func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitl
 		huh.NewGroup(
 			huh.NewInput().
 				Title(newTitle).
+				Description("Any folder works, /root/.ssh too when you run as root. Keep the file: kubeaid-cli reads it at bootstrap and later.").
 				Value(newPath).
 				Validate(validateNew),
 		).WithHideFunc(func() bool { return *choice != keyCreate }),
@@ -1101,6 +1127,13 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	deployKeyChoice, existingDeployKeyPath := keyChoice(newDeployKeyPath, cfg.KubeaidConfigDeployKeyPath)
 	newPushKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "push")
 	pushKeyChoice, existingPushKeyPath := keyChoice(newPushKeyPath, cfg.SSHKeyPath)
+	// The default path holds the key from an earlier run, so a new key gets a free one.
+	if deployKeyChoice == keyExisting {
+		newDeployKeyPath = freeKeyPath(newDeployKeyPath)
+	}
+	if pushKeyChoice == keyExisting {
+		newPushKeyPath = freeKeyPath(newPushKeyPath)
+	}
 
 	// The push key fields come after the ArgoCD ones, so they check against its answer.
 	argoCDKeyPath := func() string {
@@ -1125,7 +1158,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	fields := []huh.Field{
 		huh.NewInput().
 			Title("Your kubeaid-config repo (SSH URL):").
-			Description("A repo you own. It can be private and empty. kubeaid-cli pushes the cluster's config into it.").
+			Description("A repo you own: a new, empty one, or one you already use. kubeaid-cli only changes k8s/<cluster>/ in it.").
 			Placeholder("git@github.com:YOUR_USER/kubeaid-config.git").
 			Value(&cfg.KubeaidConfigForkURL).
 			Validate(validateKubeaidConfigRepoURL),
@@ -1134,17 +1167,11 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 		fields = append(fields, huh.NewSelect[string]().
 			Title("ArgoCD deploy key:").
 			Description("ArgoCD reads the repo with its own read-only key. It lives in the cluster, so it can't be your SSH agent or YubiKey.").
-			Options(
-				huh.NewOption("Create a new key (recommended)", keyCreate),
-				huh.NewOption("Use a key file I already have", keyExisting),
-			).
+			Options(keyOptions(deployKeyChoice, existingDeployKeyPath)...).
 			Value(&deployKeyChoice))
 	}
 	if plan.pushKey {
-		options := []huh.Option[string]{
-			huh.NewOption("Create a new key (recommended)", keyCreate),
-			huh.NewOption("Use a key file I already have", keyExisting),
-		}
+		options := keyOptions(pushKeyChoice, existingPushKeyPath)
 		if detected.SSHAgentAvail {
 			options = append(options, huh.NewOption("Use my SSH agent", keyAgent))
 		}

@@ -20,9 +20,11 @@ key. Pick **Create a new key** for both. It writes:
 - `~/.ssh/kubeaid-<cluster>-push`, the push key
 
 and a `.pub` file next to each. It doesn't write over a file that already
-exists. At the end it prints the public key and title of each key to add, keys
-you already had included. Skip any that are on the repository already. If you
-miss them, they're in the `.pub` files:
+exists: when a key is already at that path, from an earlier run, the
+question starts on **Use the key at <path>** instead. At the end it prints
+the public key and title of each key to add, keys you already had included.
+Skip any that are on the repository already. If you miss them, they're in the
+`.pub` files:
 
 ```sh
 cat ~/.ssh/kubeaid-<cluster>-argocd.pub ~/.ssh/kubeaid-<cluster>-push.pub
