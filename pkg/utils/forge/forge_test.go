@@ -293,12 +293,21 @@ func TestMergePR(t *testing.T) {
 		client Client
 		want   string
 	}{
-		{"GitHub", Client{Kind: GitHub, Host: "github.com", Owner: "acme", Repo: "cfg"},
-			"gh api --hostname github.com --method PUT -f merge_method=merge repos/acme/cfg/pulls/7/merge"},
-		{"GitLab", Client{Kind: GitLab, Host: "gitlab.com", Owner: "acme", Repo: "cfg"},
-			"glab api --hostname gitlab.com --method PUT projects/acme%2Fcfg/merge_requests/7/merge"},
-		{"Gitea", Client{Kind: Gitea, Host: "git.example.com", Owner: "acme", Repo: "cfg", login: "work"},
-			"tea api --login work --method POST -f Do=merge repos/acme/cfg/pulls/7/merge"},
+		{
+			"GitHub",
+			Client{Kind: GitHub, Host: "github.com", Owner: "acme", Repo: "cfg"},
+			"gh api --hostname github.com --method PUT -f merge_method=merge repos/acme/cfg/pulls/7/merge",
+		},
+		{
+			"GitLab",
+			Client{Kind: GitLab, Host: "gitlab.com", Owner: "acme", Repo: "cfg"},
+			"glab api --hostname gitlab.com --method PUT projects/acme%2Fcfg/merge_requests/7/merge",
+		},
+		{
+			"Gitea",
+			Client{Kind: Gitea, Host: "git.example.com", Owner: "acme", Repo: "cfg", login: "work"},
+			"tea api --login work --method POST -f Do=merge repos/acme/cfg/pulls/7/merge",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
