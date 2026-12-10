@@ -7,81 +7,75 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"os"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
-type ghCall struct {
-	args   []string
-	pubKey string
+type addCall struct {
+	title, key string
+	write      bool
 }
 
-type fakeGH struct {
-	installed  bool
-	loggedIn   bool
+// fakeCLI stands in for gh, glab or tea logged in to the repo's host.
+type fakeCLI struct {
+	// missing is no CLI logged in to the host.
+	missing    bool
+	cli        string
 	answer     bool
 	confirmErr error
-	// refuse maps a key title to the error gh gives for it.
+	// refuse maps a key title to the error the forge gives for it.
 	refuse map[string]error
-	// onRepo is what gh api lists as the repo's keys, one "<read_only> <key>" line each.
-	onRepo string
+	// onRepo is the repo's deploy keys, by key material, to whether they can push.
+	onRepo map[string]bool
 	apiErr error
 
 	asked bool
-	calls []ghCall
+	adds  []addCall
 }
 
-func (f *fakeGH) install(t *testing.T) {
+func (f *fakeCLI) CLI() string {
+	if f.cli == "" {
+		return "gh"
+	}
+	return f.cli
+}
+
+func (f *fakeCLI) ForgeName() string {
+	switch f.CLI() {
+	case "glab":
+		return "GitLab"
+	case "tea":
+		return "Gitea"
+	default:
+		return "GitHub"
+	}
+}
+
+func (f *fakeCLI) RepoName() string { return "acme/kubeaid-config" }
+
+func (f *fakeCLI) DeployKeys(context.Context) (map[string]bool, error) { return f.onRepo, f.apiErr }
+
+func (f *fakeCLI) AddDeployKey(_ context.Context, title, authorizedKey string, write bool) error {
+	f.adds = append(f.adds, addCall{title: title, key: authorizedKey, write: write})
+	return f.refuse[title]
+}
+
+func (f *fakeCLI) install(t *testing.T) {
 	t.Helper()
-	origLookPath, origRun, origConfirm := ghLookPath, runGH, confirmAddByGH
-	t.Cleanup(func() { ghLookPath, runGH, confirmAddByGH = origLookPath, origRun, origConfirm })
+	origDetect, origConfirm := detectForge, confirmAddWithCLI
+	t.Cleanup(func() { detectForge, confirmAddWithCLI = origDetect, origConfirm })
 
-	ghLookPath = func(string) (string, error) {
-		if !f.installed {
-			return "", errors.New("not found")
+	detectForge = func(context.Context, string) deployKeyForge {
+		if f.missing {
+			return nil
 		}
-		return "/usr/bin/gh", nil
+		return f
 	}
-	runGH = func(_ context.Context, args ...string) (string, error) {
-		call := ghCall{args: args}
-		if slices.Equal(args[:2], []string{"auth", "status"}) {
-			f.calls = append(f.calls, call)
-			if !f.loggedIn {
-				return "", errors.New("You are not logged into any GitHub hosts")
-			}
-			return "", nil
-		}
-		if args[0] == "api" {
-			f.calls = append(f.calls, call)
-			return f.onRepo, f.apiErr
-		}
-		// The public key file only exists while gh runs.
-		pubKey, err := os.ReadFile(args[3])
-		require.NoError(t, err)
-		call.pubKey = string(pubKey)
-		f.calls = append(f.calls, call)
-
-		title := args[slices.Index(args, "--title")+1]
-		return "", f.refuse[title]
-	}
-	confirmAddByGH = func(string, []newDeployKey) (bool, error) {
+	confirmAddWithCLI = func(deployKeyForge, []newDeployKey) (bool, error) {
 		f.asked = true
 		return f.answer, f.confirmErr
 	}
-}
-
-func (f *fakeGH) addCalls() []ghCall {
-	var calls []ghCall
-	for _, call := range f.calls {
-		if call.args[0] == "repo" {
-			calls = append(calls, call)
-		}
-	}
-	return calls
 }
 
 var (
@@ -96,74 +90,44 @@ var (
 
 const gitHubRepoURL = "git@github.com:acme/kubeaid-config.git"
 
-func TestAddDeployKeysWithGH_AddsBothKeys(t *testing.T) {
-	gh := &fakeGH{installed: true, loggedIn: true, answer: true}
-	gh.install(t)
+func TestAddDeployKeysWithCLI_AddsBothKeys(t *testing.T) {
+	cli := &fakeCLI{answer: true}
+	cli.install(t)
 
 	var out bytes.Buffer
-	remaining := addDeployKeysWithGH(t.Context(), &out, gitHubRepoURL, []newDeployKey{argocdKey, pushKey})
+	remaining := addDeployKeysWithCLI(t.Context(), &out, gitHubRepoURL, []newDeployKey{argocdKey, pushKey})
 
 	assert.Empty(t, remaining)
-	assert.True(t, gh.asked)
-
-	calls := gh.addCalls()
-	require.Len(t, calls, 2)
-	assert.Equal(t,
-		[]string{
-			"repo", "deploy-key", "add", calls[0].args[3], "--repo", "acme/kubeaid-config",
-			"--title", "kubeaid-demo-argocd",
-		},
-		calls[0].args, "ArgoCD's key must be added read-only")
-	assert.Equal(t, argocdKey.authorizedKey+"\n", calls[0].pubKey)
-	assert.Equal(t,
-		[]string{
-			"repo", "deploy-key", "add", calls[1].args[3], "--repo", "acme/kubeaid-config",
-			"--title", "kubeaid-demo-push", "--allow-write",
-		},
-		calls[1].args)
-	assert.Equal(t, pushKey.authorizedKey+"\n", calls[1].pubKey)
-
-	_, err := os.Stat(calls[0].args[3])
-	assert.True(t, os.IsNotExist(err), "the temp public key file is removed")
+	assert.True(t, cli.asked)
+	assert.Equal(t, []addCall{
+		{title: "kubeaid-demo-argocd", key: argocdKey.authorizedKey, write: false},
+		{title: "kubeaid-demo-push", key: pushKey.authorizedKey, write: true},
+	}, cli.adds, "ArgoCD's key must be added read-only")
 
 	assert.Contains(t, out.String(), "Added kubeaid-demo-argocd to acme/kubeaid-config, read-only")
 	assert.Contains(t, out.String(), "Added kubeaid-demo-push to acme/kubeaid-config, write access")
 }
 
-func TestAddDeployKeysWithGH_KeepsWhatWasntAdded(t *testing.T) {
+func TestAddDeployKeysWithCLI_KeepsWhatWasntAdded(t *testing.T) {
 	testCases := []struct {
 		name      string
 		repoURL   string
-		gh        fakeGH
+		gh        fakeCLI
 		keys      []newDeployKey
 		want      []newDeployKey
 		wantAsked bool
 	}{
 		{
-			name:    "repo not on GitHub",
-			repoURL: "git@gitea.example.com:acme/kubeaid-config.git",
-			gh:      fakeGH{installed: true, loggedIn: true, answer: true},
-			keys:    []newDeployKey{argocdKey, pushKey},
-			want:    []newDeployKey{argocdKey, pushKey},
-		},
-		{
-			name:    "gh not installed",
+			name:    "no CLI logged in to the repo's host",
 			repoURL: gitHubRepoURL,
-			gh:      fakeGH{installed: false},
-			keys:    []newDeployKey{argocdKey, pushKey},
-			want:    []newDeployKey{argocdKey, pushKey},
-		},
-		{
-			name:    "gh not logged in",
-			repoURL: gitHubRepoURL,
-			gh:      fakeGH{installed: true, loggedIn: false},
+			gh:      fakeCLI{missing: true, answer: true},
 			keys:    []newDeployKey{argocdKey, pushKey},
 			want:    []newDeployKey{argocdKey, pushKey},
 		},
 		{
 			name:      "operator says no",
 			repoURL:   gitHubRepoURL,
-			gh:        fakeGH{installed: true, loggedIn: true, answer: false},
+			gh:        fakeCLI{answer: false},
 			keys:      []newDeployKey{argocdKey, pushKey},
 			want:      []newDeployKey{argocdKey, pushKey},
 			wantAsked: true,
@@ -171,7 +135,7 @@ func TestAddDeployKeysWithGH_KeepsWhatWasntAdded(t *testing.T) {
 		{
 			name:      "operator aborts the question",
 			repoURL:   gitHubRepoURL,
-			gh:        fakeGH{installed: true, loggedIn: true, answer: true, confirmErr: errors.New("user aborted")},
+			gh:        fakeCLI{answer: true, confirmErr: errors.New("user aborted")},
 			keys:      []newDeployKey{argocdKey, pushKey},
 			want:      []newDeployKey{argocdKey, pushKey},
 			wantAsked: true,
@@ -179,8 +143,8 @@ func TestAddDeployKeysWithGH_KeepsWhatWasntAdded(t *testing.T) {
 		{
 			name:    "gh refuses one key",
 			repoURL: gitHubRepoURL,
-			gh: fakeGH{
-				installed: true, loggedIn: true, answer: true,
+			gh: fakeCLI{
+				answer: true,
 				refuse: map[string]error{"kubeaid-demo-push": errors.New("key is already in use")},
 			},
 			keys:      []newDeployKey{argocdKey, pushKey},
@@ -190,7 +154,7 @@ func TestAddDeployKeysWithGH_KeepsWhatWasntAdded(t *testing.T) {
 		{
 			name:      "agent push key is left to the operator",
 			repoURL:   gitHubRepoURL,
-			gh:        fakeGH{installed: true, loggedIn: true, answer: true},
+			gh:        fakeCLI{answer: true},
 			keys:      []newDeployKey{argocdKey, agentKey},
 			want:      []newDeployKey{agentKey},
 			wantAsked: true,
@@ -198,7 +162,7 @@ func TestAddDeployKeysWithGH_KeepsWhatWasntAdded(t *testing.T) {
 		{
 			name:    "only agent keys: nothing to ask",
 			repoURL: gitHubRepoURL,
-			gh:      fakeGH{installed: true, loggedIn: true, answer: true},
+			gh:      fakeCLI{answer: true},
 			keys:    []newDeployKey{agentKey},
 			want:    []newDeployKey{agentKey},
 		},
@@ -206,16 +170,16 @@ func TestAddDeployKeysWithGH_KeepsWhatWasntAdded(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			gh := tc.gh
-			gh.install(t)
+			cli := tc.gh
+			cli.install(t)
 
 			var out bytes.Buffer
-			remaining := addDeployKeysWithGH(t.Context(), &out, tc.repoURL, tc.keys)
+			remaining := addDeployKeysWithCLI(t.Context(), &out, tc.repoURL, tc.keys)
 
 			assert.Equal(t, tc.want, remaining)
-			assert.Equal(t, tc.wantAsked, gh.asked)
-			for _, call := range gh.addCalls() {
-				assert.NotContains(t, call.pubKey, "AAAAagent", "agent keys are never added with gh")
+			assert.Equal(t, tc.wantAsked, cli.asked)
+			for _, call := range cli.adds {
+				assert.NotContains(t, call.key, "AAAAagent", "agent keys are never added with a CLI")
 			}
 			if tc.gh.refuse != nil {
 				assert.Contains(t, out.String(), "kubeaid-demo-push wasn't added: key is already in use")
@@ -224,34 +188,34 @@ func TestAddDeployKeysWithGH_KeepsWhatWasntAdded(t *testing.T) {
 	}
 }
 
-func TestAddWithGHTitle(t *testing.T) {
+func TestAddWithCLITitle(t *testing.T) {
+	gh := &fakeCLI{}
 	assert.Equal(t, "Add both keys to acme/kubeaid-config with gh?",
-		addWithGHTitle("acme/kubeaid-config", []newDeployKey{argocdKey, pushKey}))
-	assert.Equal(t, "Add kubeaid-demo-argocd to acme/kubeaid-config with gh?",
-		addWithGHTitle("acme/kubeaid-config", []newDeployKey{argocdKey}))
+		addWithCLITitle(gh, []newDeployKey{argocdKey, pushKey}))
+	assert.Equal(t, "Add kubeaid-demo-argocd to acme/kubeaid-config with glab?",
+		addWithCLITitle(&fakeCLI{cli: "glab"}, []newDeployKey{argocdKey}))
 }
 
-func TestAddWithGHWording(t *testing.T) {
+func TestAddWithCLIWording(t *testing.T) {
+	gh := &fakeCLI{}
 	both := []newDeployKey{argocdKey, pushKey}
-	assert.Equal(t, "No, I'll add them myself", addWithGHNegative(both))
-	assert.Contains(t, addWithGHDescription(both), "ArgoCD's key gets read-only access, the push key write access.")
+	assert.Equal(t, "No, I'll add them myself", addWithCLINegative(both))
+	assert.Contains(t, addWithCLIDescription(gh, both), "ArgoCD's key gets read-only access, the push key write access.")
+	assert.Contains(t, addWithCLIDescription(gh, both), "GitHub removes keys added with gh")
 
-	assert.Equal(t, "No, I'll add it myself", addWithGHNegative([]newDeployKey{pushKey}))
-	assert.Contains(t, addWithGHDescription([]newDeployKey{pushKey}), "It gets write access.")
-	assert.Contains(t, addWithGHDescription([]newDeployKey{argocdKey}), "It gets read-only access.")
+	assert.Equal(t, "No, I'll add it myself", addWithCLINegative([]newDeployKey{pushKey}))
+	assert.Contains(t, addWithCLIDescription(gh, []newDeployKey{pushKey}), "It gets write access.")
+	assert.Contains(t, addWithCLIDescription(gh, []newDeployKey{argocdKey}), "It gets read-only access.")
+
+	tea := &fakeCLI{cli: "tea"}
+	assert.Contains(t, addWithCLIDescription(tea, both), "Uses your tea login")
+	assert.NotContains(t, addWithCLIDescription(tea, both), "GitHub")
 }
 
-func TestLastLine(t *testing.T) {
-	assert.Equal(t, "key is already in use", lastLine(
-		"HTTP 422: Validation Failed (https://api.github.com/repos/acme/kubeaid-config/keys)\nkey is already in use\n"))
-	assert.Equal(t, "not found", lastLine("not found"))
-	assert.Empty(t, lastLine("  \n"))
-}
-
-func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
+func TestAddDeployKeysWithCLI_KeysAlreadyOnRepo(t *testing.T) {
 	testCases := []struct {
 		name       string
-		onRepo     string
+		onRepo     map[string]bool
 		apiErr     error
 		wantAsked  bool
 		wantAdded  []string
@@ -260,7 +224,7 @@ func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
 	}{
 		{
 			name:       "both already there: nothing to ask",
-			onRepo:     "true ssh-ed25519 AAAAargocd\nfalse ssh-ed25519 AAAApush\n",
+			onRepo:     map[string]bool{"ssh-ed25519 AAAAargocd": false, "ssh-ed25519 AAAApush": true},
 			wantRemain: nil,
 			wantOut: []string{
 				"kubeaid-demo-argocd is already on acme/kubeaid-config, read-only",
@@ -269,7 +233,7 @@ func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
 		},
 		{
 			name:       "one there: only the other is offered",
-			onRepo:     "true ssh-ed25519 AAAAargocd\n",
+			onRepo:     map[string]bool{"ssh-ed25519 AAAAargocd": false},
 			wantAsked:  true,
 			wantAdded:  []string{"kubeaid-demo-push"},
 			wantRemain: nil,
@@ -277,7 +241,7 @@ func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
 		},
 		{
 			name:       "push key there read-only: printed to fix by hand",
-			onRepo:     "true ssh-ed25519 AAAAargocd\ntrue ssh-ed25519 AAAApush\n",
+			onRepo:     map[string]bool{"ssh-ed25519 AAAAargocd": false, "ssh-ed25519 AAAApush": false},
 			wantRemain: []newDeployKey{pushKey},
 			wantOut: []string{
 				"kubeaid-demo-push is on acme/kubeaid-config read-only, but needs write access: delete it there and add it again",
@@ -285,7 +249,7 @@ func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
 		},
 		{
 			name:       "ArgoCD key there with write access: printed to fix by hand",
-			onRepo:     "false ssh-ed25519 AAAAargocd\n",
+			onRepo:     map[string]bool{"ssh-ed25519 AAAAargocd": true},
 			wantAsked:  true,
 			wantAdded:  []string{"kubeaid-demo-push"},
 			wantRemain: []newDeployKey{argocdKey},
@@ -304,17 +268,17 @@ func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			gh := &fakeGH{installed: true, loggedIn: true, answer: true, onRepo: tc.onRepo, apiErr: tc.apiErr}
+			gh := &fakeCLI{answer: true, onRepo: tc.onRepo, apiErr: tc.apiErr}
 			gh.install(t)
 
 			var out bytes.Buffer
-			remaining := addDeployKeysWithGH(t.Context(), &out, gitHubRepoURL, []newDeployKey{argocdKey, pushKey})
+			remaining := addDeployKeysWithCLI(t.Context(), &out, gitHubRepoURL, []newDeployKey{argocdKey, pushKey})
 
 			assert.Equal(t, tc.wantRemain, remaining)
 			assert.Equal(t, tc.wantAsked, gh.asked)
 			var added []string
-			for _, call := range gh.addCalls() {
-				added = append(added, call.args[slices.Index(call.args, "--title")+1])
+			for _, call := range gh.adds {
+				added = append(added, call.title)
 			}
 			assert.Equal(t, tc.wantAdded, added)
 			for _, want := range tc.wantOut {
@@ -322,21 +286,4 @@ func TestAddDeployKeysWithGH_KeysAlreadyOnRepo(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRepoDeployKeys_AsksGHForTheRepoKeys(t *testing.T) {
-	gh := &fakeGH{installed: true, loggedIn: true, onRepo: "true ssh-ed25519 AAAA one\n"}
-	gh.install(t)
-
-	keys, err := repoDeployKeys(t.Context(), "acme/kubeaid-config")
-	require.NoError(t, err)
-	assert.Equal(t, map[string]bool{"ssh-ed25519 AAAA": false}, keys)
-	require.Len(t, gh.calls, 1)
-	assert.Equal(t, []string{"api", "--paginate", "repos/acme/kubeaid-config/keys", "--jq", `.[] | "\(.read_only) \(.key)"`},
-		gh.calls[0].args)
-}
-
-func TestKeyMaterial(t *testing.T) {
-	assert.Equal(t, "ssh-ed25519 AAAA", keyMaterial("ssh-ed25519 AAAA kubeaid-demo-push"))
-	assert.Equal(t, "ssh-ed25519 AAAA", keyMaterial("ssh-ed25519 AAAA"))
 }
