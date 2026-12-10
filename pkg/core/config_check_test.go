@@ -149,6 +149,7 @@ func TestGitAccessChecks(t *testing.T) {
 		stubGitAccess(t, true, nil, nil)
 		got := gitAccessChecks(t.Context())
 		require.NoError(t, got[0].Err)
+		assert.Equal(t, "ArgoCD's deploy key can read kubeaid-config, but can also push", got[0].Name)
 		assert.Contains(t, got[0].Warning, "turn its write access off")
 	})
 

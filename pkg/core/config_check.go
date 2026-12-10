@@ -96,6 +96,7 @@ func gitAccessChecks(ctx context.Context) []ConfigCheck {
 	canPush, err := argoCDDeployKeyAccessFn(ctx)
 	argoCD.Err = err
 	if canPush {
+		argoCD.Name += ", but can also push"
 		argoCD.Warning = argoCDKeyCanPushWarning()
 	}
 
