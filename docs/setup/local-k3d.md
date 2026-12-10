@@ -154,13 +154,16 @@ What happens:
 1. The CLI clones your config repository and creates the K3D cluster.
 2. It installs Sealed Secrets, renders the cluster's configuration into the
    clone, and pushes it to a new branch named `kubeaid-<cluster>-<timestamp>`.
-3. It prints a box with a GitHub compare URL and waits. Open the URL, create
-   the pull request and merge it with **Create a merge commit**. With the push
-   key file, the CLI checks every 10 seconds and carries on once its commit is
-   on the default branch. With your SSH agent, press ENTER in the terminal once
-   you've merged; the CLI checks then, and asks again if the commit isn't there. **Squash and merge** and **Rebase and
-   merge** put new commits on the default branch instead, so the check never
-   passes.
+3. With `gh`, `glab` or `tea` logged in to the repository's host, it opens the
+   pull request itself and asks **Merge it here with gh** (it merges with a
+   merge commit and carries on) or **I'll merge it on GitHub** (it checks every
+   10 seconds and carries on once it's merged). Without one, it prints a box
+   with the compare URL and waits: open it, create the pull request and merge
+   it. With the push key file, the CLI checks every 10 seconds and carries on
+   once the change is on the default branch. With your SSH agent, press ENTER
+   in the terminal once you've merged; the CLI checks then, and asks again if
+   the change isn't there. Merge commits, **Squash and merge** and **Rebase and
+   merge** all count.
 4. It installs Argo CD, which reads the merged configuration with the deploy
    key and syncs the applications.
 
@@ -261,7 +264,8 @@ rm ~/.ssh/kubeaid-demo-argocd ~/.ssh/kubeaid-demo-argocd.pub \
 | `ArgoCD's deploy key can't read …` | The `argocd` key isn't on the repository. See [3. Add the deploy keys](#3-add-the-deploy-keys) |
 | `kubeaid-cli can't push to …` | The `push` key isn't on the repository, or has **Allow write access** off. GitHub can't change that on an existing key: delete it and add it again with the box ticked |
 | `this kubeaid-cli runs Kubernetes … on Local` | The minor version in `cluster.k8sVersion` isn't built into this kubeaid-cli. Set it to one of the listed versions, or update kubeaid-cli. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
-| `✗ Commit … isn't on "<branch>" yet` after you merged, or the CLI keeps waiting after the merge | The pull request was merged with **Squash and merge** or **Rebase and merge**, so the CLI's commit never reaches the default branch. Merge with **Create a merge commit** |
+| `✗ Commit … isn't on "<branch>" yet` after you merged, or the CLI keeps waiting after the merge | Someone changed the same files on the default branch after the merge, so the CLI can't tell its change is there. Press Ctrl+C and run bootstrap again |
+| `The pull request was closed without merging` | Reopen and merge it, or run bootstrap again to open a new one |
 | `ssh: unable to authenticate` while cloning or pushing | GitHub doesn't accept the push key. See [Git and SSH keys](git-ssh-keys.md) |
 
 More recovery paths are in [Troubleshooting](troubleshooting.md).

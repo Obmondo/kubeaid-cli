@@ -146,11 +146,12 @@ To try it on your own machine first, without a cloud account, follow the
    a config kept somewhere else, pass `--configs-directory <path>`. The CLI never reads a config from the
    working directory on its own.
 
-   Bootstrap pushes a branch to your `kubeaid-config` repository and waits. Open the URL it prints, create the
-   pull request and merge it with **Create a merge commit**. With a push key file, the CLI checks every 10
-   seconds and carries on once it's merged. With your SSH agent, where each check can need a YubiKey touch,
-   press Enter once you've merged. The CLI looks for its own commit on the default branch, so a squash or
-   rebase merge doesn't count.
+   Bootstrap pushes a branch to your `kubeaid-config` repository and waits. With `gh`, `glab` or `tea`
+   logged in to the repository's host, it opens the pull request itself, and either merges it there or
+   waits while you merge it on the forge. Otherwise open the URL it prints, create the pull request and
+   merge it. With a push key file, the CLI checks every 10 seconds and carries on once it's merged. With
+   your SSH agent, where each check can need a YubiKey touch, press Enter once you've merged. Merge commits,
+   squash and rebase merges all count.
 
 5. Use the cluster. Bootstrap ends with the `export KUBECONFIG=...` line for your system. Copy it from there.
    On Linux it looks like this:

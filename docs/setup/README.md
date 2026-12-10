@@ -20,9 +20,10 @@ Every bootstrap, local or cloud, has the same five steps.
    `kubeaid-cli config check` then checks the config, Docker and both keys
    without creating anything.
 4. **Bootstrap.** `kubeaid-cli cluster bootstrap` pushes a branch to your
-   config repository and waits for you to merge it with a merge commit (not
-   squash or rebase). With a push key file it notices the merge by itself;
-   with your SSH agent you press Enter once it's merged. It may ask again later in the run. It builds the
+   config repository and waits for you to merge it. With `gh`, `glab` or
+   `tea` logged in it opens the pull request, and can merge it for you.
+   Otherwise, with a push key file it notices the merge by itself; with your
+   SSH agent you press Enter once it's merged. It may ask again later in the run. It builds the
    cluster from the merged configuration, on a cloud through a temporary K3D
    cluster and on bare metal with KubeOne, and Argo CD installs the
    platform. For the `local` provider the K3D cluster is the cluster.

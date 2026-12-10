@@ -33,13 +33,17 @@ cat ~/.ssh/kubeaid-<cluster>-argocd.pub ~/.ssh/kubeaid-<cluster>-push.pub
 Add both public keys to your `kubeaid-config` repository as deploy keys. The
 push key needs write access, the Argo CD key must not have it.
 
-On GitHub, when [`gh`](https://cli.github.com/) is installed and logged in,
-`config generate` asks **Add both keys to `<owner>/<repo>` with gh?** at the
-end. On yes it runs `gh repo deploy-key add` for each, with write access off for
-the Argo CD key and on for the push key. It uses your own `gh` login and stores
-nothing. GitHub removes keys added this way if that `gh` token is revoked. A
-key `gh` refuses, a key from your SSH agent, or a no, is printed to add by hand
-as below.
+When a forge CLI is installed and logged in to the repository's host
+([`gh`](https://cli.github.com/) for GitHub, [`glab`](https://gitlab.com/gitlab-org/cli)
+for GitLab, [`tea`](https://gitea.com/gitea/tea) for Gitea), `config generate`
+asks **Add both keys to `<owner>/<repo>` with gh?** (or glab, or tea). The
+answer defaults to No. On yes it adds each key through the CLI's API, with write
+access off for the Argo CD key and on for the push key. It uses your own login
+and stores nothing. GitHub removes keys added with `gh` if that `gh` token is
+revoked, and the cluster then stops syncing, so for a long-lived cluster add the
+Argo CD key by hand. Keys already on the repository are left alone. A key the
+forge refuses, a key from your SSH agent, or a no, is printed to add by hand as
+below.
 
 | Host | Where | Write access setting |
 |---|---|---|
