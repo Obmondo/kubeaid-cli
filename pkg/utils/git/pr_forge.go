@@ -120,18 +120,22 @@ func askMergeHereOnTTY(cli prForge, pr *forge.PR) (bool, error) {
 		return false, nil
 	}
 	mergeHere := true
-	err := ui.NewForm(huh.NewGroup(
-		huh.NewSelect[bool]().
-			Title(fmt.Sprintf("Opened %s. Merge it?", pr.URL)).
-			Description(fmt.Sprintf("Merging here uses your %s login and a merge commit. "+
-				"On %s you can review it first, and this carries on once it's merged.", cli.CLI(), cli.ForgeName())).
-			Options(
-				huh.NewOption("Merge it here with "+cli.CLI(), true),
-				huh.NewOption("I'll merge it on "+cli.ForgeName(), false),
-			).
-			Value(&mergeHere),
-	)).Run()
+	err := ui.NewForm(huh.NewGroup(mergeHereSelect(cli, pr, &mergeHere))).Run()
 	return mergeHere, err
+}
+
+// mergeHereSelect sets Value before Options: the other way round, huh scrolls the
+// list by one row and hides "Merge it here", the option that's selected.
+func mergeHereSelect(cli prForge, pr *forge.PR, mergeHere *bool) *huh.Select[bool] {
+	return huh.NewSelect[bool]().
+		Title(fmt.Sprintf("Opened %s. Merge it?", pr.URL)).
+		Description(fmt.Sprintf("Merging here uses your %s login and a merge commit. "+
+			"On %s you can review it first, and this carries on once it's merged.", cli.CLI(), cli.ForgeName())).
+		Value(mergeHere).
+		Options(
+			huh.NewOption("Merge it here with "+cli.CLI(), true),
+			huh.NewOption("I'll merge it on "+cli.ForgeName(), false),
+		)
 }
 
 // repoPRForge is the forge CLI logged in to origin's host, or nil.

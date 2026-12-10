@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/huh"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/forge"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // fakePRForge stands in for gh, glab or tea.
@@ -114,6 +116,18 @@ func TestWaitForPRWithForgeCLI(t *testing.T) {
 			assert.Equal(t, "(cluster/demo) : update", fake.title)
 		})
 	}
+}
+
+func TestMergeHereSelect_ShowsBothOptions(t *testing.T) {
+	mergeHere := true
+	form := ui.NewForm(huh.NewGroup(
+		mergeHereSelect(&fakePRForge{}, &forge.PR{Number: 7, URL: "https://github.com/acme/cfg/pull/7"}, &mergeHere),
+	)).WithWidth(160)
+	form.Init()
+	view := form.View()
+
+	assert.Contains(t, view, "> Merge it here with gh", "the selected option is shown and marked")
+	assert.Contains(t, view, "I'll merge it on GitHub")
 }
 
 func TestPRTitle(t *testing.T) {
