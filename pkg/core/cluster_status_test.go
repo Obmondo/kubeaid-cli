@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"testing"
 	"time"
 
@@ -183,7 +184,7 @@ func TestRenderClusterStatus(t *testing.T) {
 			{Namespace: "keycloakx", Name: "keycloak-tls", Detail: "Failed: ACME challenge failed"},
 			{Namespace: "traefik", Name: "wildcard", Ready: true, NotAfter: &notAfter},
 		},
-	}, now)
+	}, now, false)
 
 	assert.Contains(t, out, "Kubeconfig: /home/me/main.yaml\n")
 	assert.Contains(t, out, "Nodes: 1 of 2 Ready\n")
@@ -197,10 +198,76 @@ func TestRenderClusterStatus(t *testing.T) {
 }
 
 func TestRenderClusterStatus_Empty(t *testing.T) {
-	out := renderClusterStatus(ClusterStatusReport{Kubeconfig: "/k"}, time.Now())
+	out := renderClusterStatus(ClusterStatusReport{Kubeconfig: "/k"}, time.Now(), false)
 	assert.Contains(t, out, "Nodes: 0 of 0 Ready")
 	assert.Contains(t, out, "ArgoCD apps: none found")
 	assert.Contains(t, out, "Certificates: none found")
+}
+
+func TestRenderClusterStatus_FlagsCertificatesExpiringSoon(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	soon := now.Add(5 * 24 * time.Hour)
+	later := now.Add(60 * 24 * time.Hour)
+
+	out := renderClusterStatus(ClusterStatusReport{
+		Kubeconfig: "/k",
+		Certificates: []CertificateStatus{
+			{Namespace: "traefik", Name: "soon", Ready: true, NotAfter: &soon, ExpiringSoon: true},
+			{Namespace: "traefik", Name: "later", Ready: true, NotAfter: &later},
+		},
+	}, now, false)
+
+	assert.Contains(t, out, "Certificates: 2 of 2 Ready, 1 expiring within 14 days\n")
+	assert.Regexp(t, `soon\s+True\s+2026-12-15 \(in 5d\)\s+not renewing: check cert-manager's logs`, out)
+	assert.Regexp(t, `later\s+True\s+2027-02-08 \(in 60d\)\n`, out)
+}
+
+func TestRenderClusterStatus_ColourKeepsColumnsAligned(t *testing.T) {
+	report := ClusterStatusReport{
+		Kubeconfig: "/k",
+		Nodes: []NodeStatus{
+			{Name: "cp-1", Ready: true, Version: "v1.35.2"},
+			{Name: "worker-1", Ready: false, Version: "v1.35.2"},
+		},
+		Apps: []AppStatus{
+			{Name: "cert-manager", Sync: "OutOfSync", Health: "Degraded"},
+			{Name: "traefik", Sync: "Synced", Health: "Progressing"},
+		},
+	}
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+	plain := renderClusterStatus(report, now, false)
+	coloured := renderClusterStatus(report, now, true)
+
+	assert.Contains(t, coloured, "\033[31mNotReady\033[0m")
+	assert.Contains(t, coloured, "\033[31mOutOfSync\033[0m")
+	assert.Contains(t, coloured, "\033[31mDegraded\033[0m")
+	assert.Contains(t, coloured, "\033[33mProgressing\033[0m")
+	// Without the escape codes, it's the plain table, column for column.
+	assert.Equal(t, plain, regexp.MustCompile("\033\\[[0-9]+m").ReplaceAllString(coloured, ""))
+}
+
+func TestCertificateStatuses_ExpiringSoonComesFirst(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	cert := func(name, notAfter string) unstructured.Unstructured {
+		return unstructured.Unstructured{Object: map[string]any{
+			"metadata": map[string]any{"name": name, "namespace": "ns"},
+			"status": map[string]any{
+				"notAfter":   notAfter,
+				"conditions": []any{map[string]any{"type": "Ready", "status": "True"}},
+			},
+		}}
+	}
+
+	statuses := certificateStatuses([]unstructured.Unstructured{
+		cert("a-later", "2027-03-01T00:00:00Z"),
+		cert("b-soon", "2026-12-20T00:00:00Z"),
+	}, now)
+
+	require.Len(t, statuses, 2)
+	assert.Equal(t, "b-soon", statuses[0].Name)
+	assert.True(t, statuses[0].ExpiringSoon)
+	assert.False(t, statuses[1].ExpiringSoon)
 }
 
 func TestFormatExpiry(t *testing.T) {
