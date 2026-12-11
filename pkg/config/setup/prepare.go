@@ -16,6 +16,7 @@ import (
 	"github.com/Obmondo/clusteraid/pkg/config/parser"
 	"github.com/Obmondo/clusteraid/pkg/constants"
 	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
 	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
@@ -29,14 +30,17 @@ import (
 // bootstrap` reads.
 func Prepare(ctx context.Context) error {
 	if err := parser.ResolveConfigsDirectory(ctx); err != nil {
+		failure.MarkConfigMistake()
 		return fmt.Errorf("resolving config source: %w", err)
 	}
 
 	exists, err := parser.ConfigFilesExist(globals.ConfigsDirectory)
 	if err != nil {
+		failure.MarkConfigMistake()
 		return fmt.Errorf("checking config files: %w", err)
 	}
 	if !exists {
+		failure.MarkConfigMistake()
 		return notFoundError(globals.ConfigsDirectory)
 	}
 

@@ -51,11 +51,11 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 	// Read contents of the general config file into ParsedGeneralConfig.
 	{
 		config.GeneralConfigFileContents, err = os.ReadFile(globals.GeneralConfigFilePath())
-		assert.AssertErrNil(ctx, err, "Failed reading general config file")
+		assert.AssertConfigErrNil(ctx, err, "Failed reading general config file")
 
 		//nolint:musttag
 		err = yaml.Unmarshal([]byte(config.GeneralConfigFileContents), config.ParsedGeneralConfig)
-		assert.AssertErrNil(ctx, err, "Failed unmarshalling general config")
+		assert.AssertConfigErrNil(ctx, err, "Failed unmarshalling general config")
 
 		// Set globals.CloudProviderName by detecting the underlying cloud-provider being used.
 		detectCloudProviderName()
@@ -81,9 +81,9 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 		// This will later come handy in a lot of places.
 		// Both URLs are required by the config schema (validate:"required").
 		forks.KubeaidFork.ParsedURL, err = git.ParseURL(forks.KubeaidFork.URL)
-		assert.AssertErrNil(ctx, err, "Failed parsing the KubeAid repo URL")
+		assert.AssertConfigErrNil(ctx, err, "Failed parsing the KubeAid repo URL")
 		forks.KubeaidConfigFork.ParsedURL, err = git.ParseURL(forks.KubeaidConfigFork.URL)
-		assert.AssertErrNil(ctx, err, "Failed parsing the kubeaid-config repo URL")
+		assert.AssertConfigErrNil(ctx, err, "Failed parsing the kubeaid-config repo URL")
 
 		// When the user has provided a custom CA certificate path,
 		// read and store the custom CA certificate in config.
@@ -114,10 +114,10 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 	// This needs to be done before reading the general config.
 	{
 		secretsConfigFileContents, err := os.ReadFile(globals.SecretsConfigFilePath())
-		assert.AssertErrNil(ctx, err, "Failed reading secrets config file")
+		assert.AssertConfigErrNil(ctx, err, "Failed reading secrets config file")
 
 		err = yaml.Unmarshal([]byte(secretsConfigFileContents), config.ParsedSecretsConfig)
-		assert.AssertErrNil(ctx, err, "Failed unmarshalling secrets config")
+		assert.AssertConfigErrNil(ctx, err, "Failed unmarshalling secrets config")
 
 		// Any AWS credentials the config file didn't carry are retrieved from
 		// the files in ~/.aws. And we panic on failure.
@@ -152,7 +152,12 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 	hydrateVMSpecs(ctx)
 
 	// Validate the general and secrets configs.
+	// A check that couldn't run, like a network lookup, isn't a mistake in the config.
 	err = validateConfigs(ctx)
+	var couldNotCheck checkError
+	if err != nil && !errors.As(err, &couldNotCheck) {
+		failure.MarkConfigMistake()
+	}
 	assert.AssertErrNil(ctx, err, "Config validation failed")
 
 	// SSH-level checks live outside config validation, so a broken server surfaces as what
@@ -254,6 +259,7 @@ func detectCloudProviderName() {
 		globals.CloudProviderName = constants.CloudProviderLocal
 
 	default:
+		failure.MarkConfigMistake()
 		slog.Error("No cloud-provider specific details provided")
 		failure.Exit()
 	}
@@ -332,7 +338,7 @@ func hydrateCABundle(ctx context.Context) {
 	}
 
 	caBundle, err := os.ReadFile(caBundlePath)
-	assert.AssertErrNil(ctx, err, "Failed reading file", slog.String("path", caBundlePath))
+	assert.AssertConfigErrNil(ctx, err, "Failed reading file", slog.String("path", caBundlePath))
 
 	config.ParsedGeneralConfig.Git.CABundle = caBundle
 }
