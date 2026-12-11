@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/huh"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 const (
@@ -37,7 +39,7 @@ func (p *localPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 		address = detectLANAddress()
 	}
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Who should reach the cluster's API?").
@@ -46,7 +48,7 @@ func (p *localPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 					huh.NewOption("This machine and others on the LAN", localAPIAccessLAN),
 				).
 				Value(&access),
-		).Title("Local cluster access").Description("Step 3/4"),
+		).Description(docsLink("setup/local-k3d.md#reach-the-cluster-from-your-lan")),
 		huh.NewGroup(
 			huh.NewInput().
 				Title("LAN address of this machine:").

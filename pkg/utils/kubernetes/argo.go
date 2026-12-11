@@ -84,6 +84,8 @@ var (
 type ArgoCDAppManager struct {
 	client    ArgoCDAppClient
 	reconnect func(ctx context.Context)
+	// reported holds the Apps already shown as synced, so a second visit doesn't print them again.
+	reported map[string]bool
 }
 
 func NewArgoCDAppManager(appClient ArgoCDAppClient, reconnect func(ctx context.Context)) *ArgoCDAppManager {
@@ -704,13 +706,24 @@ func (m *ArgoCDAppManager) syncArgoCDAppWithProgress(
 	resources []*argoCDV1Aplha1.SyncOperationResource,
 ) error {
 	bar := progress.FromCtx(ctx)
-	release := bar.InProgress(fmt.Sprintf("Syncing %s ArgoCD app", name))
+	// A second visit re-syncs an App that drifted since, without listing it again.
+	verb := "Syncing"
+	if m.reported[name] {
+		verb = "Checking"
+	}
+	release := bar.InProgress(fmt.Sprintf("%s %s ArgoCD app", verb, name))
 	if err := m.syncArgoCDApp(ctx, name, resources); err != nil {
 		release()
 		return err
 	}
 	release()
-	bar.Substep(fmt.Sprintf("Synced %s ArgoCD app", name))
+	if !m.reported[name] {
+		bar.Substep(fmt.Sprintf("Synced %s ArgoCD app", name))
+		if m.reported == nil {
+			m.reported = map[string]bool{}
+		}
+		m.reported[name] = true
+	}
 	return nil
 }
 

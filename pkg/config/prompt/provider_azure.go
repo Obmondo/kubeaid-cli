@@ -114,7 +114,7 @@ func (p *azurePrompter) postProcess(cfg *PromptedConfig) error {
 				Description("Provisioned onto every VM. Azure only accepts RSA keys,\nand the deploy key isn't one — point at an RSA public key.").
 				Value(&sshPublicKeyPath).
 				Validate(validateRSAPublicKeyFile),
-		).Title("Azure VM SSH key").Description("Step 4/4 (cont.)"),
+		).Title("Azure VM SSH key").Description(docsLink("reference/config-reference.md#azureconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -279,7 +279,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 					huh.NewOption("AKS (managed by Azure)", true),
 				).
 				Value(&cfg.AzureAKS),
-		).Title("Azure control plane").Description("Step 3/4"),
+		).Title("Azure control plane").Description(docsLink("reference/config-reference.md#azureconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -329,7 +329,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 	})
 
 	err := ui.NewForm(
-		credGroup.Title("Azure credentials").Description("Step 3/4 (cont.)"),
+		credGroup.Title("Azure credentials").Description(docsLink("reference/config-reference.md#azureconfig")),
 		selfManagedGroup,
 	).Run()
 	if err != nil {
@@ -372,7 +372,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 					Description("az ad sp show --id <client-id> --query id -o tsv").
 					Value(&cfg.AzurePrincipalID).
 					Validate(nonEmpty),
-			).Title("Azure AAD application").Description("Step 3/4 (cont.)"),
+			).Title("Azure AAD application").Description(docsLink("reference/config-reference.md#azureconfig")),
 		).Run(); err != nil {
 			return err
 		}

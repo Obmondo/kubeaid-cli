@@ -53,12 +53,11 @@ The prompt asks these questions, in this order:
 
 | Question | Answer for this guide |
 |---|---|
-| K8s version profile | Keep the default, **Balanced**. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
 | Cloud provider | `local (K3s in Docker, on this machine)` |
 | Cluster name | Any name, for example `kubeaid-demo` |
-| Is this cluster joining a NetBird mesh? | No |
+| Kubernetes version | Keep the default, marked **recommended**. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
 | Who should reach the cluster's API? | **Only this machine**. See [Reach the cluster from your LAN](#reach-the-cluster-from-your-lan) |
-| Enable risk exposure monitoring? | No |
+| Enable risk exposure monitoring? | No: it scans every image, which takes CPU for a while |
 | Enable runtime detection? | No |
 | Your kubeaid-config repo (SSH URL) | `git@github.com:YOUR_GITHUB_USER/kubeaid-config.git` |
 | ArgoCD deploy key | **Create a new key** |
@@ -66,11 +65,15 @@ The prompt asks these questions, in this order:
 | Save the new ArgoCD deploy key as | Keep the default, `~/.ssh/kubeaid-demo-argocd` |
 | Save the new push key as | Keep the default, `~/.ssh/kubeaid-demo-push` |
 | Looks good? | Yes |
-| Do you want Obmondo support? | No |
+
+The `local` provider doesn't ask about a NetBird mesh or Obmondo support, and
+leaves both out. To join a mesh, set `cluster.netbird` in `general.yaml` before
+you bootstrap. Running `config generate` again then asks about the mesh, with
+your settings filled in.
 
 After the last answer, the prompt writes `general.yaml` and `secrets.yaml` to
-`$DEMO_DIR`, then prints the two public keys. You add them in
-[step 3](#3-add-the-deploy-keys).
+`$DEMO_DIR`, then lists the next steps. The first is adding the two public keys,
+covered in [step 3](#3-add-the-deploy-keys).
 
 For the `local` provider `secrets.yaml` stays empty with these answers. The
 part of `general.yaml` worth checking is the Git setup (the rest of the file
@@ -96,9 +99,10 @@ cluster:
 ### Which K3s image the cluster runs
 
 The `local` provider runs [K3s](https://k3s.io/). kubeaid-cli carries one
-`rancher/k3s` image for each Kubernetes minor version it supports. Bootstrap
-runs the built-in image for the minor version in `cluster.k8sVersion`, without
-looking anything up.
+`rancher/k3s` image for each Kubernetes minor version it supports, and the
+Kubernetes version question lists those. The default is the newest minor
+version but one. Bootstrap runs the built-in image for the minor version in
+`cluster.k8sVersion`, without looking anything up.
 
 If `cluster.k8sVersion` names another patch of that minor version, the cluster
 runs the built-in patch, and bootstrap says so when it creates the cluster. If
@@ -133,8 +137,8 @@ CD key can push. See [Git and SSH keys](git-ssh-keys.md) for the details.
 kubeaid-cli cluster bootstrap --configs-directory "$DEMO_DIR"
 ```
 
-Pass `--configs-directory` here, and to every later command, as the "Next"
-hint printed by `config generate` does. Without it the CLI looks for
+Pass `--configs-directory` here, and to every later command, as the "Next steps"
+list printed by `config generate` does. Without it the CLI looks for
 configs saved under `~/.config/kubeaid-cli/` (macOS:
 `~/Library/Application Support/kubeaid-cli/`) instead. With none it stops,
 and with several it lists them and stops. With exactly one it uses that

@@ -23,8 +23,8 @@ func PrintNextStepsBox(title string, lines []string) {
 
 // RenderNextStepsBox returns title + lines wrapped in a rounded-corner
 // Unicode box, no line-wrapping: the box widens to fit the longest line so
-// commands stay intact for copy-paste. Differs from pkg/config/prompt's
-// printBox, which wraps overlong content to the terminal width.
+// commands stay intact for copy-paste. Differs from RenderBox, which wraps
+// overlong content to the terminal width.
 func RenderNextStepsBox(title string, lines []string) string {
 	width := runewidth.StringWidth(title) + 4
 	for _, l := range lines {

@@ -38,10 +38,11 @@ func main() {
 		dockerErr = errors.New(message)
 	}
 
-	// The result carries where it actually wrote; the e2e tests drive this
-	// through a PTY and match on prompt text, so nothing is printed for it.
-	if _, err := prompt.ConfigFromPrompt(os.Args[1], clusterName, dockerErr); err != nil {
+	written, err := prompt.ConfigFromPrompt(os.Args[1], clusterName, dockerErr)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// The same closing screen config generate prints, so the tests see what operators see.
+	fmt.Fprint(os.Stderr, prompt.NextSteps(written))
 }

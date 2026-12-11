@@ -18,7 +18,7 @@ func TestHetznerPrompter_SummaryLines(t *testing.T) {
 		want []string
 	}{
 		{
-			name: "hcloud mode shows zone, machine, LB region, replicas, then mode",
+			name: "hcloud mode shows zone, machine, LB region, replicas",
 			cfg: &PromptedConfig{
 				HetznerMode:          "hcloud",
 				HetznerHCloudZone:    "eu-central",
@@ -27,11 +27,11 @@ func TestHetznerPrompter_SummaryLines(t *testing.T) {
 				HetznerCPReplicas:    "3",
 			},
 			want: []string{
+				"  Mode:          hcloud",
 				"  Zone:          eu-central",
 				"  Machine type:  cax21",
 				"  LB region:     hel1",
 				"  CP replicas:   3",
-				"  Mode:          hcloud",
 			},
 		},
 		{
@@ -49,13 +49,13 @@ func TestHetznerPrompter_SummaryLines(t *testing.T) {
 				},
 			},
 			want: []string{
+				"  Mode:          hcloud",
 				"  Zone:          eu-central",
 				"  Machine type:  cax21",
 				"  LB region:     hel1",
 				"  CP replicas:   3",
 				"  Workers:       3-6 × cpx31 (default)",
 				"  Workers:       1-4 × cax41 (batch-arm)",
-				"  Mode:          hcloud",
 			},
 		},
 		{
@@ -83,12 +83,12 @@ func TestHetznerPrompter_SummaryLines(t *testing.T) {
 				},
 			},
 			want: []string{
+				"  Mode:          bare-metal",
 				"  CP replicas:   3",
 				"  CP servers:    1234567 (5.5.5.1), 1234568 (5.5.5.2), 1234569 (5.5.5.3)",
 				"  Worker group:  demo-workers",
 				"  Worker hosts:  1234570 (5.5.5.4)",
 				"  API endpoint:  1.2.3.4 (Failover IP)",
-				"  Mode:          bare-metal",
 			},
 		},
 		{
@@ -102,12 +102,12 @@ func TestHetznerPrompter_SummaryLines(t *testing.T) {
 				HetznerBMEndpointHost:       "1.2.3.4",
 			},
 			want: []string{
+				"  Mode:          bare-metal",
 				"  CP replicas:   1",
 				"  CP servers:    1234567",
 				"  Worker group:  demo-workers",
 				"  Worker hosts:  1234570",
 				"  API endpoint:  1.2.3.4",
-				"  Mode:          bare-metal",
 			},
 		},
 		{
@@ -120,11 +120,11 @@ func TestHetznerPrompter_SummaryLines(t *testing.T) {
 				HetznerCPReplicas:    "1",
 			},
 			want: []string{
+				"  Mode:          hybrid",
 				"  Zone:          eu-central",
 				"  Machine type:  cax21",
 				"  LB region:     hel1",
 				"  CP replicas:   1",
-				"  Mode:          hybrid",
 			},
 		},
 	}

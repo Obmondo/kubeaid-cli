@@ -51,7 +51,7 @@ func GetRepoDir(parsedURL *repourl.Parsed) string {
 //     unencrypted private-key bytes; nothing reaches the smartcard.
 //
 // We can't rely on RequestYubiKeyTouch's own hasYubiKey gate to
-// suppress these cases: that gate fires on "any cardno: identity
+// suppress these cases: that gate fires on "any hardware-backed identity
 // loaded in $SSH_AUTH_SOCK", which is true whenever the operator has
 // a YubiKey plugged in for unrelated uses (GPG signing, ad-hoc gitea
 // SSH outside this bootstrap).

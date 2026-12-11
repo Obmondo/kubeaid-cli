@@ -14,57 +14,128 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/mattn/go-runewidth"
+	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
-	"golang.org/x/term"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/cert"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
-// printSummary renders the configuration summary box.
+// printSummary renders the configuration summary box, in sections, before "Looks good?".
 func printSummary(cfg *PromptedConfig, state *promptState) {
-	lines := []string{
-		fmt.Sprintf("  Cluster:       %s (%s)", cfg.ClusterName, cfg.ClusterType),
-		fmt.Sprintf("  K8s version:   %s (auto-detected)", cfg.K8sVersion),
-		fmt.Sprintf("  KubeAid:       %s@%s", cfg.KubeaidForkURL, cfg.KubeaidVersion),
-		fmt.Sprintf("  Config Repo:   %s", cfg.KubeaidConfigForkURL),
-		fmt.Sprintf("  Cloud:         %s", cfg.CloudProvider),
+	provider := cfg.CloudProvider
+	if isLocal(cfg) {
+		provider += " (" + constants.CloudProviderLocalDescription + ")"
+	}
+	name := cfg.ClusterName
+	if cfg.ClusterType == constants.ClusterTypeVPN {
+		name += " (VPN cluster)"
 	}
 
-	prompter := prompterForProvider(cfg.CloudProvider)
-	lines = append(lines, prompter.SummaryLines(cfg)...)
+	lines := []string{
+		summarySection("Cluster"),
+		summaryRow("Name", name),
+		summaryRow("Provider", provider),
+	}
+	lines = append(lines, indentLines(prompterForProvider(cfg.CloudProvider).SummaryLines(cfg))...)
+	lines = append(lines,
+		summaryRow("Kubernetes", cfg.K8sVersion),
+		summaryRow("KubeAid", kubeAidSummary(cfg)),
+	)
+	if state != nil && state.ObmondoSupport {
+		lines = append(lines, summaryRow("Obmondo", yesNo(obmondoSupportEnabled(cfg))))
+	}
 
-	if cfg.ClusterType == constants.ClusterTypeVPN {
-		lines = append(
-			lines,
+	var network []string
+	switch cfg.ClusterType {
+	case constants.ClusterTypeVPN:
+		network = []string{
 			fmt.Sprintf("  Keycloak DNS:  %s", cfg.KeycloakDNS),
 			fmt.Sprintf("  NetBird DNS:   %s", cfg.NetBirdDNS),
 			fmt.Sprintf("  CP endpoint:   %s", cfg.ControlPlaneEndpoint),
 			fmt.Sprintf("  ACME email:    %s", cfg.ACMEEmail),
-		)
+		}
+	case constants.ClusterTypeWorkload:
+		network = workloadNetBirdSummaryLines(cfg)
+	}
+	if len(network) > 0 {
+		lines = append(lines, "", summarySection("Network"))
+		lines = append(lines, indentLines(network)...)
 	}
 
-	if cfg.ClusterType == constants.ClusterTypeWorkload {
-		lines = append(lines, workloadNetBirdSummaryLines(cfg)...)
+	if cfg.VulnerabilityScanning != nil && cfg.RuntimeDetection != nil {
+		lines = append(lines, "", summarySection("Security"),
+			summaryRow("Risk scans", yesNo(*cfg.VulnerabilityScanning)),
+			summaryRow("Tetragon", yesNo(*cfg.RuntimeDetection)),
+		)
 	}
 
 	pushKey := cfg.SSHKeyPath
 	if cfg.UseSSHAgent {
 		pushKey = "SSH agent"
 	}
-	lines = append(
-		lines,
-		fmt.Sprintf("  ArgoCD key:    %s", cfg.KubeaidConfigDeployKeyPath),
-		fmt.Sprintf("  Push key:      %s", pushKey),
+	lines = append(lines, "", summarySection("Git"),
+		summaryRow("Config repo", cfg.KubeaidConfigForkURL),
+		summaryRow("ArgoCD key", cfg.KubeaidConfigDeployKeyPath),
+		summaryRow("Push key", pushKey),
 	)
-	if state != nil && state.ObmondoSupport {
-		lines = append(lines, fmt.Sprintf("  Obmondo:       %t", obmondoSupportEnabled(cfg)))
+
+	// A mesh set in general.yaml shows under Network, so the hint is only for a cluster without one.
+	if isLocal(cfg) && !cfg.NetBirdBlockEnabled() {
+		lines = append(lines, "", "  Local doesn't ask about NetBird: set cluster.netbird in general.yaml to join a mesh.")
 	}
 
+	width := ui.BoxContentWidth()
+	for i, line := range lines {
+		lines[i] = fitSummaryLine(line, width)
+	}
 	fmt.Println()
-	printBox("Configuration Summary", lines)
+	fmt.Println(ui.RenderBox(lipgloss.NewStyle().Bold(true).Render("Review your config"), ui.Accent, lines...))
+}
+
+// summaryRow lines its value up with the providers' SummaryLines, once those are indented.
+func summaryRow(label, value string) string {
+	return fmt.Sprintf("    %-15s%s", label+":", value)
+}
+
+func summarySection(title string) string {
+	return "  " + ui.Heading(title)
+}
+
+// summaryLabel matches a summary row's label: up to 16 characters before the colon, then the padding.
+var summaryLabel = regexp.MustCompile(`^(\s+)([A-Za-z][A-Za-z ()-]{0,15}:\s+)(\S.*)$`)
+
+// fitSummaryLine dims a row's label, so its value stands out, and wraps a line too wide for the
+// box under where its text starts: a long value stays in the value column.
+func fitSummaryLine(line string, width int) string {
+	if parts := summaryLabel.FindStringSubmatch(line); parts != nil {
+		return ui.Hang(parts[1]+ui.Label(parts[2]), parts[3], width)
+	}
+	text := strings.TrimLeft(line, " ")
+	return ui.Hang(line[:len(line)-len(text)], text, width)
+}
+
+// indentLines nests lines under a section heading.
+func indentLines(lines []string) []string {
+	nested := make([]string, len(lines))
+	for i, line := range lines {
+		nested[i] = "  " + line
+	}
+	return nested
+}
+
+// kubeAidSummary is the KubeAid version, plus the fork when it isn't the public repo.
+func kubeAidSummary(cfg *PromptedConfig) string {
+	version := cfg.KubeaidVersion
+	if version == "" {
+		version = "not detected: set forkURLs.kubeaid.version in general.yaml"
+	}
+	if cfg.KubeaidForkURL != "" && cfg.KubeaidForkURL != constants.KubeAidPublicHTTPSURL {
+		version += " from " + cfg.KubeaidForkURL
+	}
+	return version
 }
 
 // workloadNetBirdSummaryLines summarises a workload cluster's NetBird join and,
@@ -95,127 +166,6 @@ func workloadNetBirdSummaryLines(cfg *PromptedConfig) []string {
 	}
 
 	return lines
-}
-
-// printBox renders lines inside a rounded-corner box with a title in the top border.
-// Long lines are wrapped at the terminal width, with continuation lines indented
-// to the value column (position of the first ':' + 2).
-//
-//	╭─ Title ──────────────────────────────────╮
-//	│                                          │
-//	│  Key:    short value                     │
-//	│  Long:   git@dev.azure.com:v3/very-long- │
-//	│          organization/project/repo.git   │
-//	│                                          │
-//	╰──────────────────────────────────────────╯
-func printBox(title string, lines []string) {
-	const defaultTermWidth = 80
-
-	termWidth, _, err := term.GetSize(int(os.Stdout.Fd()))
-	if err != nil || termWidth < 40 {
-		termWidth = defaultTermWidth
-	}
-
-	// maxInner is the maximum content width that fits inside the box.
-	// Each box line looks like: │<content padded to width><space>│
-	// So total display columns = 1 (│) + width + 1 (space) + 1 (│) = width + 3.
-	// We want width + 3 <= termWidth, so width <= termWidth - 3.
-	maxInner := termWidth - 3
-
-	// Wrap lines that exceed maxInner, indented to the value column.
-	var wrapped []string
-	for _, l := range lines {
-		if runewidth.StringWidth(l) <= maxInner {
-			wrapped = append(wrapped, l)
-			continue
-		}
-		wrapped = append(wrapped, wrapLine(l, maxInner)...)
-	}
-
-	// Compute the box width: expand to fit the longest (wrapped) line,
-	// but never exceed maxInner.
-	minWidth := runewidth.StringWidth(title) + 4
-	width := minWidth
-	for _, l := range wrapped {
-		if w := runewidth.StringWidth(l); w > width {
-			width = w
-		}
-	}
-	if width > maxInner {
-		width = maxInner
-	}
-
-	// padRight pads s with trailing spaces so its display width equals targetWidth.
-	padRight := func(s string, targetWidth int) string {
-		gap := targetWidth - runewidth.StringWidth(s)
-		if gap <= 0 {
-			return s
-		}
-		return s + strings.Repeat(" ", gap)
-	}
-
-	// Top border: ╭─ Title ───...─╮
-	topFill := width - runewidth.StringWidth(title) - 2
-	if topFill < 1 {
-		topFill = 1
-	}
-	fmt.Printf("╭─ %s %s╮\n", title, strings.Repeat("─", topFill))
-
-	// Empty padding line.
-	fmt.Printf("│%s│\n", padRight("", width+1))
-
-	// Content lines.
-	for _, l := range wrapped {
-		fmt.Printf("│%s│\n", padRight(l, width+1))
-	}
-
-	// Empty padding line.
-	fmt.Printf("│%s│\n", padRight("", width+1))
-
-	// Bottom border: ╰───...─╯
-	fmt.Printf("╰%s╯\n", strings.Repeat("─", width+1))
-}
-
-// wrapLine splits a line that exceeds maxWidth into multiple lines.
-// Continuation lines are indented to the value column (position after ": ").
-func wrapLine(line string, maxWidth int) []string {
-	// Find the indent point: right after the first ":  " pattern (key: value alignment).
-	indent := 0
-	if idx := strings.Index(line, ":"); idx >= 0 {
-		// Skip past the colon and any spaces that follow it.
-		indent = idx + 1
-		for indent < len(line) && line[indent] == ' ' {
-			indent++
-		}
-	}
-
-	// Safety: if the indent itself is too wide, fall back to the original leading whitespace.
-	if indent >= maxWidth/2 {
-		indent = len(line) - len(strings.TrimLeft(line, " "))
-	}
-
-	prefix := strings.Repeat(" ", indent)
-	var result []string
-
-	for runewidth.StringWidth(line) > maxWidth {
-		// Walk runes until we fill maxWidth display columns.
-		w := 0
-		breakAt := 0
-		for i, r := range line {
-			rw := runewidth.RuneWidth(r)
-			if w+rw > maxWidth {
-				breakAt = i
-				break
-			}
-			w += rw
-			breakAt = i + len(string(r))
-		}
-		result = append(result, line[:breakAt])
-		line = prefix + line[breakAt:]
-	}
-
-	result = append(result, line)
-	return result
 }
 
 // configuredSSHKeyPath reports whether general.yaml already answers a key path
@@ -428,4 +378,11 @@ func expandPaths(cfg *PromptedConfig) {
 		cfg.Obmondo.CertPath = expandTilde(cfg.Obmondo.CertPath)
 		cfg.Obmondo.KeyPath = expandTilde(cfg.Obmondo.KeyPath)
 	}
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }

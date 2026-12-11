@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 func TestCreateDeployKey(t *testing.T) {
@@ -106,46 +108,58 @@ func TestDeployKeySettingsURL(t *testing.T) {
 	assert.Empty(t, deployKeySettingsURL("git@gitea.example.com:you/kubeaid-config.git"))
 }
 
-func TestPrintDeployKeysToAdd(t *testing.T) {
+// renderKeysStep is the deploy keys step as the operator sees it, "" when there's none.
+func renderKeysStep(repoURL string, keys []newDeployKey) string {
+	step := deployKeysStep(repoURL, keys)
+	if step == nil {
+		return ""
+	}
+	return ui.RenderSteps([]ui.Step{*step})
+}
+
+func TestDeployKeysStep(t *testing.T) {
 	keys := []newDeployKey{
 		{pubFile: "~/.ssh/kubeaid-demo-argocd.pub", name: "kubeaid-demo-argocd", authorizedKey: "ssh-ed25519 AAAA1 kubeaid-demo-argocd"},
 		{pubFile: "~/.ssh/kubeaid-demo-push.pub", name: "kubeaid-demo-push", authorizedKey: "ssh-ed25519 AAAA2 kubeaid-demo-push", write: true},
 	}
 
-	out := deployKeysToAdd("git@github.com:you/kubeaid-config.git", keys)
+	out := renderKeysStep("git@github.com:you/kubeaid-config.git", keys)
 	assert.NotContains(t, out, "SSH agent")
 	lines := strings.Split(out, "\n")
 
-	// Keys and commands sit alone on their lines, so they copy whole.
+	// Keys sit alone at column 0 and commands alone on their lines, so they copy whole.
 	assert.Contains(t, lines, "ssh-ed25519 AAAA1 kubeaid-demo-argocd")
 	assert.Contains(t, lines, "ssh-ed25519 AAAA2 kubeaid-demo-push")
-	assert.Contains(t, lines, "gh repo deploy-key add ~/.ssh/kubeaid-demo-argocd.pub -R you/kubeaid-config -t kubeaid-demo-argocd")
+	assert.Contains(t, lines, "       gh repo deploy-key add ~/.ssh/kubeaid-demo-argocd.pub -R you/kubeaid-config -t kubeaid-demo-argocd")
 	assert.Contains(t, lines,
-		"gh repo deploy-key add ~/.ssh/kubeaid-demo-push.pub -R you/kubeaid-config -t kubeaid-demo-push --allow-write")
+		"       gh repo deploy-key add ~/.ssh/kubeaid-demo-push.pub -R you/kubeaid-config -t kubeaid-demo-push --allow-write")
+	assert.Contains(t, out, "1. Add the deploy keys to you/kubeaid-config. Skip any you've already added.")
 	assert.Contains(t, out, "https://github.com/you/kubeaid-config/settings/keys/new")
+	assert.Contains(t, out, "Or add them with the GitHub CLI:")
 
-	out = deployKeysToAdd("ssh://git@gitea.example.com:2223/org/kubeaid-config.git", keys)
+	out = renderKeysStep("ssh://git@gitea.example.com:2223/org/kubeaid-config.git", keys)
 	assert.NotContains(t, out, "gh repo deploy-key")
 	assert.Contains(t, out, "\nssh-ed25519 AAAA2 kubeaid-demo-push\n")
 
 	// Pushing with the agent: its key has no file, so no gh command.
 	agentKey := newDeployKey{name: "kubeaid-demo-push", authorizedKey: "sk-ssh-ed25519@openssh.com AAAA3 yubikey", write: true, agent: true}
-	out = deployKeysToAdd("git@github.com:you/kubeaid-config.git", []newDeployKey{keys[0], agentKey})
+	out = renderKeysStep("git@github.com:you/kubeaid-config.git", []newDeployKey{keys[0], agentKey})
 	assert.Contains(t, strings.Split(out, "\n"), "sk-ssh-ed25519@openssh.com AAAA3 yubikey")
 	assert.NotContains(t, out, "kubeaid-demo-push --allow-write")
+	assert.Contains(t, out, "Or add it with the GitHub CLI:")
 	assert.Contains(t, out, "The push key is in your SSH agent")
 	assert.NotContains(t, out, "add only the one you push with")
 
 	// An agent with more keys: all are listed, and only one is to be added.
 	otherAgentKey := newDeployKey{name: "kubeaid-demo-push", authorizedKey: "ssh-ed25519 AAAA4 laptop", write: true, agent: true}
-	out = deployKeysToAdd("git@github.com:you/kubeaid-config.git", []newDeployKey{keys[0], agentKey, otherAgentKey})
+	out = renderKeysStep("git@github.com:you/kubeaid-config.git", []newDeployKey{keys[0], agentKey, otherAgentKey})
 	assert.Contains(t, strings.Split(out, "\n"), "ssh-ed25519 AAAA4 laptop")
 	assert.Contains(t, out, "add only the one you push with")
 
-	out = deployKeysToAdd("git@github.com:you/kubeaid-config.git", keys[:1])
-	assert.Contains(t, out, "Add the deploy key to you/kubeaid-config")
+	out = renderKeysStep("git@github.com:you/kubeaid-config.git", keys[:1])
+	assert.Contains(t, out, "Add the deploy key to you/kubeaid-config, unless you've already added it.")
 
-	assert.Empty(t, deployKeysToAdd("git@github.com:you/kubeaid-config.git", nil))
+	assert.Nil(t, deployKeysStep("git@github.com:you/kubeaid-config.git", nil))
 }
 
 // The list comes from the config, so a resumed prompt that asks no key questions still shows the keys.

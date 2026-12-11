@@ -13,6 +13,7 @@ import (
 	"time"
 
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	helmValues "helm.sh/helm/v3/pkg/cli/values"
 	"k8s.io/apimachinery/pkg/types"
@@ -29,6 +30,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 type BootstrapClusterArgs struct {
@@ -381,11 +383,12 @@ func printBootstrapIntro() {
 		provider += ": " + constants.CloudProviderLocalDescription
 	}
 
-	fmt.Fprintf(os.Stderr, "Bootstrapping cluster %s (%s)\n\n", cluster, provider)
-	fmt.Fprintf(os.Stderr, "  Config   %s\n", absolutePath(globals.GeneralConfigFilePath()))
-	fmt.Fprintf(os.Stderr, "  Outputs  %s\n", absolutePath(constants.OutputsDirectory))
+	fmt.Fprintf(os.Stderr, "%s %s\n\n",
+		lipgloss.NewStyle().Bold(true).Render("Bootstrapping cluster "+cluster), ui.Label("("+provider+")"))
+	fmt.Fprintln(os.Stderr, "  "+ui.Field("Config", 9, absolutePath(globals.GeneralConfigFilePath())))
+	fmt.Fprintln(os.Stderr, "  "+ui.Field("Outputs", 9, absolutePath(constants.OutputsDirectory)))
 	if globals.LogFilePath != "" {
-		fmt.Fprintf(os.Stderr, "  Log      %s\n", absolutePath(globals.LogFilePath))
+		fmt.Fprintln(os.Stderr, "  "+ui.Field("Log", 9, absolutePath(globals.LogFilePath)))
 	}
 	fmt.Fprintln(os.Stderr)
 }

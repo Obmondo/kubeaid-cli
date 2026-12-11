@@ -55,7 +55,8 @@ func newHetznerProvider() *hetznerPrompter {
 }
 
 func (p *hetznerPrompter) SummaryLines(cfg *PromptedConfig) []string {
-	var lines []string
+	// The mode first: it decides which of the lines below apply.
+	lines := []string{fmt.Sprintf("  Mode:          %s", cfg.HetznerMode)}
 
 	// hcloud / hybrid: HCloud sizing applies to the (HCloud) control
 	// plane. Pure bare-metal mode has none of those — show server
@@ -92,7 +93,6 @@ func (p *hetznerPrompter) SummaryLines(cfg *PromptedConfig) []string {
 		)
 	}
 
-	lines = append(lines, fmt.Sprintf("  Mode:          %s", cfg.HetznerMode))
 	return lines
 }
 
@@ -214,7 +214,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 					huh.NewOption("hybrid", "hybrid"),
 				).
 				Value(&cfg.HetznerMode),
-		).Title("Hetzner credentials").Description("Step 3/4"),
+		).Title("Hetzner credentials").Description(docsLink("reference/config-reference.md#hetznerconfig")),
 		apiTokenGroup,
 		sshKeyGroup,
 		haGroup,

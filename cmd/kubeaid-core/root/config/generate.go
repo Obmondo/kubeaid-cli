@@ -10,16 +10,13 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
 	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
 	"github.com/Obmondo/kubeaid-cli/pkg/config/prompt"
 	"github.com/Obmondo/kubeaid-cli/pkg/config/setup"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
@@ -81,7 +78,7 @@ first, review the output, then bootstrap.`,
 		// the cluster and a replaced name moves the files.
 		setup.RelocateLogFile(ctx, clusterdir.LogsDirForConfigs(written.ConfigsDirectory))
 
-		printNextStep(written.ConfigsDirectory, written.ClusterName)
+		fmt.Fprint(os.Stderr, prompt.NextSteps(written)) //nolint:forbidigo
 		return nil
 	},
 }
@@ -200,35 +197,4 @@ func askNewClusterName() (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(name), nil
-}
-
-// printNextStep spells out the command that consumes what was just written.
-func printNextStep(configsDirectory, clusterName string) {
-	fmt.Fprintln(os.Stderr, lipgloss.NewStyle(). //nolint:forbidigo
-							Border(lipgloss.RoundedBorder()).
-							Padding(0, 1).
-							Render(lipgloss.JoinVertical(
-			lipgloss.Left,
-			lipgloss.NewStyle().Bold(true).Render("✓ Config written"),
-			"",
-			"  "+configsDirectory,
-			"",
-			lipgloss.NewStyle().Faint(true).Render("Next:"),
-			"  "+nextStepCommand(configsDirectory, clusterName),
-		)))
-}
-
-// nextStepCommand is the bootstrap command for the config just written.
-// clusterName is "" when the operator chose the directory, which bootstrap
-// only finds with --configs-directory. Otherwise --cluster-name is added only
-// when several clusters have a config: with just this one, bootstrap picks it.
-func nextStepCommand(configsDirectory, clusterName string) string {
-	command := "kubeaid-cli cluster bootstrap"
-	if clusterName == "" {
-		return command + " --" + constants.FlagNameConfigsDirectory + " " + utils.ShellQuote(configsDirectory)
-	}
-	if len(clusterdir.List()) > 1 {
-		return command + " --" + constants.FlagNameClusterName + " " + clusterName
-	}
-	return command
 }

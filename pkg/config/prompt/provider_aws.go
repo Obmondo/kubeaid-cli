@@ -445,7 +445,7 @@ func chooseAWSProfile(cfg *PromptedConfig) (promptForKeys bool, err error) {
 				Description("Found several profiles in ~/.aws — the chosen one is stored in secrets.yaml.").
 				Options(options...).
 				Value(&selected),
-		).Title("AWS credentials").Description("Step 3/4 (cont.)"),
+		).Title("AWS credentials").Description(docsLink("reference/config-reference.md#awsconfig")),
 	).Run(); err != nil {
 		return false, err
 	}
@@ -493,7 +493,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 					huh.NewOption("EKS (managed by AWS)", true),
 				).
 				Value(&cfg.AWSEKS),
-		).Title("AWS control plane").Description("Step 3/4"),
+		).Title("AWS control plane").Description(docsLink("reference/config-reference.md#awsconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -539,7 +539,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 
 	err = ui.NewForm(
 		credGroup,
-		haGroup.Title("AWS credentials").Description("Step 3/4 (cont.)"),
+		haGroup.Title("AWS credentials").Description(docsLink("reference/config-reference.md#awsconfig")),
 	).Run()
 	if err != nil {
 		return err
@@ -601,7 +601,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 	}
 	if len(amiInputs) > 0 {
 		if err := ui.NewForm(
-			huh.NewGroup(amiInputs...).Title("AWS AMI").Description("Step 3/4 (cont.)"),
+			huh.NewGroup(amiInputs...).Title("AWS AMI").Description(docsLink("reference/config-reference.md#awsconfig")),
 		).Run(); err != nil {
 			return err
 		}

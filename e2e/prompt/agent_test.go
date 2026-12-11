@@ -75,13 +75,14 @@ func TestHetznerHCloud_PromptFlow_AgentAndPushKey(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir, "SSH_AUTH_SOCK="+startSSHAgent(t))
 
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 	c.expectString("Cloud provider:")
 	c.selectOption(2)
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-hetzner")
 	c.expectString("What are you setting up?")
+	c.acceptDefault()
+
+	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
 	c.expectString("joining a NetBird mesh")
@@ -129,15 +130,13 @@ func TestLocal_PromptFlow_PushWithAgent(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir, "SSH_AUTH_SOCK="+startSSHAgent(t))
 
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 	c.expectString("Cloud provider:")
 	c.selectOption(4)
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-local")
 
-	c.expectString("joining a NetBird mesh")
-	c.send("n\r")
+	c.expectString("Kubernetes version:")
+	c.acceptDefault()
 
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
@@ -159,9 +158,8 @@ func TestLocal_PromptFlow_PushWithAgent(t *testing.T) {
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
-	c.expectString("Do you want Obmondo support?")
-	c.acceptDefault()
 	c.expectString("-t kubeaid-e2e-local-argocd\r")
+	c.expectString("The push key is in your SSH agent")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
@@ -178,15 +176,13 @@ func TestLocal_PromptFlow_PushWithTwoAgentKeys(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir, "SSH_AUTH_SOCK="+startSSHAgent(t, first, second))
 
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 	c.expectString("Cloud provider:")
 	c.selectOption(4)
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-local")
 
-	c.expectString("joining a NetBird mesh")
-	c.send("n\r")
+	c.expectString("Kubernetes version:")
+	c.acceptDefault()
 
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
@@ -208,14 +204,12 @@ func TestLocal_PromptFlow_PushWithTwoAgentKeys(t *testing.T) {
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
-	c.expectString("Do you want Obmondo support?")
-	c.acceptDefault()
 	c.expectString("-t kubeaid-e2e-local-argocd\r")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
 	output := c.output()
-	keyScreen := output[strings.LastIndex(output, "Do you want Obmondo support?"):]
+	keyScreen := output[strings.LastIndex(output, "Looks good?"):]
 	assert.Contains(t, keyScreen, authorizedKeyOf(t, first))
 	assert.Contains(t, keyScreen, authorizedKeyOf(t, second))
 	assert.Contains(t, keyScreen, "add only the one you push with")

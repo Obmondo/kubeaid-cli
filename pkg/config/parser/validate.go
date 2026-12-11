@@ -17,7 +17,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/fatih/color"
 	gogit "github.com/go-git/go-git/v5"
 	gogitConfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -36,6 +35,7 @@ import (
 	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // operatorOutput is where warnOperator prints.
@@ -45,7 +45,7 @@ var operatorOutput io.Writer = os.Stderr
 // records.
 func warnOperator(ctx context.Context, msg string) {
 	slog.WarnContext(ctx, msg)
-	_, _ = fmt.Fprintln(operatorOutput, color.YellowString("WARN :"), msg)
+	_, _ = fmt.Fprintln(operatorOutput, ui.Warning("WARN :"), msg)
 }
 
 // validateConfigs validates the parsed general and secrets config.

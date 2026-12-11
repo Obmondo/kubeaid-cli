@@ -10,7 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/muesli/termenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/client-go/tools/clientcmd"
@@ -121,21 +123,64 @@ func TestBootstrapStepCount(t *testing.T) {
 	}
 }
 
-func TestGeneralNextStepsLinesWarnWhenTheClusterDidNotAnswer(t *testing.T) {
+func TestGeneralNextStepsWarnWhenTheClusterDidNotAnswer(t *testing.T) {
 	useBootstrapGlobals(t, constants.CloudProviderLocal, &config.GeneralConfig{
 		Cloud: config.CloudConfig{Local: &config.LocalConfig{}},
 	})
 
 	const warning = "The cluster didn't answer"
 
-	reachable := strings.Join(generalNextStepsLines(t.Context(), "/configs/kubeconfigs/management/host.yaml", true), "\n")
+	reachable := generalNextSteps(t.Context(), "/configs/kubeconfigs/management/host.yaml", true, 0)
 	assert.NotContains(t, reachable, warning)
 	assert.Contains(t, reachable, "export KUBECONFIG=/configs/kubeconfigs/management/host.yaml")
 
-	unreachable := strings.Join(generalNextStepsLines(t.Context(), "/configs/kubeconfigs/management/host.yaml", false), "\n")
+	unreachable := generalNextSteps(t.Context(), "/configs/kubeconfigs/management/host.yaml", false, 0)
 	assert.Contains(t, unreachable, warning)
 	assert.Less(t, strings.Index(unreachable, warning), strings.Index(unreachable, "export KUBECONFIG="),
 		"the warning must come before the commands it's about")
+}
+
+// Every kubeaid-cli command finds the config, and the ArgoCD password comes before the port-forward that holds the terminal.
+func TestGeneralNextSteps(t *testing.T) {
+	general := &config.GeneralConfig{
+		Cluster: config.ClusterConfig{Name: "test"},
+		Cloud:   config.CloudConfig{Local: &config.LocalConfig{}},
+	}
+	general.Forks.KubeaidConfigFork.URL = "git@github.com:acme/kubeaid-config.git"
+	general.Forks.KubeaidConfigFork.Directory = "test"
+	useBootstrapGlobals(t, constants.CloudProviderLocal, general)
+	savedDirectory := globals.ConfigsDirectory
+	t.Cleanup(func() { globals.ConfigsDirectory = savedDirectory })
+	globals.ConfigsDirectory = "/tmp/kubeaid-demo"
+
+	out := generalNextSteps(t.Context(), "/tmp/kubeaid-demo/kubeconfigs/management/host.yaml", true, 0)
+	lines := strings.Split(out, "\n")
+	assert.Contains(t, out, "Bootstrap complete")
+	assert.Contains(t, lines, "       kubeaid-cli cluster status --configs-directory /tmp/kubeaid-demo")
+	// On GitHub the repo and the cluster's folder are named owner/repo; TestRepoLinks covers their links.
+	assert.Contains(t, out, "Edit k8s/test/ in acme/kubeaid-config ↗")
+	assert.Contains(t, out, "Config repo  acme/kubeaid-config ↗")
+	assert.Less(t, strings.Index(out, "argocd-initial-admin-secret"), strings.Index(out, "kubectl -n argocd port-forward"))
+	assert.NotContains(t, out, "cluster sync", "Local has no sync step")
+
+	// 'cluster upgrade' refuses Local, so a new version means deleting and bootstrapping again.
+	assert.NotContains(t, out, "cluster upgrade")
+	assert.Contains(t, lines, "       kubeaid-cli cluster delete management --configs-directory /tmp/kubeaid-demo")
+
+	// Bare metal upgrades in place, and syncs what ArgoCD can't change.
+	useBootstrapGlobals(t, constants.CloudProviderBareMetal, general)
+	out = generalNextSteps(t.Context(), "/tmp/kubeaid-demo/kubeconfigs/main.yaml", true, 0)
+	lines = strings.Split(out, "\n")
+	assert.Contains(t, lines, "       kubeaid-cli cluster upgrade --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       kubeaid-cli cluster sync --configs-directory /tmp/kubeaid-demo")
+	assert.NotContains(t, out, "cluster delete")
+
+	// EKS: AWS upgrades the managed control plane, from kubeaid-config.
+	general.Cloud = config.CloudConfig{AWS: &config.AWSConfig{EKS: true}}
+	useBootstrapGlobals(t, constants.CloudProviderAWS, general)
+	out = generalNextSteps(t.Context(), "/tmp/kubeaid-demo/kubeconfigs/main.yaml", true, 0)
+	assert.Contains(t, out, "change global.kubernetes.version in k8s/test/argocd-apps/values-capi-cluster.yaml")
+	assert.NotContains(t, out, "cluster upgrade")
 }
 
 func TestLANAccessLines(t *testing.T) {
@@ -252,4 +297,45 @@ func TestPrepareBootstrapChecksGitAccessFirst(t *testing.T) {
 
 	assert.Equal(t, []string{"check git access", "provision Hetzner"}, order)
 	assert.True(t, devEnvArgs.GitAccessChecked, "CreateDevEnv must not check the keys again")
+}
+
+func TestVPNClusterNextSteps(t *testing.T) {
+	general := &config.GeneralConfig{Cluster: config.ClusterConfig{
+		Name:     "vpn",
+		Type:     constants.ClusterTypeVPN,
+		Keycloak: &config.KeycloakConfig{Mode: constants.KeycloakModeManaged, DNS: "keycloak.acme.com", Realm: "acme"},
+		NetBird:  &config.NetBirdConfig{DNS: "netbird.acme.com"},
+	}}
+	useBootstrapGlobals(t, constants.CloudProviderHetzner, general)
+
+	out := vpnClusterNextSteps("s3cret", 0)
+	lines := strings.Split(out, "\n")
+	assert.Contains(t, out, "https://keycloak.acme.com/auth/admin/")
+	assert.Contains(t, lines, "       s3cret", "the password on its own line, to copy")
+	assert.Contains(t, out, `in the "acme" realm`)
+	assert.Contains(t, lines, "       netbird up --management-url https://netbird.acme.com")
+
+	withoutPassword := vpnClusterNextSteps("", 0)
+	assert.Contains(t, withoutPassword, "Read the password with:")
+	assert.Contains(t, withoutPassword, "keycloak-admin")
+
+	// Not a managed-Keycloak VPN cluster: the general screen takes over.
+	general.Cluster.Keycloak.Mode = constants.KeycloakModeExternal
+	assert.Empty(t, vpnClusterNextSteps("s3cret", 0))
+}
+
+// Off GitHub there's no web page to link, so the repo is its URL.
+func TestRepoLinks(t *testing.T) {
+	// In a terminal, GitHub's repo and folder link to their web pages.
+	orig := lipgloss.ColorProfile()
+	t.Cleanup(func() { lipgloss.SetColorProfile(orig) })
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	repo, folder := repoLinks("git@github.com:acme/kubeaid-config.git", "prod")
+	assert.Contains(t, repo, "\x1b]8;;https://github.com/acme/kubeaid-config\x1b\\")
+	assert.Contains(t, folder, "\x1b]8;;https://github.com/acme/kubeaid-config/tree/HEAD/k8s/prod/\x1b\\")
+	assert.Contains(t, folder, "k8s/prod/ in acme/kubeaid-config ↗")
+
+	repo, folder = repoLinks("ssh://git@gitea.acme.com:2222/ops/kubeaid-config.git", "prod")
+	assert.Equal(t, "ssh://git@gitea.acme.com:2222/ops/kubeaid-config.git", repo)
+	assert.Equal(t, "k8s/prod/ in ssh://git@gitea.acme.com:2222/ops/kubeaid-config.git", folder)
 }

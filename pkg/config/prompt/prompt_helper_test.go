@@ -13,7 +13,6 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,36 +21,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func TestWrapLine(t *testing.T) {
-	tests := []struct {
-		name     string
-		line     string
-		maxWidth int
-		want     []string
-	}{
-		{
-			name:     "line short enough is returned as-is",
-			line:     "Region: eu-west-1",
-			maxWidth: 80,
-			want:     []string{"Region: eu-west-1"},
-		},
-		{
-			name:     "wraps a long value at the indent point",
-			line:     "Region: " + strings.Repeat("a", 30),
-			maxWidth: 20,
-			want: []string{
-				"Region: " + strings.Repeat("a", 12),
-				"        " + strings.Repeat("a", 12),
-				"        " + strings.Repeat("a", 6),
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, wrapLine(tc.line, tc.maxWidth))
-		})
-	}
+// Summary rows get their label dimmed; a sentence with a colon in it isn't a row.
+func TestSummaryLabel(t *testing.T) {
+	assert.Equal(t, []string{"    Instance type: t3.medium", "    ", "Instance type: ", "t3.medium"},
+		summaryLabel.FindStringSubmatch("    Instance type: t3.medium"))
+	assert.NotNil(t, summaryLabel.FindStringSubmatch("    Endpoint:      10.0.0.5:6443 (virtual IP)"))
+	assert.Nil(t, summaryLabel.FindStringSubmatch("  Local doesn't ask about NetBird: set cluster.netbird in general.yaml to join a mesh."))
+	assert.Nil(t, summaryLabel.FindStringSubmatch("  Cluster"))
 }
 
 func TestExpandTilde(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // pausableWriter wraps an io.Writer with a runtime mute switch. While
@@ -66,12 +67,25 @@ const (
 
 // completedSubstepStyle dims completed substep rows so the operator's
 // eye lands on the spinner / next active block, not on the audit-trail
-// list of finished work. Bold/colored is reserved for active surfaces.
-var completedSubstepStyle = lipgloss.NewStyle().Faint(true)
+// list of finished work. Only their tick is coloured, green for done.
+var (
+	completedSubstepStyle = lipgloss.NewStyle().Faint(true)
+	substepTickStyle      = lipgloss.NewStyle().Foreground(ui.Success)
+)
 
 // majorStepHeaderStyle bolds the "● <step>" header so each section
-// transition reads loud and clear in the transcript.
-var majorStepHeaderStyle = lipgloss.NewStyle().Bold(true)
+// transition reads loud and clear in the transcript. Its "● [1/3]" is
+// in the accent colour, like the step numbers everywhere else.
+var (
+	majorStepHeaderStyle = lipgloss.NewStyle().Bold(true)
+	majorStepNumberStyle = lipgloss.NewStyle().Bold(true).Foreground(ui.Accent)
+)
+
+// renderStepHeader colours the "● [1/3] " ahead of description, and bolds description.
+func renderStepHeader(header, description string) string {
+	prefix := strings.TrimSuffix(header, description)
+	return majorStepNumberStyle.Render(prefix) + majorStepHeaderStyle.Render(description)
+}
 
 // Bar is a section-style progress logger. The transcript reads as:
 //
@@ -129,6 +143,9 @@ func New(description string) *Bar {
 		progressbar.OptionSetDescription(description),
 		progressbar.OptionSpinnerType(14),
 		progressbar.OptionClearOnFinish(),
+		// Clear the spinner with an erase-line code, not by writing spaces over it: the spaces
+		// stay in the terminal and show up when the output is copied.
+		progressbar.OptionUseANSICodes(true),
 	)
 	return &Bar{
 		bar:        bar,
@@ -199,9 +216,7 @@ func (b *Bar) leaveOutInputWait() {
 }
 
 // detectYubiKeyInAgent dials $SSH_AUTH_SOCK and returns true if any
-// loaded identity has "cardno:" in its comment — the standard
-// OpenSSH-agent / scdaemon marker for a smartcard-backed key
-// (which the operator must touch when signing). False when there's
+// loaded identity is hardware-backed (see needsTouch). False when there's
 // no agent, no identities, or only software-backed identities.
 //
 // Run once at Bar construction; the result is cached and re-used
@@ -221,11 +236,17 @@ func detectYubiKeyInAgent() bool {
 		return false
 	}
 	for _, k := range identities {
-		if strings.Contains(k.Comment, "cardno:") {
+		if needsTouch(k) {
 			return true
 		}
 	}
 	return false
+}
+
+// needsTouch spots keys on a hardware token: "cardno:" is how gpg-agent names an OpenPGP card key,
+// and sk- key types are FIDO2 keys (ssh-keygen -t ed25519-sk).
+func needsTouch(key *agent.Key) bool {
+	return strings.Contains(key.Comment, "cardno:") || strings.HasPrefix(key.Format, "sk-")
 }
 
 // Describe opens a new major-step section. Prints a blank line (when
@@ -264,7 +285,7 @@ func (b *Bar) Describe(description string) {
 	b.lastSubstep = ""
 
 	header := b.nextStepHeader(description)
-	fmt.Fprintln(os.Stderr, majorStepHeaderStyle.Render(header))
+	fmt.Fprintln(os.Stderr, renderStepHeader(header, description))
 	fmt.Fprintln(os.Stderr, strings.Repeat("─", utf8.RuneCountInString(header)))
 
 	b.refreshCaption()
@@ -353,7 +374,7 @@ func (b *Bar) Substep(text string) {
 
 	b.clearAndRestartTimer()
 	fmt.Fprintln(os.Stderr,
-		completedSubstepStyle.Render(substepIndent+substepGlyph+line),
+		substepIndent+substepTickStyle.Render(substepGlyph)+completedSubstepStyle.Render(line),
 	)
 	b.lastSubstep = text
 }

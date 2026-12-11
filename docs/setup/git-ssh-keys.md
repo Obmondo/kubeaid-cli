@@ -20,9 +20,11 @@ key. Pick **Create a new key** for both. It writes:
 - `~/.ssh/kubeaid-<cluster>-push`, the push key
 
 and a `.pub` file next to each. It doesn't write over a file that already
-exists. At the end it prints the public key and title of each key to add, keys
-you already had included. Skip any that are on the repository already. If you
-miss them, they're in the `.pub` files:
+exists: when a key is already at that path, from an earlier run, the
+question starts on **Use the key at <path>** instead. At the end it prints
+the public key and title of each key to add, keys you already had included.
+Skip any that are on the repository already. If you miss them, they're in the
+`.pub` files:
 
 ```sh
 cat ~/.ssh/kubeaid-<cluster>-argocd.pub ~/.ssh/kubeaid-<cluster>-push.pub
@@ -131,9 +133,14 @@ logs in and out. `Permission denied (publickey)` means GitHub doesn't know
 any of them.
 
 With a YubiKey, expect a touch request each time kubeaid-cli clones, fetches,
-pushes or checks push access, depending on the key's touch policy. For an
-OpenPGP-card key served by gpg-agent, kubeaid-cli prints `👉 Tap YubiKey to …`
-while it waits. With a FIDO2 (`sk-`) key it waits without a message.
+pushes or checks push access, depending on the key's touch policy. While it
+waits, kubeaid-cli prints `👉 Tap YubiKey to …`. It does this for OpenPGP-card
+keys served by gpg-agent (`cardno:` in `ssh-add -l`) and for FIDO2 keys
+(`sk-ssh-ed25519` or `sk-ecdsa`).
+
+Running as root works the same, as long as root's shell has `SSH_AUTH_SOCK`
+pointing at the agent. `sudo` drops it unless you keep it, for example
+`sudo --preserve-env=SSH_AUTH_SOCK kubeaid-cli …`.
 
 A `general.yaml` from an older kubeaid-cli may push with the agent too. To
 switch it to a push key, make one with the `ssh-keygen` command above, add it
