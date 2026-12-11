@@ -17,6 +17,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/core"
 	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 	"github.com/Obmondo/kubeaid-cli/pkg/obmondo"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
 )
 
 var BootstrapCmd = &cobra.Command{
@@ -36,6 +37,9 @@ var BootstrapCmd = &cobra.Command{
 	// just written, not whatever happened to be on disk.
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
+
+		// A failure report must never carry the bootstrap token.
+		failure.AddSecret(bootstrapToken)
 
 		// The Obmondo flags stand in for `config generate`: the portal has
 		// already collected every answer, so the rendered general.yaml and
