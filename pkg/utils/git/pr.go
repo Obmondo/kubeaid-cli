@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"os"
 	"strings"
@@ -21,6 +20,8 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 )
 
@@ -320,7 +321,8 @@ func isCommitPresentInBranch(repo *goGit.Repository, commitHash, branchHash plum
 	// Iterate through the commit history of the branch
 	commits, err := repo.Log(&goGit.LogOptions{From: branchHash})
 	if err != nil {
-		log.Fatalf("Failed git logging : %v", err)
+		slog.Error("Failed reading the branch's commit history", logger.Error(err))
+		failure.Exit()
 	}
 
 	for {
