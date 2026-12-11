@@ -1,10 +1,27 @@
-# KubeAid CLI
+<h1 align="center">KubeAid CLI</h1>
 
-[![Release](https://github.com/Obmondo/kubeaid-cli/actions/workflows/release.yaml/badge.svg)](https://github.com/Obmondo/kubeaid-cli/actions/workflows/release.yaml)
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/Obmondo/kubeaid-cli?sort=semver)](https://github.com/Obmondo/kubeaid-cli/releases)
-[![Go Report Card](https://goreportcard.com/badge/github.com/Obmondo/kubeaid-cli)](https://goreportcard.com/report/github.com/Obmondo/kubeaid-cli)
-[![Docs](https://img.shields.io/badge/docs-kubeaid.io-blue)](https://kubeaid.io/docs/kubeaid-cli/architecture)
+<p align="center">
+  <strong>Kubernetes clusters, the GitOps-native way: bootstrap, upgrade, recover, test and delete.</strong><br>
+  On AWS, Azure, Hetzner, bare metal, or your own machine.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Obmondo/kubeaid-cli/actions/workflows/release.yaml"><img src="https://github.com/Obmondo/kubeaid-cli/actions/workflows/release.yaml/badge.svg" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/Obmondo/kubeaid-cli/releases"><img src="https://img.shields.io/github/v/release/Obmondo/kubeaid-cli?sort=semver" alt="Latest Release"></a>
+  <a href="https://goreportcard.com/report/github.com/Obmondo/kubeaid-cli"><img src="https://goreportcard.com/badge/github.com/Obmondo/kubeaid-cli" alt="Go Report Card"></a>
+  <a href="https://kubeaid.io/docs/kubeaid-cli/architecture"><img src="https://img.shields.io/badge/docs-kubeaid.io-blue" alt="Docs"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f"><img src="docs/images/kubeaid-cli-local-demo.gif" width="900" alt="kubeaid-cli building a Local cluster: config generate adds the deploy keys with gh, config check passes, cluster bootstrap opens and merges its pull request, and cluster status shows every app Synced and Healthy"></a>
+</p>
+
+<p align="center">
+  <sub>A Local cluster from start to finish in about 3 minutes, with the waits sped up.
+  <a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f">Watch it as a video</a>, with pause and seek, or
+  <a href="docs/setup/local-k3d.md">try it on your machine</a>.</sub>
+</p>
 
 KubeAid CLI operates the full lifecycle of Kubernetes clusters, the GitOps-native way: bootstrap, upgrade,
 recover, test and delete, across AWS (self-managed or EKS), Azure (self-managed or AKS), Hetzner, bare metal,
