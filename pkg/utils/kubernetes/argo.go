@@ -747,8 +747,18 @@ func SyncArgoCDApp(ctx context.Context, name string, resources []*argoCDV1Aplha1
 	return mgr.syncArgoCDApp(ctx, name, resources)
 }
 
-// syncArgoCDApp is the testable implementation of SyncArgoCDApp.
+// syncArgoCDApp is the testable implementation of SyncArgoCDApp. When the App doesn't get synced,
+// it logs why, so the details are in the log and the failure report.
 func (m *ArgoCDAppManager) syncArgoCDApp(ctx context.Context, name string, resources []*argoCDV1Aplha1.SyncOperationResource) error {
+	err := m.syncArgoCDAppUntilSynced(ctx, name, resources)
+	if err != nil {
+		m.logArgoCDAppFailure(ctx, name, resources)
+	}
+	return err
+}
+
+// syncArgoCDAppUntilSynced triggers a sync of the named App, again and again, until it's synced.
+func (m *ArgoCDAppManager) syncArgoCDAppUntilSynced(ctx context.Context, name string, resources []*argoCDV1Aplha1.SyncOperationResource) error {
 	ctx = logger.AppendSlogAttributesToCtx(ctx, []slog.Attr{
 		slog.String("app-name", name),
 	})
