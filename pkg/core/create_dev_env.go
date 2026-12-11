@@ -50,12 +50,11 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 	// Fail fast when Docker is missing : the K3D management cluster needs the daemon, and so
 	// does the containerized KubePrometheus build. Only a Bare Metal bootstrap with monitoring
 	// setup skipped goes Docker-free.
-	if (globals.CloudProviderName != constants.CloudProviderBareMetal) || !args.SkipMonitoringSetup {
+	if needsDocker(globals.CloudProviderName, args.SkipMonitoringSetup) {
 		err := utils.EnsureDockerDaemonReachable(ctx)
 		assert.AssertErrNil(ctx, err, "Docker is required for cluster bootstrap")
 	}
-	// Bare Metal doesn't create a K3D cluster, so it doesn't need K3s to run.
-	if globals.CloudProviderName != constants.CloudProviderBareMetal {
+	if needsK3s(globals.CloudProviderName) {
 		err := utils.EnsureDockerCanRunK3s(ctx)
 		assert.AssertErrNil(ctx, err, "Docker can't run the K3D cluster")
 	}
@@ -148,17 +147,8 @@ func checkGitAccess(ctx context.Context) transport.AuthMethod {
 func checkArgoCDDeployKey(ctx context.Context) {
 	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
 	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
-	keyAdvice := "Add its public key to the repo as a deploy key, with write access off, then run this again: " +
-		strings.TrimSpace(deployKey.PublicKey)
-
-	auth, err := gitUtils.DeployKeyAuth(deployKey)
-	if err == nil {
-		err = gitUtils.CheckCanRead(ctx, repoURL, auth)
-	}
-	assert.AssertErrNil(ctx, err,
-		"ArgoCD's deploy key can't read "+repoURL+". "+explainAccessError(err, keyAdvice),
-		slog.String("deploy-key", deployKey.PrivateKeyFilePath),
-	)
+	auth, err := argoCDDeployKeyReadAccess(ctx)
+	assertAccess(ctx, err, slog.String("deploy-key", deployKey.PrivateKeyFilePath))
 	bar := progress.FromCtx(ctx)
 	bar.Substep("ArgoCD's deploy key can read kubeaid-config")
 
@@ -171,7 +161,49 @@ func checkArgoCDDeployKey(ctx context.Context) {
 	}
 }
 
+// argoCDDeployKeyReadAccess returns ArgoCD's key, or an error saying what to do when it can't read kubeaid-config.
+func argoCDDeployKeyReadAccess(ctx context.Context) (transport.AuthMethod, error) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
+	keyAdvice := "Add its public key to the repo as a deploy key, with write access off, then run this again: " +
+		strings.TrimSpace(deployKey.PublicKey)
+
+	auth, err := gitUtils.DeployKeyAuth(deployKey)
+	if err == nil {
+		err = gitUtils.CheckCanRead(ctx, repoURL, auth)
+	}
+	if err != nil {
+		return nil, &accessError{
+			message: "ArgoCD's deploy key can't read " + repoURL + ". " + explainAccessError(err, keyAdvice),
+			err:     err,
+		}
+	}
+	return auth, nil
+}
+
+// argoCDDeployKeyAccess is argoCDDeployKeyReadAccess for config check, which also
+// reports whether the key can push: it's sealed into the cluster, so one that can
+// push gives the cluster write access to its own GitOps repo.
+func argoCDDeployKeyAccess(ctx context.Context) (canPush bool, err error) {
+	auth, err := argoCDDeployKeyReadAccess(ctx)
+	if err != nil {
+		return false, err
+	}
+	return gitUtils.CheckCanPush(ctx, config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL, auth) == nil, nil
+}
+
+func argoCDKeyCanPushWarning() string {
+	return "ArgoCD's deploy key can push to " + config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL +
+		". It goes into the cluster, so turn its write access off in the repo's deploy key settings."
+}
+
 func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
+	assertAccess(ctx, pushKeyAccess(ctx, gitAuthMethod))
+	progress.FromCtx(ctx).Substep("kubeaid-cli can push to kubeaid-config")
+}
+
+// pushKeyAccess returns an error saying what to do when kubeaid-cli can't push to kubeaid-config.
+func pushKeyAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) error {
 	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
 	gitConfig := config.ParsedGeneralConfig.Git
 
@@ -182,9 +214,28 @@ func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
 		keyAdvice = "Add its public key to the repo as a deploy key, with write access on, then run this again: " +
 			strings.TrimSpace(gitConfig.PublicKey)
 	}
-	err := gitUtils.CheckCanPush(ctx, repoURL, gitAuthMethod)
-	assert.AssertErrNil(ctx, err, message+explainAccessError(err, keyAdvice))
-	progress.FromCtx(ctx).Substep("kubeaid-cli can push to kubeaid-config")
+	if err := gitUtils.CheckCanPush(ctx, repoURL, gitAuthMethod); err != nil {
+		return &accessError{message: message + explainAccessError(err, keyAdvice), err: err}
+	}
+	return nil
+}
+
+// accessError reads as the advice, and keeps git's own error for the log and errors.Is.
+type accessError struct {
+	message string
+	err     error
+}
+
+func (e *accessError) Error() string { return e.message }
+func (e *accessError) Unwrap() error { return e.err }
+
+// assertAccess stops the run on an access error, logging the advice as the message and git's error beside it.
+func assertAccess(ctx context.Context, err error, attributes ...any) {
+	var accessErr *accessError
+	if errors.As(err, &accessErr) {
+		assert.AssertErrNil(ctx, accessErr.err, accessErr.message, attributes...)
+	}
+	assert.AssertErrNil(ctx, err, "Failed checking access to kubeaid-config", attributes...)
 }
 
 // explainAccessError tells a refused key apart from a wrong URL, an unknown host key or a network problem.

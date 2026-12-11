@@ -5,6 +5,7 @@ package prompt
 
 import (
 	"bufio"
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -213,6 +214,8 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 
 	// Before expandPaths, so the printed paths keep their ~.
 	keys := keysToAdd(cfg)
+	// A logged-in gh, glab or tea can add the keys now; the rest are printed as a next step.
+	keys = addDeployKeysWithCLI(context.Background(), os.Stderr, cfg.KubeaidConfigForkURL, keys)
 
 	// Expand tilde in all file paths so that paths are absolute.
 	expandPaths(cfg)

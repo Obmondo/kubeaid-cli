@@ -68,6 +68,7 @@ func init() {
 	// Subcommands.
 	ClusterCmd.AddCommand(BootstrapCmd)
 	ClusterCmd.AddCommand(TestCmd)
+	ClusterCmd.AddCommand(StatusCmd)
 	ClusterCmd.AddCommand(upgrade.UpgradeCmd)
 	ClusterCmd.AddCommand(clusterSync.SyncCmd)
 	ClusterCmd.AddCommand(delete.DeleteCmd)

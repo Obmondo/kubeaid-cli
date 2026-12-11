@@ -1,0 +1,165 @@
+// Copyright 2026 Obmondo
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+)
+
+// ConfigCheck is one line of `config check`.
+type ConfigCheck struct {
+	// Name says what passes, like "Docker is reachable".
+	Name string
+	// Err is set when the check failed, and says what to do.
+	Err error
+	// Warning is set when the check passed with something to fix.
+	Warning string
+	// Skipped says why the check didn't run.
+	Skipped string
+}
+
+type CheckConfigArgs struct {
+	SkipMonitoringSetup bool
+}
+
+// Swapped in tests, so they don't depend on this machine's Docker or a Git server.
+var (
+	dockerReachableFn       = utils.EnsureDockerDaemonReachable
+	dockerCanRunK3sFn       = utils.EnsureDockerCanRunK3s
+	gitAuthMethodFn         = gitUtils.GitAuthMethod
+	argoCDDeployKeyAccessFn = argoCDDeployKeyAccess
+	pushKeyAccessFn         = pushKeyAccess
+)
+
+// CheckConfig runs what bootstrap checks before it creates anything. The config
+// files were parsed and validated before this runs, with bootstrap's rules.
+func CheckConfig(ctx context.Context, args CheckConfigArgs) []ConfigCheck {
+	checks := []ConfigCheck{{
+		Name: fmt.Sprintf("general.yaml and secrets.yaml are valid, and Kubernetes %s is supported",
+			config.ParsedGeneralConfig.Cluster.K8sVersion),
+	}}
+	checks = append(checks, dockerChecks(ctx, globals.CloudProviderName, args.SkipMonitoringSetup)...)
+	return append(checks, gitAccessChecks(ctx)...)
+}
+
+// needsDocker matches bootstrap: the K3D management cluster and the KubePrometheus
+// build both need Docker, so only Bare Metal with monitoring skipped goes without.
+func needsDocker(provider string, skipMonitoringSetup bool) bool {
+	return provider != constants.CloudProviderBareMetal || !skipMonitoringSetup
+}
+
+// needsK3s: Bare Metal doesn't create a K3D cluster.
+func needsK3s(provider string) bool {
+	return provider != constants.CloudProviderBareMetal
+}
+
+func dockerChecks(ctx context.Context, provider string, skipMonitoringSetup bool) []ConfigCheck {
+	reachable := ConfigCheck{Name: "Docker is reachable"}
+	canRunK3s := ConfigCheck{Name: "Docker can run the K3D cluster"}
+
+	if !needsDocker(provider, skipMonitoringSetup) {
+		reachable.Skipped = fmt.Sprintf("%s with --%s doesn't need Docker",
+			constants.CloudProviderBareMetal, constants.FlagNameSkipMonitoringSetup)
+		return []ConfigCheck{reachable}
+	}
+	reachable.Err = dockerReachableFn(ctx)
+	if !needsK3s(provider) {
+		return []ConfigCheck{reachable}
+	}
+
+	if reachable.Err != nil {
+		canRunK3s.Skipped = "Docker isn't reachable"
+	} else {
+		canRunK3s.Err = dockerCanRunK3sFn(ctx)
+	}
+	return []ConfigCheck{reachable, canRunK3s}
+}
+
+func gitAccessChecks(ctx context.Context) []ConfigCheck {
+	// First: it writes the known hosts file the deploy key check reads.
+	auth, authErr := gitAuthMethodFn(ctx)
+
+	argoCD := ConfigCheck{Name: "ArgoCD's deploy key can read kubeaid-config"}
+	canPush, err := argoCDDeployKeyAccessFn(ctx)
+	argoCD.Err = err
+	if canPush {
+		argoCD.Name += ", but can also push"
+		argoCD.Warning = argoCDKeyCanPushWarning()
+	}
+
+	push := ConfigCheck{Name: "kubeaid-cli can push to kubeaid-config"}
+	if authErr != nil {
+		// Without a Git login there's nothing to push with, but the other checks still run.
+		push.Err = &accessError{message: gitLoginAdvice(authErr), err: authErr}
+	} else {
+		push.Err = pushKeyAccessFn(ctx, auth)
+	}
+
+	for _, check := range []ConfigCheck{argoCD, push} {
+		if check.Err != nil {
+			slog.InfoContext(ctx, "Config check failed", slog.String("check", check.Name), logger.Error(check.Err))
+		}
+	}
+	return []ConfigCheck{argoCD, push}
+}
+
+// gitLoginAdvice says how to fix a Git login kubeaid-cli couldn't set up.
+func gitLoginAdvice(err error) string {
+	if gitUtils.UsesSSHAgent(config.ParsedGeneralConfig.Git) {
+		return "kubeaid-cli can't use your SSH agent (" + err.Error() + "). " +
+			"Start it and load your key, or set git.privateKeyFilePath to a push key file in general.yaml."
+	}
+	return "kubeaid-cli can't load its push key (" + err.Error() + ")."
+}
+
+var (
+	checkPassStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#02BF87"))
+	checkFailStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
+	checkWarnStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	checkSkipStyle = lipgloss.NewStyle().Faint(true)
+)
+
+// RenderConfigChecks lists the checks, and returns how many failed.
+func RenderConfigChecks(checks []ConfigCheck) (string, int) {
+	var w strings.Builder
+	failed := 0
+	for _, check := range checks {
+		switch {
+		case check.Err != nil:
+			failed++
+			fmt.Fprintln(&w, checkFailStyle.Render("  ✗ ")+check.Name)
+			fmt.Fprintln(&w, indentDetail(check.Err.Error()))
+		case check.Skipped != "":
+			fmt.Fprintln(&w, checkSkipStyle.Render("  - "+check.Name+" (skipped: "+check.Skipped+")"))
+		case check.Warning != "":
+			fmt.Fprintln(&w, checkWarnStyle.Render("  ⚠ ")+check.Name)
+			fmt.Fprintln(&w, indentDetail(check.Warning))
+		default:
+			fmt.Fprintln(&w, checkPassStyle.Render("  ✓ ")+check.Name)
+		}
+	}
+	return w.String(), failed
+}
+
+// indentDetail puts the explanation under its check. Lines aren't wrapped, so a
+// public key in it still copies as one line.
+func indentDetail(detail string) string {
+	lines := strings.Split(strings.TrimSpace(detail), "\n")
+	for i, line := range lines {
+		lines[i] = "    " + line
+	}
+	return strings.Join(lines, "\n")
+}

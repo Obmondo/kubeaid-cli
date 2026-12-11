@@ -126,6 +126,17 @@ func TestBuildPRCompareURL(t *testing.T) {
 			originURL: "git@github.com:Obmondo/kubeaid-config.git",
 			want:      "https://github.com/Obmondo/kubeaid-config/compare/main...feature/test",
 		},
+		{
+			name:      "GitLab gets its new merge request page",
+			originURL: "git@gitlab.com:Obmondo/kubeaid-config.git",
+			want: "https://gitlab.com/Obmondo/kubeaid-config/-/merge_requests/new?" +
+				"merge_request%5Bsource_branch%5D=feature%2Ftest&merge_request%5Btarget_branch%5D=main",
+		},
+		{
+			name:      "Gitea uses compare like GitHub",
+			originURL: "ssh://git@gitea.example.com:2222/Obmondo/kubeaid-config.git",
+			want:      "https://gitea.example.com/Obmondo/kubeaid-config/compare/main...feature/test",
+		},
 	}
 
 	for _, tc := range tests {
@@ -137,6 +148,17 @@ func TestBuildPRCompareURL(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestBuildPRCompareURL_SelfHostedGitLabFoundByGlab(t *testing.T) {
+	repo := newTestRepo(t)
+	createOriginRemote(t, repo, "git@git.acme.com:platform/kubeaid-config.git")
+
+	assert.Equal(t, "https://git.acme.com/platform/kubeaid-config/compare/main...feature/test",
+		buildPRCompareURL(repo, "main", "feature/test", false), "nothing says it's GitLab")
+	assert.Equal(t, "https://git.acme.com/platform/kubeaid-config/-/merge_requests/new?"+
+		"merge_request%5Bsource_branch%5D=feature%2Ftest&merge_request%5Btarget_branch%5D=main",
+		buildPRCompareURL(repo, "main", "feature/test", true), "glab was logged in to it")
 }
 
 func TestBuildPRCompareURLPanicsWhenOriginIsMissing(t *testing.T) {

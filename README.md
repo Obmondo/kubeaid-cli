@@ -73,6 +73,9 @@ kube-prometheus, Rook-Ceph, Velero, Sealed Secrets and others.
 - AWS, Azure, Hetzner (cloud, bare metal and hybrid) and generic bare metal (deprecated), including managed EKS
   and AKS control planes.
 - GitOps native: works with Argo CD, your `kubeaid-config` repository and Sealed Secrets.
+- `config check` runs bootstrap's checks (config, Docker, both keys) without creating anything, for a first
+  bootstrap and for CI.
+- `cluster status` shows the nodes, Argo CD apps, certificates and kubeconfig path of a cluster.
 - `backup status` shows the health of CNPG and Velero backups; see
   [`docs/operations/backup-status.md`](docs/operations/backup-status.md).
 - `devenv create` starts a local K3D cluster for development.
@@ -125,8 +128,9 @@ on GitHub. It can be empty. kubeaid-cli and Argo CD reach it with two deploy key
 | Push key | The CLI, to clone and push the repository | Read and write |
 | Argo CD deploy key | Argo CD inside the cluster, to read the repository | Read only |
 
-`config generate` creates both keys and prints them. You add them to the repository as deploy keys, and
-bootstrap checks they work before it creates anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
+`config generate` creates both keys and prints them. You add them to the repository as deploy keys (with `gh`,
+`glab` or `tea` logged in, it offers to add them for you), and bootstrap checks they work before it creates
+anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
 
 To try it on your own machine first, without a cloud account, follow the
 [Local K3D cluster](docs/setup/local-k3d.md) guide.
@@ -147,6 +151,8 @@ To try it on your own machine first, without a cloud account, follow the
 
 3. Add the two public keys the prompt printed to your repository as deploy keys: the `argocd` key with write
    access off, the `push` key with write access on. [Git and SSH keys](docs/setup/git-ssh-keys.md) shows where.
+   On GitHub, with [`gh`](https://cli.github.com/) installed and logged in, the prompt offers to add them for
+   you instead. Run `kubeaid-cli config check` to check the config, Docker and both keys before you bootstrap.
 
 4. Bootstrap the cluster:
 
@@ -158,9 +164,12 @@ To try it on your own machine first, without a cloud account, follow the
    a config kept somewhere else, pass `--configs-directory <path>`. The CLI never reads a config from the
    working directory on its own.
 
-   Bootstrap pushes a branch to your `kubeaid-config` repository and waits. Open the URL it prints, create the
-   pull request, merge it with **Create a merge commit**, then press Enter. The CLI looks for its own commit on
-   the default branch, so a squash or rebase merge doesn't count.
+   Bootstrap pushes a branch to your `kubeaid-config` repository and waits. With `gh`, `glab` or `tea`
+   logged in to the repository's host, it opens the pull request itself, and either merges it there or
+   waits while you merge it on the forge. Otherwise open the URL it prints, create the pull request and
+   merge it. With a push key file, the CLI checks every 10 seconds and carries on once it's merged. With
+   your SSH agent, where each check can need a YubiKey touch, press Enter once you've merged. Merge commits,
+   squash and rebase merges all count.
 
 5. Use the cluster. Bootstrap ends with the `export KUBECONFIG=...` line for your system. Copy it from there.
    On Linux it looks like this:
@@ -189,10 +198,12 @@ kubeaid-cli [command] [flags]
 | Command | Description |
 |---|---|
 | `config generate` | Ask questions and write `general.yaml` and `secrets.yaml` |
+| `config check` | Check the config, Docker and both kubeaid-config keys like bootstrap does, without creating anything. Exits non-zero when a check fails |
 | `devenv create` | Create the local K3D management cluster |
 | `cluster bootstrap` | Bootstrap a new Kubernetes cluster |
 | `cluster upgrade` | Upgrade a cluster to the Kubernetes version and machine images in `general.yaml` |
 | `cluster recover` | Recover a cluster from a disaster recovery backup |
+| `cluster status` | Show the nodes, Argo CD apps (synced and healthy), certificates and kubeconfig path (`-o json` for JSON) |
 | `cluster test` | Run Cilium connectivity tests against a cluster (needs `cilium-cli`) |
 | `cluster sync` | Bare metal (KubeOne) only: bring a cluster in line with `general.yaml`, without changing the Kubernetes version |
 | `cluster delete main` | Delete a cluster created with Cluster API (asks first; `--yes` skips the question) |

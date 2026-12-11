@@ -5,7 +5,10 @@ package git
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net/url"
 	"path"
 	"strings"
 
@@ -62,13 +65,19 @@ func requestTouchIfAuth(ctx context.Context, reason string, authMethod transport
 	if authMethod == nil {
 		return func() {}
 	}
-	// Agent-backed auth comes through gossh.NewSSHAgentAuth as a
-	// *PublicKeysCallback. Anything else (PublicKeys, HTTP BasicAuth)
-	// is file-backed or non-SSH and doesn't touch the card.
-	if _, isAgent := authMethod.(*gossh.PublicKeysCallback); !isAgent {
+	if !isAgentAuth(authMethod) {
 		return func() {}
 	}
 	return progress.FromCtx(ctx).RequestYubiKeyTouch(reason)
+}
+
+// isAgentAuth reports whether authMethod signs with the SSH agent, where each
+// git operation can cost a YubiKey touch. Agent-backed auth comes through
+// gossh.NewSSHAgentAuth as a *PublicKeysCallback. Anything else (PublicKeys,
+// HTTP BasicAuth) is file-backed or non-SSH and doesn't touch the card.
+func isAgentAuth(authMethod transport.AuthMethod) bool {
+	_, isAgent := authMethod.(*gossh.PublicKeysCallback)
+	return isAgent
 }
 
 // originShortName returns "owner/repo" for the given repo's origin
@@ -107,20 +116,48 @@ func originShortName(repo *goGit.Repository) string {
 // automatically, but GitHub doesn't, so we just print the URL and let
 // the operator click it.)
 func BuildPRCompareURL(repo *goGit.Repository, defaultBranch, featureBranch string) string {
-	remote, err := repo.Remote(goGit.DefaultRemoteName)
+	return buildPRCompareURL(repo, defaultBranch, featureBranch, false)
+}
+
+// buildPRCompareURL is BuildPRCompareURL that also takes the GitLab page when
+// onGitLab: glab was found logged in to the host, which a self-hosted GitLab's
+// name may not show.
+func buildPRCompareURL(repo *goGit.Repository, defaultBranch, featureBranch string, onGitLab bool) string {
+	originURL, err := originRemoteURL(repo)
 	if err != nil {
-		panic("BuildPRCompareURL: get origin remote: " + err.Error())
+		panic("BuildPRCompareURL: " + err.Error())
 	}
-	if len(remote.Config().URLs) == 0 {
-		panic("BuildPRCompareURL: origin remote has no URLs")
-	}
-	originURL := remote.Config().URLs[0]
 	parsed, err := repourl.Parse(originURL)
 	if err != nil {
 		panic("BuildPRCompareURL: parse origin URL " + originURL + ": " + err.Error())
 	}
+	return prCompareURL(parsed, defaultBranch, featureBranch, onGitLab)
+}
+
+// prCompareURL is the forge's "new pull request" page. GitLab's lives under
+// /-/merge_requests/new; GitHub and Gitea take /compare/base...head. Without a
+// CLI to say which forge it is, a host with "gitlab" in its name is GitLab.
+func prCompareURL(parsed *repourl.Parsed, defaultBranch, featureBranch string, onGitLab bool) string {
 	base := strings.TrimSuffix(parsed.AsHTTPsURL(), ".git")
+	if onGitLab || strings.Contains(parsed.HostName(), "gitlab") {
+		return base + "/-/merge_requests/new?" + url.Values{
+			"merge_request[source_branch]": {featureBranch},
+			"merge_request[target_branch]": {defaultBranch},
+		}.Encode()
+	}
 	return base + "/compare/" + defaultBranch + "..." + featureBranch
+}
+
+// originRemoteURL is the first URL of the origin remote.
+func originRemoteURL(repo *goGit.Repository) (string, error) {
+	remote, err := repo.Remote(goGit.DefaultRemoteName)
+	if err != nil {
+		return "", fmt.Errorf("get origin remote: %w", err)
+	}
+	if len(remote.Config().URLs) == 0 {
+		return "", errors.New("origin remote has no URLs")
+	}
+	return remote.Config().URLs[0], nil
 }
 
 // ParseURL is a thin wrapper over repourl.NewURL, kept here so callers
