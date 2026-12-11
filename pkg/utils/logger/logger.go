@@ -32,9 +32,15 @@ func CreateLogger(isDebugModeEnabled bool, writers []io.Writer) {
 		Level: stdoutLevel,
 	})
 
-	logger := slog.New(withContextualSlogAttributesHandler(
-		&multiHandler{handlers: []slog.Handler{fileHandler, stdoutHandler}},
-	))
+	// A new logger is a new run, so its failure report starts with no errors.
+	recordedErrors.Lock()
+	recordedErrors.errors = nil
+	recordedErrors.Unlock()
+
+	// The contextual attributes are added first, so the recorded errors carry them too.
+	logger := slog.New(withContextualSlogAttributesHandler(&errorRecorder{
+		handler: &multiHandler{handlers: []slog.Handler{fileHandler, stdoutHandler}},
+	}))
 	slog.SetDefault(logger)
 
 	// Route logrus output (used by k3d) to the log file.

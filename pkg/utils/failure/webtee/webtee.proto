@@ -1,0 +1,45 @@
+// Copyright 2026 Obmondo
+// SPDX-License-Identifier: Apache-2.0
+
+// The failure report kubeaid-cli sends to webtee, in obmondo-api-go. Its
+// pkg/webtee/logs.proto declares the same messages and method on the same
+// service, so the method path is /Webtee/SendFailureReport.
+//
+// Regenerate with `make generate-proto`.
+
+syntax = "proto3";
+
+option go_package = "github.com/Obmondo/kubeaid-cli/pkg/utils/failure/webtee";
+
+message FailureReport {
+  // The tool that failed, "kubeaid-cli".
+  string cli = 1;
+  string version = 2;
+  string os = 3;
+  string arch = 4;
+  // aws, azure, hetzner, byoh, bare-metal or local. Empty when the run
+  // failed before the config was read.
+  string provider = 5;
+  // The command, like "kubeaid-cli cluster bootstrap".
+  string command = 6;
+  // The step the run was on, like "Setting up the management cluster:
+  // Installing ArgoCD". Empty when no step had started.
+  string step = 7;
+  // The error the run stopped on, with secrets removed.
+  string error = 8;
+  // Errors logged earlier in the run, oldest first, with secrets removed.
+  // A Helm failure, for example, logs the status, events and logs of the
+  // Job it waited for.
+  repeated string details = 9;
+  // Optional, so we can ask about the failure and say when it's fixed.
+  string email = 10;
+}
+
+message FailureReportResponse {
+  // Shown to the user, to quote in an issue.
+  string id = 1;
+}
+
+service Webtee {
+  rpc SendFailureReport(FailureReport) returns (FailureReportResponse) {}
+}

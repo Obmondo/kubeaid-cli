@@ -62,6 +62,12 @@ run-generators: ## Generate config artifacts
 	@go run ./tools/generators/cmd \
 		./pkg/config/general.go ./pkg/config/secrets.go
 
+.PHONY: generate-proto
+generate-proto: ## Regenerate the failure report gRPC client (needs protoc, protoc-gen-go and protoc-gen-go-grpc)
+	@protoc --go_out=. --go_opt=paths=source_relative \
+		--go-grpc_out=. --go-grpc_opt=paths=source_relative \
+		pkg/utils/failure/webtee/webtee.proto
+
 .PHONY: fetch-k8s-eol
 fetch-k8s-eol: ## Refresh embedded K8s EOL data and the built-in K3s images
 	@./tools/generators/cmd/fetch-k8s-eol.sh

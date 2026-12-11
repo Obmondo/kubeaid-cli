@@ -29,6 +29,7 @@ The documentation is grouped by what you are trying to do.
 
 - [Configuration reference](reference/config-reference.md): every key of `general.yaml` and `secrets.yaml`, generated from the code
 - [Kubernetes version support](reference/kubernetes-version-support.md)
+- [Failure reports](reference/failure-reports.md): what kubeaid-cli saves and offers to send when a run fails
 
 ## Architecture
 

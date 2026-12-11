@@ -5,6 +5,7 @@ package main
 
 import (
 	"log/slog"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 
@@ -28,6 +29,14 @@ func main() {
 	// We want to disable this overriding behaviour and chain all the PersistentPreRuns.
 	// REFERENCE : https://github.com/spf13/cobra/pull/2044.
 	cobra.EnableTraverseRunHooks = true
+
+	// A crash is a bug, so it gets a failure report too. The stack says where it happened.
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("kubeaid-cli crashed", slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
+			failure.Exit()
+		}
+	}()
 
 	err := buildRootCmd().Execute()
 	if err != nil {

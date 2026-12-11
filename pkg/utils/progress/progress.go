@@ -112,6 +112,11 @@ type Bar struct {
 	currentDesc string
 	lastSubstep string
 
+	// running is the long-running substep InProgress last started. A finished Substep or a new
+	// major step clears it, but its release doesn't: a failure right after the release is still
+	// that substep's failure.
+	running string
+
 	// hasYubiKey is the cached "is a YubiKey-backed identity loaded
 	// in the SSH agent" check, run once at New(). Gates
 	// RequestYubiKeyTouch so a software-key-only agent (or no card
@@ -147,11 +152,13 @@ func New(description string) *Bar {
 		// stay in the terminal and show up when the output is copied.
 		progressbar.OptionUseANSICodes(true),
 	)
-	return &Bar{
+	b := &Bar{
 		bar:        bar,
 		writer:     pw,
 		hasYubiKey: detectYubiKeyInAgent(),
 	}
+	setActive(b)
+	return b
 }
 
 // Pause silences the bar's writes to stderr — including the spinner's
@@ -276,6 +283,7 @@ func (b *Bar) Describe(description string) {
 	}
 
 	b.clearAndRestartTimer()
+	b.running = ""
 	if b.currentDesc != "" {
 		// Blank line between sections; the underline is the section's
 		// own opener so we don't need a closing rule on the previous.
@@ -371,6 +379,7 @@ func (b *Bar) Substep(text string) {
 		line = withDuration(text, time.Since(b.lastProgressAt))
 	}
 	b.lastProgressAt = time.Now()
+	b.running = ""
 
 	b.clearAndRestartTimer()
 	fmt.Fprintln(os.Stderr,
@@ -404,6 +413,7 @@ func (b *Bar) InProgress(text string) (release func()) {
 	b.clearAndRestartTimer()
 	fmt.Fprintln(os.Stderr, substepIndent+inProgressGlyph+text)
 	b.lastSubstep = inProgressGlyph + text
+	b.running = text
 
 	return func() {
 		_ = b.bar.Clear()
