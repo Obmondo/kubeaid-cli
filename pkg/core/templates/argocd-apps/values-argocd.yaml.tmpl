@@ -1,10 +1,52 @@
 ---
-{{- if (gt (len .ExtraKnownHosts) 0) }}
+{{- /* Own the kubeaid AppProject in git (with kubeaid-agent role) when Obmondo
+       monitoring is on. The chart's kubeaidAppProject has no roles, and a
+       live-only API upsert drifts on the next Argo sync. Disable the chart
+       AppProject and ship the full object via extraObjects instead.
+       Project JWTs still come from create-token at bootstrap; seal them into
+       sealed-secrets/obmondo/argocd-project-role-kubeaid-agent.yaml. */}}
+{{- if .ObmondoMonitoring }}
+kubeaidAppProject:
+  enabled: false
+{{- end }}
+{{- if or (gt (len .ExtraKnownHosts) 0) .ObmondoMonitoring }}
 argo-cd:
+{{- if gt (len .ExtraKnownHosts) 0 }}
   configs:
     ssh:
       extraHosts: |
 {{- range $i, $extraKnownHost := $.ExtraKnownHosts }}
 {{- $extraKnownHost | nindent 8 }}
+{{- end }}
+{{- end }}
+{{- if .ObmondoMonitoring }}
+  extraObjects:
+    - apiVersion: argoproj.io/v1alpha1
+      kind: AppProject
+      metadata:
+        name: kubeaid
+        namespace: argocd
+      spec:
+        description: A list of Kubeaid ArgoCD applications
+        clusterResourceWhitelist:
+          - group: '*'
+            kind: '*'
+        destinations:
+          - name: '*'
+            namespace: '*'
+            server: '*'
+        namespaceResourceWhitelist:
+          - group: '*'
+            kind: '*'
+        sourceRepos:
+          - '*'
+        roles:
+          - name: kubeaid-agent
+            description: Role kubeaid-agent to perform necessary operations via KubeAid Agent
+            groups:
+              - kubeaid-agent
+            policies:
+              - p, proj:kubeaid:kubeaid-agent, applications, get, kubeaid/*, allow
+              - p, proj:kubeaid:kubeaid-agent, applications, sync, kubeaid/*, allow
 {{- end }}
 {{- end }}

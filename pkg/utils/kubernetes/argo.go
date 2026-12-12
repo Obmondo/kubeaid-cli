@@ -5,6 +5,8 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -95,9 +97,11 @@ func NewArgoCDAppManager(appClient ArgoCDAppClient, reconnect func(ctx context.C
 	}
 }
 
-// Installs the ArgoCD Helm chart and creates the root ArgoCD App.
-// Then creates and returns an ArgoCD Application client.
-func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient client.Client) error {
+// InstallAndSetupArgoCD installs the ArgoCD Helm chart and creates the root
+// ArgoCD App. When Obmondo monitoring is enabled it also upserts the
+// kubeaid-agent project role and returns the project JWT so callers can seal
+// it into kubeaid-config. The token is empty when monitoring is off.
+func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient client.Client) (string, error) {
 	slog.InfoContext(ctx, "Installing and setting up ArgoCD")
 
 	/*
@@ -117,7 +121,7 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 	}
 
 	if err := labelAppProjectCRDForHelm(ctx, clusterClient); err != nil {
-		return fmt.Errorf("failed updating AppProject CRD labels/annotations: %w", err)
+		return "", fmt.Errorf("failed updating AppProject CRD labels/annotations: %w", err)
 	}
 
 	// Install the ArgoCD Helm chart. Pass the rendered values-argocd.yaml
@@ -133,13 +137,13 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 		Values:      argoCDHelmValues(ctx, clusterDir),
 	})
 	if err != nil {
-		return fmt.Errorf("failed installing ArgoCD Helm chart: %w", err)
+		return "", fmt.Errorf("failed installing ArgoCD Helm chart: %w", err)
 	}
 
 	// Port-forward ArgoCD and create ArgoCD client.
 	argoCDClient, err := NewArgoCDClient(ctx, clusterClient)
 	if err != nil {
-		return fmt.Errorf("failed creating ArgoCD client: %w", err)
+		return "", fmt.Errorf("failed creating ArgoCD client: %w", err)
 	}
 
 	// Create the Kubernetes Secrets containing deploy keys,
@@ -148,13 +152,13 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 	if config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.Kubeaid != nil {
 		repoKubeaidSecretPath := path.Join(clusterDir, "sealed-secrets/argocd/repo-kubeaid.yaml")
 		if err := ApplyManifestFromFile(ctx, clusterClient, repoKubeaidSecretPath); err != nil {
-			return fmt.Errorf("failed applying repo-kubeaid secret: %w", err)
+			return "", fmt.Errorf("failed applying repo-kubeaid secret: %w", err)
 		}
 	}
 
 	repoKubeaidConfigSecretPath := path.Join(clusterDir, "sealed-secrets/argocd/repo-kubeaid-config.yaml")
 	if err := ApplyManifestFromFile(ctx, clusterClient, repoKubeaidConfigSecretPath); err != nil {
-		return fmt.Errorf("failed applying repo-kubeaid-config secret: %w", err)
+		return "", fmt.Errorf("failed applying repo-kubeaid-config secret: %w", err)
 	}
 
 	// Add CA bundle for accessing customer's git server to ArgoCD.
@@ -173,7 +177,7 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 			},
 		})
 		if err != nil {
-			return fmt.Errorf(
+			return "", fmt.Errorf(
 				"failed adding CA bundle for accessing customer's git server to ArgoCD: %w", err,
 			)
 		}
@@ -187,24 +191,27 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 	// Create the root ArgoCD App.
 	rootArgoCDAppPath := path.Join(clusterDir, "argocd-apps/templates/root.yaml")
 	if err := ApplyManifestFromFile(ctx, clusterClient, rootArgoCDAppPath); err != nil {
-		return fmt.Errorf("failed applying root ArgoCD app: %w", err)
+		return "", fmt.Errorf("failed applying root ArgoCD app: %w", err)
 	}
 	slog.InfoContext(ctx, "Created root ArgoCD app")
 
 	// When the user is an Obmondo customer, KubeAid Agent will get deployed to the cluster.
-	// We need to setup the ArgoCD account created for KubeAid Agent.
+	// Upsert the project role + JWT Secret live, and return the token so the
+	// caller can seal it into kubeaid-config (GitOps SoT for recoveries).
 	if (config.ParsedGeneralConfig.Obmondo != nil) &&
-		(config.ParsedGeneralConfig.Obmondo.Monitoring) {
+		config.ParsedGeneralConfig.Obmondo.Monitoring {
 
 		projectClientCloser, projectClient := argoCDClient.NewProjectClientOrDie()
 		defer projectClientCloser.Close()
 
-		if err := setupKubeAgentArgoCDProjectRole(ctx, projectClient, clusterClient); err != nil {
-			return fmt.Errorf("failed setting up KubeAid Agent ArgoCD project role: %w", err)
+		token, err := setupKubeAgentArgoCDProjectRole(ctx, projectClient, clusterClient)
+		if err != nil {
+			return "", fmt.Errorf("failed setting up KubeAid Agent ArgoCD project role: %w", err)
 		}
+		return token, nil
 	}
 
-	return nil
+	return "", nil
 }
 
 // Port-forwards the ArgoCD server and creates an ArgoCD client.
@@ -1208,10 +1215,10 @@ func (m *ArgoCDAppManager) isArgoCDAppSynced(ctx context.Context, name string, r
 	}
 }
 
-func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.ProjectServiceClient, clusterClient client.Client) error {
-	// We'll create a project token for the 'kubeaid-agent' role.
-	// And save it in the 'argocd-project-role-kubeaid-agent' Kubernetes Secret with token
-	// from where KubeAid Agent can pick it up.
+func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.ProjectServiceClient, clusterClient client.Client) (string, error) {
+	// Upsert the 'kubeaid-agent' project role, ensure a project JWT Secret
+	// exists in obmondo for the agent, and return the token so callers can
+	// seal it into kubeaid-config.
 	slog.InfoContext(ctx, "Setting up KubeAid Agent ArgoCD project role")
 
 	projectQuery := &project.ProjectQuery{
@@ -1221,7 +1228,7 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 	// Fetch 'kubeaid' project details
 	kubeAidProject, err := projectClient.Get(ctx, projectQuery)
 	if err != nil {
-		return fmt.Errorf("failed fetching KubeAid project details: %w", err)
+		return "", fmt.Errorf("failed fetching KubeAid project details: %w", err)
 	}
 
 	description := "Role kubeaid-agent to perform necessary operations via KubeAid Agent"
@@ -1259,19 +1266,44 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 	}
 	_, err = projectClient.Update(ctx, projectRequest)
 	if err != nil {
-		return fmt.Errorf("failed updating KubeAid project with KubeAid Agent role details: %w", err)
+		return "", fmt.Errorf("failed updating KubeAid project with KubeAid Agent role details: %w", err)
+	}
+
+	secretKey := types.NamespacedName{
+		Name:      constants.ArgoCDProjectRoleSecretName,
+		Namespace: constants.NamespaceObmondo,
+	}
+	existing := &coreV1.Secret{}
+	getErr := clusterClient.Get(ctx, secretKey, existing)
+	secretFound := getErr == nil
+	if getErr != nil && !k8sAPIErrors.IsNotFound(getErr) {
+		return "", fmt.Errorf("failed getting Kubernetes Secret %q in namespace %q: %w",
+			constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, getErr)
+	}
+	// Reuse the token only while this ArgoCD still lists it. A token sealed in
+	// kubeaid-config can come from another ArgoCD: the temporary management
+	// cluster, whose Sealed Secrets key the main cluster shares, or a cluster
+	// that was rebuilt. ArgoCD rejects those, so the agent would get 401s.
+	if secretFound {
+		token := string(existing.Data["token"])
+		if projectTokenRegistered(kubeAidProject, constants.ArgoCDRoleKubeAidAgent, token) {
+			slog.InfoContext(ctx, "Reusing existing KubeAid Agent ArgoCD project-role token Secret")
+			return token, nil
+		}
+		slog.InfoContext(ctx, "The KubeAid Agent token in the Secret isn't one this ArgoCD issued; creating a new one")
 	}
 
 	// Generate the 'kubeaid-agent' project token with no expiry.
-	// KubeAid Agent is then uses this token to perform sync operations.
+	// KubeAid Agent then uses this token to perform sync operations.
 	tokenRequest := &project.ProjectTokenCreateRequest{
 		Project: constants.ArgoCDProjectKubeAid,
 		Role:    constants.ArgoCDRoleKubeAidAgent,
 	}
 	tokenResponse, err := projectClient.CreateToken(ctx, tokenRequest)
 	if err != nil {
-		return fmt.Errorf("failed generating KubeAid project token for KubeAid Agent role: %w", err)
+		return "", fmt.Errorf("failed generating KubeAid project token for KubeAid Agent role: %w", err)
 	}
+	token := tokenResponse.GetToken()
 
 	// Store it in the 'argocd-project-role-kubeaid-agent' Kubernetes Secret in
 	// the agent's own namespace (obmondo). The agent reads this Secret at
@@ -1279,6 +1311,18 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 	// need to read it (it only validates the JWT signature when the token is
 	// presented), so the Secret legitimately belongs where its consumer runs.
 	// Pairs with the kubeaid chart's secret-reader Role in templates/rbac.yaml.
+	// The caller seals the same token into kubeaid-config, so Sealed Secrets
+	// doesn't put an old one back.
+	if secretFound {
+		existing.StringData = nil
+		existing.Data = map[string][]byte{"token": []byte(token)}
+		if err := clusterClient.Update(ctx, existing); err != nil {
+			return "", fmt.Errorf("failed updating Kubernetes Secret %q in namespace %q: %w",
+				constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
+		}
+		return token, nil
+	}
+
 	secretObj := &coreV1.Secret{
 		ObjectMeta: metaV1.ObjectMeta{
 			Name:      constants.ArgoCDProjectRoleSecretName,
@@ -1289,19 +1333,62 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 		},
 
 		StringData: map[string]string{
-			"token": tokenResponse.GetToken(),
+			"token": token,
 		},
 	}
-	err = clusterClient.Create(ctx, secretObj, &client.CreateOptions{})
-	if k8sAPIErrors.IsAlreadyExists(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("failed creating Kubernetes Secret %q in namespace %q: %w",
-			constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
+	if err := clusterClient.Create(ctx, secretObj, &client.CreateOptions{}); err != nil {
+		// AlreadyExists means Sealed Secrets wrote it from kubeaid-config just now.
+		// Our new token is the one this ArgoCD knows, so it wins.
+		if !k8sAPIErrors.IsAlreadyExists(err) {
+			return "", fmt.Errorf("failed creating Kubernetes Secret %q in namespace %q: %w",
+				constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
+		}
+		if readErr := clusterClient.Get(ctx, secretKey, existing); readErr != nil {
+			return "", fmt.Errorf("failed reading Kubernetes Secret %q after AlreadyExists: %w",
+				constants.ArgoCDProjectRoleSecretName, readErr)
+		}
+		existing.StringData = nil
+		existing.Data = map[string][]byte{"token": []byte(token)}
+		if err := clusterClient.Update(ctx, existing); err != nil {
+			return "", fmt.Errorf("failed updating Kubernetes Secret %q in namespace %q: %w",
+				constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
+		}
 	}
 
-	return nil
+	return token, nil
+}
+
+// projectTokenRegistered reports whether proj still lists token for role, the
+// check ArgoCD itself makes before it accepts a project token: by the token's
+// id, or by its issue time for older tokens.
+func projectTokenRegistered(proj *argoCDV1Aplha1.AppProject, role, token string) bool {
+	if proj == nil || token == "" {
+		return false
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		ID       string `json:"jti"`
+		IssuedAt int64  `json:"iat"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return false
+	}
+	issuedAt := claims.IssuedAt
+	if issuedAt == 0 {
+		issuedAt = -1
+	}
+	if _, _, err := proj.GetJWTToken(role, issuedAt, claims.ID); err == nil {
+		return true
+	}
+	_, _, err = proj.GetJWTTokenFromSpec(role, issuedAt, claims.ID)
+	return err == nil
 }
 
 // upsertProjectRole returns roles with role replacing any entry whose
