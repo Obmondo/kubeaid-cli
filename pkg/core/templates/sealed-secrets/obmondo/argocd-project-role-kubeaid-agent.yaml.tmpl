@@ -7,4 +7,4 @@ metadata:
     kubeaid.io/managed-by: kubeaid
 type: Opaque
 stringData:
-  token: {{ .ArgoCDProjectRoleToken }}
+  token: {{ .ArgoCDProjectRoleToken | quote }}

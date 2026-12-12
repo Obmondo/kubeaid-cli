@@ -5,6 +5,8 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -197,7 +199,7 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 	// Upsert the project role + JWT Secret live, and return the token so the
 	// caller can seal it into kubeaid-config (GitOps SoT for recoveries).
 	if (config.ParsedGeneralConfig.Obmondo != nil) &&
-		(config.ParsedGeneralConfig.Obmondo.Monitoring) {
+		config.ParsedGeneralConfig.Obmondo.Monitoring {
 
 		projectClientCloser, projectClient := argoCDClient.NewProjectClientOrDie()
 		defer projectClientCloser.Close()
@@ -1273,14 +1275,22 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 	}
 	existing := &coreV1.Secret{}
 	getErr := clusterClient.Get(ctx, secretKey, existing)
-	if getErr == nil {
-		if token := string(existing.Data["token"]); token != "" {
+	secretFound := getErr == nil
+	if getErr != nil && !k8sAPIErrors.IsNotFound(getErr) {
+		return "", fmt.Errorf("failed getting Kubernetes Secret %q in namespace %q: %w",
+			constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, getErr)
+	}
+	// Reuse the token only while this ArgoCD still lists it. A token sealed in
+	// kubeaid-config can come from another ArgoCD: the temporary management
+	// cluster, whose Sealed Secrets key the main cluster shares, or a cluster
+	// that was rebuilt. ArgoCD rejects those, so the agent would get 401s.
+	if secretFound {
+		token := string(existing.Data["token"])
+		if projectTokenRegistered(kubeAidProject, constants.ArgoCDRoleKubeAidAgent, token) {
 			slog.InfoContext(ctx, "Reusing existing KubeAid Agent ArgoCD project-role token Secret")
 			return token, nil
 		}
-	} else if !k8sAPIErrors.IsNotFound(getErr) {
-		return "", fmt.Errorf("failed getting Kubernetes Secret %q in namespace %q: %w",
-			constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, getErr)
+		slog.InfoContext(ctx, "The KubeAid Agent token in the Secret isn't one this ArgoCD issued; creating a new one")
 	}
 
 	// Generate the 'kubeaid-agent' project token with no expiry.
@@ -1301,6 +1311,18 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 	// need to read it (it only validates the JWT signature when the token is
 	// presented), so the Secret legitimately belongs where its consumer runs.
 	// Pairs with the kubeaid chart's secret-reader Role in templates/rbac.yaml.
+	// The caller seals the same token into kubeaid-config, so Sealed Secrets
+	// doesn't put an old one back.
+	if secretFound {
+		existing.StringData = nil
+		existing.Data = map[string][]byte{"token": []byte(token)}
+		if err := clusterClient.Update(ctx, existing); err != nil {
+			return "", fmt.Errorf("failed updating Kubernetes Secret %q in namespace %q: %w",
+				constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
+		}
+		return token, nil
+	}
+
 	secretObj := &coreV1.Secret{
 		ObjectMeta: metaV1.ObjectMeta{
 			Name:      constants.ArgoCDProjectRoleSecretName,
@@ -1314,26 +1336,59 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 			"token": token,
 		},
 	}
-	err = clusterClient.Create(ctx, secretObj, &client.CreateOptions{})
-	if k8sAPIErrors.IsAlreadyExists(err) {
-		// Race: another writer created it between Get and Create. Prefer the
-		// live Secret so we seal what the agent will actually read.
+	if err := clusterClient.Create(ctx, secretObj, &client.CreateOptions{}); err != nil {
+		// AlreadyExists means Sealed Secrets wrote it from kubeaid-config just now.
+		// Our new token is the one this ArgoCD knows, so it wins.
+		if !k8sAPIErrors.IsAlreadyExists(err) {
+			return "", fmt.Errorf("failed creating Kubernetes Secret %q in namespace %q: %w",
+				constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
+		}
 		if readErr := clusterClient.Get(ctx, secretKey, existing); readErr != nil {
 			return "", fmt.Errorf("failed reading Kubernetes Secret %q after AlreadyExists: %w",
 				constants.ArgoCDProjectRoleSecretName, readErr)
 		}
-		if existingToken := string(existing.Data["token"]); existingToken != "" {
-			return existingToken, nil
+		existing.StringData = nil
+		existing.Data = map[string][]byte{"token": []byte(token)}
+		if err := clusterClient.Update(ctx, existing); err != nil {
+			return "", fmt.Errorf("failed updating Kubernetes Secret %q in namespace %q: %w",
+				constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
 		}
-		return "", fmt.Errorf("Kubernetes Secret %q exists but has no token key",
-			constants.ArgoCDProjectRoleSecretName)
-	}
-	if err != nil {
-		return "", fmt.Errorf("failed creating Kubernetes Secret %q in namespace %q: %w",
-			constants.ArgoCDProjectRoleSecretName, constants.NamespaceObmondo, err)
 	}
 
 	return token, nil
+}
+
+// projectTokenRegistered reports whether proj still lists token for role, the
+// check ArgoCD itself makes before it accepts a project token: by the token's
+// id, or by its issue time for older tokens.
+func projectTokenRegistered(proj *argoCDV1Aplha1.AppProject, role, token string) bool {
+	if proj == nil || token == "" {
+		return false
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		ID       string `json:"jti"`
+		IssuedAt int64  `json:"iat"`
+	}
+	if json.Unmarshal(payload, &claims) != nil {
+		return false
+	}
+	issuedAt := claims.IssuedAt
+	if issuedAt == 0 {
+		issuedAt = -1
+	}
+	if _, _, err := proj.GetJWTToken(role, issuedAt, claims.ID); err == nil {
+		return true
+	}
+	_, _, err = proj.GetJWTTokenFromSpec(role, issuedAt, claims.ID)
+	return err == nil
 }
 
 // upsertProjectRole returns roles with role replacing any entry whose

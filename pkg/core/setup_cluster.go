@@ -259,17 +259,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	assert.AssertErrNil(ctx, err, "Failed installing and setting up ArgoCD")
 	bar.Substep("Installed and configured ArgoCD")
 
-	// Seal the project-role JWT into kubeaid-config before the secrets app
-	// syncs, so GitOps owns the Secret the agent reads (not only the live
-	// Create from InstallAndSetupArgoCD).
-	if projectRoleToken != "" {
-		SetupKubeAidConfig(ctx, SetupKubeAidConfigArgs{
-			CreateDevEnvArgs:       args.CreateDevEnvArgs,
-			GitAuthMethod:          args.GitAuthMethod,
-			ArgoCDProjectRoleToken: projectRoleToken,
-		})
-		bar.Substep("Sealed kubeaid-agent ArgoCD project-role token into kubeaid-config")
-	}
+	sealProjectRoleToken(ctx, args, projectRoleToken)
 
 	// Create the capi-cluster / capi-cluster-<customer-id> namespace, where the 'cloud-credentials'
 	// Kubernetes Secret will get created.
@@ -836,4 +826,28 @@ func managementClusterRootChildResources() []*argoCDV1Alpha1.SyncOperationResour
 		})
 	}
 	return resources
+}
+
+// sealProjectRoleToken seals the kubeaid-agent project-role JWT into kubeaid-config
+// before the secrets app syncs, so GitOps owns the Secret the agent reads, not only
+// the live one InstallAndSetupArgoCD created. The token is empty when Obmondo
+// monitoring is off.
+func sealProjectRoleToken(ctx context.Context, args SetupClusterArgs, token string) {
+	if token == "" || !sealsProjectRoleToken(args.ClusterType, globals.CloudProviderName) {
+		return
+	}
+	SetupKubeAidConfig(ctx, SetupKubeAidConfigArgs{
+		CreateDevEnvArgs:       args.CreateDevEnvArgs,
+		GitAuthMethod:          args.GitAuthMethod,
+		ArgoCDProjectRoleToken: token,
+	})
+	progress.FromCtx(ctx).Substep("Sealed kubeaid-agent ArgoCD project-role token into kubeaid-config")
+}
+
+// sealsProjectRoleToken reports whether this cluster's kubeaid-agent token goes into
+// kubeaid-config. A cloud bootstrap's management cluster is temporary: its ArgoCD
+// issued the token, so the main cluster's ArgoCD would reject it, and sealing it
+// costs an extra pull request. On Local, the management cluster is the cluster.
+func sealsProjectRoleToken(clusterType, provider string) bool {
+	return clusterType != constants.ClusterTypeManagement || provider == constants.CloudProviderLocal
 }

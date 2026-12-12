@@ -5,6 +5,8 @@ package kubernetes
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -152,6 +154,10 @@ func appProjectCRD() *apiextensionsv1.CustomResourceDefinition {
 type fakeProjectServiceClient struct {
 	createResp *argoCDV1Alpha1.AppProject
 	createErr  error
+	// getResp is what Get returns; newToken is what CreateToken issues.
+	getResp      *argoCDV1Alpha1.AppProject
+	newToken     string
+	tokensIssued int
 }
 
 func (f *fakeProjectServiceClient) Create(_ context.Context, _ *project.ProjectCreateRequest, _ ...grpc.CallOption) (*argoCDV1Alpha1.AppProject, error) {
@@ -159,7 +165,8 @@ func (f *fakeProjectServiceClient) Create(_ context.Context, _ *project.ProjectC
 }
 
 func (f *fakeProjectServiceClient) CreateToken(context.Context, *project.ProjectTokenCreateRequest, ...grpc.CallOption) (*project.ProjectTokenResponse, error) {
-	return nil, nil
+	f.tokensIssued++
+	return &project.ProjectTokenResponse{Token: f.newToken}, nil
 }
 
 func (f *fakeProjectServiceClient) DeleteToken(context.Context, *project.ProjectTokenDeleteRequest, ...grpc.CallOption) (*project.EmptyResponse, error) {
@@ -175,7 +182,7 @@ func (f *fakeProjectServiceClient) GetDetailedProject(context.Context, *project.
 }
 
 func (f *fakeProjectServiceClient) Get(context.Context, *project.ProjectQuery, ...grpc.CallOption) (*argoCDV1Alpha1.AppProject, error) {
-	return nil, nil
+	return f.getResp, nil
 }
 
 func (f *fakeProjectServiceClient) GetGlobalProjects(context.Context, *project.ProjectQuery, ...grpc.CallOption) (*project.GlobalProjectsResponse, error) {
@@ -1440,4 +1447,89 @@ func TestSyncAllArgoCDAppsReportsEachAppOnce(t *testing.T) {
 	assert.Equal(t, map[string]bool{
 		constants.ArgoCDAppRoot: true, constants.ArgoCDAppSealedSecrets: true, "app-a": true,
 	}, mgr.reported)
+}
+
+// projectToken builds an ArgoCD project token with the given id and issue time.
+// Only the claims matter here: ArgoCD checks the signature, kubeaid-cli doesn't.
+func projectToken(t *testing.T, id string, issuedAt int64) string {
+	t.Helper()
+	claims, err := json.Marshal(map[string]any{"jti": id, "iat": issuedAt, "sub": "proj:kubeaid:kubeaid-agent"})
+	require.NoError(t, err)
+	return "eyJhbGciOiJIUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(claims) + ".signature"
+}
+
+// kubeaidProjectIssued is the kubeaid project as an ArgoCD that issued one kubeaid-agent token sees it.
+func kubeaidProjectIssued(id string, issuedAt int64) *argoCDV1Alpha1.AppProject {
+	return &argoCDV1Alpha1.AppProject{
+		ObjectMeta: metaV1.ObjectMeta{Name: constants.ArgoCDProjectKubeAid},
+		Status: argoCDV1Alpha1.AppProjectStatus{JWTTokensByRole: map[string]argoCDV1Alpha1.JWTTokens{
+			constants.ArgoCDRoleKubeAidAgent: {Items: []argoCDV1Alpha1.JWTToken{{ID: id, IssuedAt: issuedAt}}},
+		}},
+	}
+}
+
+func TestProjectTokenRegistered(t *testing.T) {
+	proj := kubeaidProjectIssued("token-1", 1700000000)
+
+	assert.True(t, projectTokenRegistered(proj, constants.ArgoCDRoleKubeAidAgent, projectToken(t, "token-1", 1700000000)))
+	assert.True(t, projectTokenRegistered(proj, constants.ArgoCDRoleKubeAidAgent, projectToken(t, "", 1700000000)),
+		"an older token without an id is matched by its issue time")
+	assert.False(t, projectTokenRegistered(proj, constants.ArgoCDRoleKubeAidAgent, projectToken(t, "other", 1600000000)),
+		"a token another ArgoCD issued")
+	assert.False(t, projectTokenRegistered(proj, "other-role", projectToken(t, "token-1", 1700000000)))
+	assert.False(t, projectTokenRegistered(proj, constants.ArgoCDRoleKubeAidAgent, "not-a-jwt"))
+	assert.False(t, projectTokenRegistered(proj, constants.ArgoCDRoleKubeAidAgent, ""))
+	assert.False(t, projectTokenRegistered(nil, constants.ArgoCDRoleKubeAidAgent, projectToken(t, "token-1", 1700000000)))
+}
+
+func TestSetupKubeAgentArgoCDProjectRole_Token(t *testing.T) {
+	issued := projectToken(t, "token-1", 1700000000)
+	fresh := projectToken(t, "token-2", 1800000000)
+	secretKey := types.NamespacedName{Name: constants.ArgoCDProjectRoleSecretName, Namespace: constants.NamespaceObmondo}
+	secretWith := func(token string) *coreV1.Secret {
+		return &coreV1.Secret{
+			ObjectMeta: metaV1.ObjectMeta{Name: secretKey.Name, Namespace: secretKey.Namespace},
+			Data:       map[string][]byte{"token": []byte(token)},
+		}
+	}
+
+	tests := []struct {
+		name       string
+		secret     *coreV1.Secret
+		wantToken  string
+		wantIssued int
+	}{
+		{name: "no Secret yet: issues a token and creates it", wantToken: fresh, wantIssued: 1},
+		{name: "Secret holds a token this ArgoCD issued: reused", secret: secretWith(issued), wantToken: issued},
+		{
+			name:       "Secret holds a token from another ArgoCD: replaced",
+			secret:     secretWith(projectToken(t, "from-the-management-cluster", 1600000000)),
+			wantToken:  fresh,
+			wantIssued: 1,
+		},
+		{name: "Secret with no token: replaced", secret: secretWith(""), wantToken: fresh, wantIssued: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			builder := crFake.NewClientBuilder().WithScheme(newTestScheme(t))
+			if tt.secret != nil {
+				builder = builder.WithObjects(tt.secret)
+			}
+			clusterClient := builder.Build()
+			projectClient := &fakeProjectServiceClient{getResp: kubeaidProjectIssued("token-1", 1700000000), newToken: fresh}
+
+			token, err := setupKubeAgentArgoCDProjectRole(context.Background(), projectClient, clusterClient)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantToken, token)
+			assert.Equal(t, tt.wantIssued, projectClient.tokensIssued)
+			got := &coreV1.Secret{}
+			require.NoError(t, clusterClient.Get(context.Background(), secretKey, got))
+			stored := string(got.Data["token"])
+			if stored == "" {
+				stored = got.StringData["token"]
+			}
+			assert.Equal(t, tt.wantToken, stored, "the agent reads the same token that gets sealed")
+		})
+	}
 }
