@@ -17,8 +17,8 @@ import (
 	"github.com/schollz/progressbar/v3"
 	"golang.org/x/crypto/ssh/agent"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 // pausableWriter wraps an io.Writer with a runtime mute switch. While

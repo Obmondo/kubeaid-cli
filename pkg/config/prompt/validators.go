@@ -1,7 +1,7 @@
 // Copyright 2026 Obmondo
 // SPDX-License-Identifier: Apache-2.0
 
-// Package validate holds the field-level validators kubeaid-cli's
+// Package validate holds the field-level validators portlibre's
 // interactive prompt runs at input time, exported so a consumer that
 // isn't a terminal (the Obmondo add-cluster web form) can enforce the
 // same rules — e.g. the Hetzner vSwitch VLAN ID range, the cluster name
@@ -22,9 +22,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/validate"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
+	"github.com/Obmondo/portlibre/pkg/config/clusterdir"
+	"github.com/Obmondo/portlibre/pkg/config/validate"
+	repourl "github.com/Obmondo/portlibre/pkg/repository/url"
 )
 
 // ErrRequired is returned by NonEmpty when the input is empty.

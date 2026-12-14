@@ -13,12 +13,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner"
-	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner/storageplan"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/commandexecutor"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/storageplanner"
+	"github.com/Obmondo/portlibre/pkg/storageplanner/storageplan"
+	"github.com/Obmondo/portlibre/pkg/utils/commandexecutor"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
 )
 
 func (h *Hetzner) GenerateStoragePlans(ctx context.Context, hetznerConfig *config.HetznerConfig) error {
@@ -130,7 +130,7 @@ func (h *Hetzner) GenerateStoragePlans(ctx context.Context, hetznerConfig *confi
 // every boot, so the same two physical disks can come back as
 // (nvme0n1, nvme1n1) on one boot and (nvme1n1, nvme0n1) on the next.
 // Persisting WWNs in that volatile order made the rendered chart
-// values churn on every kubeaid-cli re-run — the operator saw a
+// values churn on every portlibre re-run — the operator saw a
 // noisy `- foo / + bar` diff against kubeaid-config that was a pure
 // reordering with no semantic change. CAPH reads the list as a set
 // (the WWNs are joined with "|" inside the RAID block), so sorting

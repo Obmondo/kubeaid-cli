@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner/storageplan"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/commandexecutor"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/storageplanner/storageplan"
+	"github.com/Obmondo/portlibre/pkg/utils/commandexecutor"
 )
 
 // Generates storage plan for the intended server.
@@ -52,7 +52,7 @@ func allocateStoragePlan(
 	})
 	if err != nil {
 		return nil, fmt.Errorf(
-			"kubeaid-cli requires 2 disks per server for the RAID-1 OS volume + ZFS mirror "+
+			"portlibre requires 2 disks per server for the RAID-1 OS volume + ZFS mirror "+
 				"but couldn't find 2 suitable for OS installation (%d GB each) — %s. "+
 				"If this is a single-disk Hetzner SKU, order a 2-disk SKU or attach an extra drive via Robot",
 			osSize, describeDisks(disks))
@@ -84,7 +84,7 @@ func allocateStoragePlan(
 }
 
 // describeDisks renders a one-line dump of every disk the planner
-// considered, so the operator can see exactly what kubeaid-cli saw on
+// considered, so the operator can see exactly what portlibre saw on
 // the box when allocation failed. Format: "scanned N disk(s): <name>
 // (<type>, <size> GB, <free> GB free); …" — short on purpose since
 // it's appended to an already-wrapped error.
@@ -95,7 +95,7 @@ func allocateStoragePlan(
 // that's filtered out as DiskTypeUnknown — see getDisks).
 func describeDisks(disks []*storageplan.Disk) string {
 	if len(disks) == 0 {
-		return "scanned 0 disks (lsblk found nothing kubeaid-cli recognises as HDD / SSD / NVMe — check the host's block-device inventory)"
+		return "scanned 0 disks (lsblk found nothing portlibre recognises as HDD / SSD / NVMe — check the host's block-device inventory)"
 	}
 	parts := make([]string, 0, len(disks))
 	for _, d := range disks {
@@ -225,9 +225,9 @@ func getDisks(
 
 	// Log the raw lsblk output BEFORE filtering. The
 	// allocate-storage-plan error path otherwise hides single-disk
-	// surprises (operator believes the box has 2 disks; kubeaid-cli
+	// surprises (operator believes the box has 2 disks; portlibre
 	// silently dropped one as DiskTypeUnknown because it had a
-	// transport kubeaid-cli doesn't recognise yet, like usb / sas /
+	// transport portlibre doesn't recognise yet, like usb / sas /
 	// virtio under a vendor-customised SKU).
 	if len(lsblkOutput.BlockDevices) == 0 {
 		slog.WarnContext(ctx, "lsblk returned no block devices",
@@ -294,7 +294,7 @@ func getDisks(
 	// log without needing --debug. If allocateStoragePlan later fails
 	// to find 2 suitable disks, the error message itself echoes the
 	// same per-disk facts; logging here covers the success-but-still-
-	// curious case ("what did kubeaid-cli actually pick from?") and
+	// curious case ("what did portlibre actually pick from?") and
 	// gives operators a quick before/after view across multiple bootstrap
 	// attempts.
 	slog.InfoContext(ctx, "Scanned server disks",

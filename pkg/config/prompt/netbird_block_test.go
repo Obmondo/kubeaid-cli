@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 func TestNetBirdBlockEnabled(t *testing.T) {

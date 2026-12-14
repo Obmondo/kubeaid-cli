@@ -8,9 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	configSetup "github.com/Obmondo/kubeaid-cli/pkg/config/setup"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	configSetup "github.com/Obmondo/portlibre/pkg/config/setup"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils"
 )
 
 var DevenvCmd = &cobra.Command{

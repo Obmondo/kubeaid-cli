@@ -3,9 +3,9 @@ COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
 LDFLAGS := -s -w \
-	-X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Version=$(VERSION) \
-	-X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Commit=$(COMMIT) \
-	-X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Date=$(BUILD_DATE)
+	-X github.com/Obmondo/portlibre/cmd/kubeaid-core/root/version.Version=$(VERSION) \
+	-X github.com/Obmondo/portlibre/cmd/kubeaid-core/root/version.Commit=$(COMMIT) \
+	-X github.com/Obmondo/portlibre/cmd/kubeaid-core/root/version.Date=$(BUILD_DATE)
 
 MANAGEMENT_CLUSTER_NAME := kubeaid-bootstrapper
 
@@ -104,8 +104,8 @@ check-vulns: ## Fail on known vulnerable functions in the release binaries, outs
 	@./tools/govulncheck/check.sh
 
 .PHONY: build
-build: ## Build kubeaid-cli binary
-	@CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o ./build/kubeaid-cli ./cmd/kubeaid-cli
+build: ## Build portlibre binary
+	@CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o ./build/portlibre ./cmd/portlibre
 
 .PHONY: build-storagectl
 build-storagectl: ## Build kubeaid-storagectl binary

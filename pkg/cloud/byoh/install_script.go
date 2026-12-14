@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"text/template"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 //go:embed templates/install-agent.sh.tmpl

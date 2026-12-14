@@ -10,7 +10,7 @@ normally uses as a temporary management cluster is the cluster you end up
 with.
 
 <p align="center">
-  <a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f"><img src="../images/kubeaid-cli-local-demo.gif" width="900" alt="This guide from start to finish: config generate adds the deploy keys with gh, config check passes, cluster bootstrap opens and merges its pull request, and cluster status shows every app Synced and Healthy"></a>
+  <a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f"><img src="../images/portlibre-local-demo.gif" width="900" alt="This guide from start to finish: config generate adds the deploy keys with gh, config check passes, cluster bootstrap opens and merges its pull request, and cluster status shows every app Synced and Healthy"></a>
 </p>
 
 <p align="center"><sub>This guide from start to finish, with the waits sped up.
@@ -22,10 +22,10 @@ with.
   memory for the cluster.
 - `kubectl` is installed. The CLI doesn't need it, but
   [step 5](#5-use-the-cluster) does.
-- KubeAid CLI is installed (see [Installation](../../README.md#installation)):
+- PortLibre is installed (see [Installation](../../README.md#installation)):
 
   ```sh
-  kubeaid-cli version
+  portlibre version
   ```
 
 - You have a GitHub account.
@@ -49,7 +49,7 @@ config of the demo stay together:
 ```sh
 export DEMO_DIR="$HOME/kubeaid-local-demo"
 
-kubeaid-cli config generate --configs-directory "$DEMO_DIR"
+portlibre config generate --configs-directory "$DEMO_DIR"
 ```
 
 Before the first question, `config generate` checks Docker and `kubectl`, and
@@ -105,7 +105,7 @@ cluster:
 
 ### Which K3s image the cluster runs
 
-The `local` provider runs [K3s](https://k3s.io/). kubeaid-cli carries one
+The `local` provider runs [K3s](https://k3s.io/). portlibre carries one
 `rancher/k3s` image for each Kubernetes minor version it supports, and the
 Kubernetes version question lists those. The default is the newest minor
 version but one. Bootstrap runs the built-in image for the minor version in
@@ -114,8 +114,8 @@ version but one. Bootstrap runs the built-in image for the minor version in
 If `cluster.k8sVersion` names another patch of that minor version, the cluster
 runs the built-in patch, and bootstrap says so when it creates the cluster. If
 the minor version isn't built in, bootstrap stops before it creates the
-cluster and lists the versions this kubeaid-cli runs. A cluster that already
-exists is reused as it is. Newer images come with newer kubeaid-cli releases.
+cluster and lists the versions this portlibre runs. A cluster that already
+exists is reused as it is. Newer images come with newer portlibre releases.
 
 ## 3. Add the deploy keys
 
@@ -141,13 +141,13 @@ CD key can push. See [Git and SSH keys](git-ssh-keys.md) for the details.
 ## 4. Bootstrap
 
 ```sh
-kubeaid-cli cluster bootstrap --configs-directory "$DEMO_DIR"
+portlibre cluster bootstrap --configs-directory "$DEMO_DIR"
 ```
 
 Pass `--configs-directory` here, and to every later command, as the "Next steps"
 list printed by `config generate` does. Without it the CLI looks for
-configs saved under `~/.config/kubeaid-cli/` (macOS:
-`~/Library/Application Support/kubeaid-cli/`) instead. With none it stops,
+configs saved under `~/.config/portlibre/` (macOS:
+`~/Library/Application Support/portlibre/`) instead. With none it stops,
 and with several it lists them and stops. With exactly one it uses that
 cluster instead of yours, printing
 `Using cluster "<name>" — the only one with a saved config`.
@@ -228,16 +228,16 @@ The address is set when the cluster is created. An existing cluster keeps
 its address, and the closing panel says so. To change it, delete the cluster
 and bootstrap again.
 
-`kubeaid-cli cluster test` does not apply to a local cluster: it runs Cilium
+`portlibre cluster test` does not apply to a local cluster: it runs Cilium
 connectivity tests against a provisioned main cluster.
 
 ## 6. Clean up
 
 ```sh
-kubeaid-cli cluster delete management --configs-directory "$DEMO_DIR"
+portlibre cluster delete management --configs-directory "$DEMO_DIR"
 ```
 
-`kubeaid-cli` asks before it deletes the K3D cluster, then asks again before
+`portlibre` asks before it deletes the K3D cluster, then asks again before
 it deletes the K3D cluster's kubeconfigs and config. Add `--yes` to delete
 both without asking.
 
@@ -261,8 +261,8 @@ rm ~/.ssh/kubeaid-demo-argocd ~/.ssh/kubeaid-demo-argocd.pub \
 | `no config source` | `cluster bootstrap` was run without `--configs-directory "$DEMO_DIR"`. With exactly one other saved config there is no error: the CLI uses that cluster instead. See [4. Bootstrap](#4-bootstrap) |
 | `useSSHAgent=true but SSH_AUTH_SOCK is unset` | The config pushes with your SSH agent, and bootstrap is running without one. Start the agent, or set `git.useSSHAgent: false` and `git.privateKeyFilePath` to a push key in `general.yaml` |
 | `ArgoCD's deploy key can't read …` | The `argocd` key isn't on the repository. See [3. Add the deploy keys](#3-add-the-deploy-keys) |
-| `kubeaid-cli can't push to …` | The `push` key isn't on the repository, or has **Allow write access** off. GitHub can't change that on an existing key: delete it and add it again with the box ticked |
-| `this kubeaid-cli runs Kubernetes … on Local` | The minor version in `cluster.k8sVersion` isn't built into this kubeaid-cli. Set it to one of the listed versions, or update kubeaid-cli. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
+| `portlibre can't push to …` | The `push` key isn't on the repository, or has **Allow write access** off. GitHub can't change that on an existing key: delete it and add it again with the box ticked |
+| `this portlibre runs Kubernetes … on Local` | The minor version in `cluster.k8sVersion` isn't built into this portlibre. Set it to one of the listed versions, or update portlibre. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
 | `✗ Commit … isn't on "<branch>" yet` after you merged | The pull request was merged with **Squash and merge** or **Rebase and merge**, so the CLI's commit never reaches the default branch. Merge with **Create a merge commit** |
 | `ssh: unable to authenticate` while cloning or pushing | GitHub doesn't accept the push key. See [Git and SSH keys](git-ssh-keys.md) |
 

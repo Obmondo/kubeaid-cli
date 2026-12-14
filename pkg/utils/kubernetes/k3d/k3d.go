@@ -28,15 +28,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/portlibre/pkg/cloud/azure"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/config/parser"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
+	templateUtils "github.com/Obmondo/portlibre/pkg/utils/templates"
 )
 
 //go:embed templates/*
@@ -530,15 +530,15 @@ func deleteK3DClusterWithRuntime(ctx context.Context, name string, rt K3DRuntime
 	return nil
 }
 
-// builtInK3sImagesFn returns the K3s images built into kubeaid-cli. Tests replace it.
+// builtInK3sImagesFn returns the K3s images built into portlibre. Tests replace it.
 var builtInK3sImagesFn = parser.BuiltInK3sImages
 
 // k8sVersionPattern matches K8s versions like v1.36.7, capturing the minor version, 1.36.
 var k8sVersionPattern = regexp.MustCompile(`^v(\d+\.\d+)\.\d+$`)
 
 // getK3sImage returns the rancher/k3s tag the K3D cluster runs. On Local, that's the image built
-// into kubeaid-cli for cluster.k8sVersion's minor version, with a note to show when it runs
-// another patch. A minor version without one is an error listing the versions this kubeaid-cli
+// into portlibre for cluster.k8sVersion's minor version, with a note to show when it runs
+// another patch. A minor version without one is an error listing the versions this portlibre
 // runs. Elsewhere the K3D cluster is the temporary management cluster, with its pinned image.
 func getK3sImage(ctx context.Context) (tag, note string, err error) {
 	if globals.CloudProviderName != constants.CloudProviderLocal {
@@ -557,12 +557,12 @@ func getK3sImage(ctx context.Context) (tag, note string, err error) {
 	}
 	image, ok := images[minorVersion]
 	if !ok {
-		return "", "", fmt.Errorf("this kubeaid-cli runs Kubernetes %s on Local; "+
-			"set cluster.k8sVersion to one of them, or update kubeaid-cli", joinK8sVersions(images))
+		return "", "", fmt.Errorf("this portlibre runs Kubernetes %s on Local; "+
+			"set cluster.k8sVersion to one of them, or update portlibre", joinK8sVersions(images))
 	}
 
 	if image.K8sVersion != k8sVersion {
-		note = fmt.Sprintf("Running Kubernetes %s, the %s patch built into kubeaid-cli (general.yaml says %s)",
+		note = fmt.Sprintf("Running Kubernetes %s, the %s patch built into portlibre (general.yaml says %s)",
 			image.K8sVersion, "v"+minorVersion, k8sVersion)
 		slog.InfoContext(ctx, "Running another patch of the K8s minor version general.yaml asks for",
 			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", image.Tag))

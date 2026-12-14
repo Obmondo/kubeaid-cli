@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/portlibre/pkg/render"
 )
 
 func TestHetznerPrompter_SummaryLines(t *testing.T) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Checks a host before kubeaid-cli puts the BYOH agent on it. Prints one "PROBLEM: ..." line per
+# Checks a host before portlibre puts the BYOH agent on it. Prints one "PROBLEM: ..." line per
 # failed check and always exits 0, so every problem is reported in one go.
-# Rendered by kubeaid-cli (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
+# Rendered by portlibre (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
 set -u
 
 problem() { echo "PROBLEM: $*"; }

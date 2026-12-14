@@ -22,9 +22,9 @@ import (
 	"helm.sh/helm/v3/pkg/release"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	repourl "github.com/Obmondo/portlibre/pkg/repository/url"
 )
 
 // ── installSealedSecretsWithFactory ──────────────────────────────────────────
@@ -367,7 +367,7 @@ func TestSealIfPlaintextChanged(t *testing.T) {
 
 	// header builds a "# kubeaid-sha256: <hex>" line over the provided
 	// inputs. When called with just plaintext it reproduces the
-	// pre-fix (plaintext-only) header that older kubeaid-cli versions
+	// pre-fix (plaintext-only) header that older portlibre versions
 	// wrote — exercises the self-healing upgrade path.
 	header := func(parts ...[]byte) string {
 		return "# kubeaid-sha256: " + sha256Hex(parts...) + "\n"
@@ -447,7 +447,7 @@ func TestSealIfPlaintextChanged(t *testing.T) {
 			wantHeaderParts: [][]byte{[]byte("data1"), []byte("cert-v2")},
 		},
 		{
-			// Files written by pre-fix kubeaid-cli store
+			// Files written by pre-fix portlibre store
 			// sha256(plaintext) only. On first run after upgrade
 			// the new (plaintext, cert) hash mismatches, forcing
 			// a one-time re-seal. Self-heal — operator does

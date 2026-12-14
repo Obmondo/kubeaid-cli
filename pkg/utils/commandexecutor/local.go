@@ -12,7 +12,7 @@ import (
 	"github.com/go-cmd/cmd"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
 )
 
 type LocalCommandExecutor struct {

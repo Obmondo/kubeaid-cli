@@ -14,17 +14,17 @@ import (
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/cloud/aws"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	gitUtils "github.com/Obmondo/portlibre/pkg/utils/git"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes/k3d"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 type CreateDevEnvArgs struct {
@@ -136,7 +136,7 @@ func resolveManagementClusterName(explicit string) string {
 	)
 }
 
-// checkGitAccess stops the run when ArgoCD can't read kubeaid-config or kubeaid-cli can't push to it.
+// checkGitAccess stops the run when ArgoCD can't read kubeaid-config or portlibre can't push to it.
 func checkGitAccess(ctx context.Context) transport.AuthMethod {
 	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
 	checkArgoCDDeployKey(ctx)
@@ -175,16 +175,16 @@ func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
 	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
 	gitConfig := config.ParsedGeneralConfig.Git
 
-	message := "kubeaid-cli can't push to " + repoURL + " with your SSH agent's keys. "
+	message := "portlibre can't push to " + repoURL + " with your SSH agent's keys. "
 	keyAdvice := "Check one of them is on the repo or your account, with ssh -T, or use a push key file."
 	if gitConfig.SSHKeyPairConfig != nil && !gitConfig.UseSSHAgent {
-		message = "kubeaid-cli can't push to " + repoURL + " with " + gitConfig.PrivateKeyFilePath + ". "
+		message = "portlibre can't push to " + repoURL + " with " + gitConfig.PrivateKeyFilePath + ". "
 		keyAdvice = "Add its public key to the repo as a deploy key, with write access on, then run this again: " +
 			strings.TrimSpace(gitConfig.PublicKey)
 	}
 	err := gitUtils.CheckCanPush(ctx, repoURL, gitAuthMethod)
 	assert.AssertErrNil(ctx, err, message+explainAccessError(err, keyAdvice))
-	progress.FromCtx(ctx).Substep("kubeaid-cli can push to kubeaid-config")
+	progress.FromCtx(ctx).Substep("portlibre can push to kubeaid-config")
 }
 
 // explainAccessError tells a refused key apart from a wrong URL, an unknown host key or a network problem.
@@ -207,7 +207,7 @@ func explainAccessError(err error, keyAdvice string) string {
 	case strings.Contains(message, "knownhosts"), strings.Contains(message, "host key"):
 		return "The server's host key isn't in git.knownHosts, or doesn't match it. Add it with ssh-keyscan <host>."
 	case errors.As(err, &networkErr), strings.Contains(message, "ssh: handshake failed"):
-		return "kubeaid-cli couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
+		return "portlibre couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
 	case strings.Contains(message, "unexpected eof"):
 		return "The server closed the connection, which usually means it refused the key. " + keyAdvice
 	default:

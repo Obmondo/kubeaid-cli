@@ -11,13 +11,13 @@ creates nothing in any cloud.
 Every bootstrap, local or cloud, has the same five steps.
 
 1. **Install the CLI.** See [Installation](../../README.md#installation).
-   Check it with `kubeaid-cli version`.
+   Check it with `portlibre version`.
 2. **Prepare Git access.** The CLI pushes generated configuration to your
    own `kubeaid-config` repository, and Argo CD in the cluster reads it back.
    These are two separate SSH keys. See [Git and SSH keys](git-ssh-keys.md).
-3. **Generate the configuration.** `kubeaid-cli config generate` asks a
+3. **Generate the configuration.** `portlibre config generate` asks a
    series of questions and writes `general.yaml` and `secrets.yaml`.
-4. **Bootstrap.** `kubeaid-cli cluster bootstrap` pushes a branch to your
+4. **Bootstrap.** `portlibre cluster bootstrap` pushes a branch to your
    config repository and waits for you to merge it with a merge commit (not
    squash or rebase). It may ask again later in the run. It builds the
    cluster from the merged configuration, on a cloud through a temporary K3D
@@ -32,11 +32,11 @@ Every bootstrap, local or cloud, has the same five steps.
 
 | You run | Config files land in | Logs, kubeconfigs and the K3D config land in |
 |---|---|---|
-| `kubeaid-cli config generate` | `~/.config/kubeaid-cli/<cluster>/configs/` | `~/.config/kubeaid-cli/<cluster>/` |
-| `kubeaid-cli config generate --configs-directory <dir>` | `<dir>` | `<dir>` |
+| `portlibre config generate` | `~/.config/portlibre/<cluster>/configs/` | `~/.config/portlibre/<cluster>/` |
+| `portlibre config generate --configs-directory <dir>` | `<dir>` | `<dir>` |
 
-On macOS `~/Library/Application Support/kubeaid-cli/` replaces
-`~/.config/kubeaid-cli/`. On Linux `$XDG_CONFIG_HOME/kubeaid-cli/` does, when
+On macOS `~/Library/Application Support/portlibre/` replaces
+`~/.config/portlibre/`. On Linux `$XDG_CONFIG_HOME/portlibre/` does, when
 `XDG_CONFIG_HOME` is set.
 
 `secrets.yaml` holds cloud credentials and tokens. Never commit it to a Git

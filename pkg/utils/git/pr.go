@@ -19,9 +19,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 // defaultBranchName is the fork's default branch (e.g. "main") — passed
@@ -260,7 +260,7 @@ func WaitUntilPRMerged(ctx context.Context,
 		// can't-update on the now-stale feature-branch ref made go-git
 		// flag the WHOLE fetch as failed with "some refs were not
 		// updated", even though refs/heads/<defaultBranch> updated fine.
-		// Net effect: the operator merges the PR, kubeaid-cli kills
+		// Net effect: the operator merges the PR, portlibre kills
 		// itself one second later. The targeted refspec sidesteps this:
 		// we only need the default branch ref to check commit presence,
 		// not anything else.

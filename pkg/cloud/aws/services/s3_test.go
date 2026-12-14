@@ -19,8 +19,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services/fake"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/cloud/aws/services/fake"
+	"github.com/Obmondo/portlibre/pkg/config"
 )
 
 // Mutates config.ParsedGeneralConfig — sequential only.

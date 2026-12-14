@@ -16,10 +16,10 @@ GOVULNCHECK="golang.org/x/vuln/cmd/govulncheck@v1.10.0"
 # once and runs the CI runner out of memory. Keep the platforms in step with the govulncheck
 # job's matrix in .github/workflows/ci.yaml.
 TARGETS=(
-  "kubeaid-cli linux/amd64"
-  "kubeaid-cli linux/arm64"
-  "kubeaid-cli darwin/amd64"
-  "kubeaid-cli darwin/arm64"
+  "portlibre linux/amd64"
+  "portlibre linux/arm64"
+  "portlibre darwin/amd64"
+  "portlibre darwin/arm64"
   "kubeaid-storagectl linux/amd64"
   "kubeaid-storagectl linux/arm64"
 )

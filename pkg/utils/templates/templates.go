@@ -14,9 +14,9 @@ import (
 	"github.com/go-sprout/sprout/registry/encoding"
 	"github.com/go-sprout/sprout/registry/strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/render"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
 )
 
 func ParseAndExecuteTemplate(

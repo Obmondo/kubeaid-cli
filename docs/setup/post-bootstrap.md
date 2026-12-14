@@ -1,6 +1,6 @@
 # Post-bootstrap operator guide — VPN cluster
 
-> When `kubeaid-cli cluster bootstrap` finishes for a managed-Keycloak VPN cluster,
+> When `portlibre cluster bootstrap` finishes for a managed-Keycloak VPN cluster,
 > it prints a "Bootstrap complete — next steps" panel with the URLs and
 > the Keycloak admin password. This doc is the longer-form companion:
 > what you actually do next as an operator to start onboarding users.
@@ -8,7 +8,7 @@
 > Architecture-level companion: [keycloak-bootstrap.md](../architecture/keycloak-bootstrap.md),
 > [netbird-vpn-architecture.md](../architecture/netbird-vpn-architecture.md).
 
-## What kubeaid-cli left behind
+## What portlibre left behind
 
 By the time bootstrap returns, the cluster has:
 
@@ -16,12 +16,12 @@ By the time bootstrap returns, the cluster has:
 |---|---|---|
 | Keycloak admin console | `https://keycloak.<vpn-dns>/auth/admin/` | you (this doc) |
 | NetBird dashboard | `https://netbird.<vpn-dns>/` | you (this doc) |
-| Realm `<derived>` (e.g. `acme` for `acme.com`) | Keycloak | kubeaid-cli created it |
-| OIDC client `netbird-client` (public, device flow + PKCE) | Keycloak realm | kubeaid-cli |
-| OIDC client `netbird-backend` (confidential, service account) | Keycloak realm | kubeaid-cli |
-| OIDC client `kubernetes-<cluster>` (public, PKCE — legacy kubelogin client, no longer used for cluster access) | Keycloak realm | kubeaid-cli |
-| Client scope `api` (audience mapper → `netbird-client`) | Keycloak realm | kubeaid-cli |
-| Client scope `groups` (Group Membership mapper → `groups` claim) | Keycloak realm | kubeaid-cli |
+| Realm `<derived>` (e.g. `acme` for `acme.com`) | Keycloak | portlibre created it |
+| OIDC client `netbird-client` (public, device flow + PKCE) | Keycloak realm | portlibre |
+| OIDC client `netbird-backend` (confidential, service account) | Keycloak realm | portlibre |
+| OIDC client `kubernetes-<cluster>` (public, PKCE — legacy kubelogin client, no longer used for cluster access) | Keycloak realm | portlibre |
+| Client scope `api` (audience mapper → `netbird-client`) | Keycloak realm | portlibre |
+| Client scope `groups` (Group Membership mapper → `groups` claim) | Keycloak realm | portlibre |
 | kube-apiserver public LB | HCloud | **disabled** at finalize — reach the API through the NetBird mesh (clusterProxy) |
 | Traefik ingress LB | HCloud | public — that's how operators reach the Keycloak / NetBird UIs |
 
@@ -66,7 +66,7 @@ Repeat for each operator who needs access.
 >   *Email verified* requirement and the JWT allow-groups gate below
 >   so random signups can't auto-join the mesh.
 >
-> kubeaid-cli stays out of this on purpose — every customer's identity
+> portlibre stays out of this on purpose — every customer's identity
 > story is different.
 
 ## Step 2 — (Optional) Set up groups for access control
@@ -76,7 +76,7 @@ everything. Come back to it the moment you need "this person can join
 the mesh but isn't a cluster admin".
 
 Keycloak groups gate **who can join the NetBird mesh**: the `groups`
-client scope kubeaid-cli wired up puts a `groups` claim on every token,
+client scope portlibre wired up puts a `groups` claim on every token,
 and NetBird Mgmt admits only tokens carrying an allowed group.
 
 The **kube-apiserver reads no groups claim — it runs no OIDC.** kubectl
@@ -191,7 +191,7 @@ the in-cluster apiserver and impersonates your NetBird identity.
   own user account from Step 1, not `admin`.
 - Setup keys — single-use unless you tick *Reusable*; expire by
   default after seven days. Generate per machine, not per team.
-- The disabled control-plane LB public interface — kubeaid-cli will
+- The disabled control-plane LB public interface — portlibre will
   re-disable it on every subsequent bootstrap re-run, so it's safe to
   re-enable manually for an emergency break-glass session (just remember
   the next re-run will turn it back off).
@@ -326,7 +326,7 @@ pkill -f "ssh -fN -L $LOCAL_PORT"
 ### Path 3 — re-enable the public LB interface (cluster on fire)
 
 Use when both other paths are too slow and you want the kube-apiserver
-on the open internet for a few minutes. Reverses kubeaid-cli's
+on the open internet for a few minutes. Reverses portlibre's
 `DisableControlPlaneLBPublicInterface`.
 
 ```sh
@@ -337,7 +337,7 @@ hcloud load-balancer disable-public-interface $CPLB
 
 > **Don't forget the second command.** If you leave the public
 > interface enabled, the cluster's API is on the open internet until
-> the next `kubeaid-cli cluster bootstrap` re-run disables it again.
+> the next `portlibre cluster bootstrap` re-run disables it again.
 
 ### Multi-node and partial failures
 
@@ -356,7 +356,7 @@ For specific failure modes:
   CP node and use its `admin.conf`. Treat etcd member loss with the
   usual [etcd disaster recovery procedure](https://etcd.io/docs/latest/op-guide/recovery/).
 - **Whole cluster gone, kubeaid-config still intact**: re-run
-  `kubeaid-cli cluster bootstrap` against the same `general.yaml` — CAPI's
+  `portlibre cluster bootstrap` against the same `general.yaml` — CAPI's
   pivot + the rest of the bootstrap flow rebuilds the cluster against
   the existing kubeaid-config repo. The HCloud LB and network are
   reused if they still exist, recreated otherwise.
@@ -367,7 +367,7 @@ The break-glass path needs three artifacts that you should have
 stored *outside* the cluster (a password manager, an offline copy,
 a separate secrets store — wherever your team keeps DR material):
 
-1. The SSH private key kubeaid-cli rendered for HCloud server access.
+1. The SSH private key portlibre rendered for HCloud server access.
 2. A copy of `/etc/kubernetes/admin.conf` from a healthy CP node,
    plus the cluster CA bundle. Refresh after any control-plane roll
    (the cert SANs change).
@@ -382,7 +382,7 @@ admin.conf via `kubeadm` on the node), it's just slower.
 ### `netbird up` fails: "invalid JWT token audience field"
 
 The api scope's audience mapper is set to the netbird-mgmt URL
-instead of the `netbird-client` client ID. Fixed in kubeaid-cli; on a
+instead of the `netbird-client` client ID. Fixed in portlibre; on a
 cluster bootstrapped before the fix, retro-fit manually:
 
 Keycloak admin → realm → Client scopes → `api` → Mappers →
@@ -393,7 +393,7 @@ there → Save.
 ### `netbird up` fails: "Device Authorization Grant. The flow is disabled"
 
 The OAuth 2.0 Device Authorization Grant attribute isn't set on
-`netbird-client`. Fixed in kubeaid-cli; on an older cluster:
+`netbird-client`. Fixed in portlibre; on an older cluster:
 
 Keycloak admin → realm → Clients → `netbird-client` → Capability
 config tab → tick **OAuth 2.0 Device Authorization Grant** → Save.

@@ -6,7 +6,7 @@ package delete
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/core"
+	"github.com/Obmondo/portlibre/pkg/core"
 )
 
 var MainCmd = &cobra.Command{

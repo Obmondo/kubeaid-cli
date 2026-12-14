@@ -7,8 +7,8 @@ the cluster or in Git.
 ## Usage
 
 ```
-kubeaid-cli backup status          # human-readable report
-kubeaid-cli backup status -o json  # the exporter's response, verbatim
+portlibre backup status          # human-readable report
+portlibre backup status -o json  # the exporter's response, verbatim
 ```
 
 - Uses your current kubeconfig, like kubectl. If `kubectl get svc -n monitoring` works, so does

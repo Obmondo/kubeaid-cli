@@ -13,14 +13,14 @@ import (
 
 	clusterctlClientLib "sigs.k8s.io/cluster-api/cmd/clusterctl/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/failure"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 const (
@@ -244,7 +244,7 @@ func moveFailedReport(ctx context.Context, m move, moveErr error) string {
 		nextSteps = fmt.Sprintf("\n  Run `%s` again to carry on.", rerunCommand())
 
 	default:
-		headline = fmt.Sprintf("clusterctl move %s failed, and kubeaid-cli can't tell where the Cluster API objects of %s are now.",
+		headline = fmt.Sprintf("clusterctl move %s failed, and portlibre can't tell where the Cluster API objects of %s are now.",
 			m.into, clusterName())
 		nextSteps = "\n  Don't unpause anything until you've checked both clusters: see " + moveRecoveryDoc
 	}
@@ -278,7 +278,7 @@ func unfinishedMoveReport(ctx context.Context, pivot kubernetes.Pivot) string {
 
 	report := &strings.Builder{}
 	fmt.Fprintf(report, "%s is paused and nothing manages it: an earlier clusterctl move didn't finish, or someone paused it. "+
-		"kubeaid-cli stops here. %s", clusterName(), pausedSentence())
+		"portlibre stops here. %s", clusterName(), pausedSentence())
 	report.WriteString(sideLines(ctx, pivot, managementKubeconfig, mainKubeconfig))
 	report.WriteString(nextSteps)
 	report.WriteString("\n  The failed run's log says where clusterctl stopped: " + constants.OutputLogsDirectory)
@@ -290,7 +290,7 @@ func bothActiveReport(ctx context.Context, pivot kubernetes.Pivot) string {
 
 	report := &strings.Builder{}
 	fmt.Fprintf(report, "%s is active in both k3d and the main cluster: two Cluster API instances manage the same machines. "+
-		"kubeaid-cli stops here.", clusterName())
+		"portlibre stops here.", clusterName())
 	report.WriteString(sideLines(ctx, pivot, managementKubeconfig, mainKubeconfig))
 	report.WriteString("\n  Pause both now: on a side that's missing objects, Cluster API can recreate them, a new control plane included." +
 		commandLine(patchPausedCommand(managementKubeconfig, true)) +
@@ -303,10 +303,10 @@ func cantTellReport(ctx context.Context, pivot kubernetes.Pivot, what string) st
 	managementKubeconfig, mainKubeconfig := kubeconfigPaths(ctx)
 
 	report := &strings.Builder{}
-	fmt.Fprintf(report, "Can't tell whether %s %s, so kubeaid-cli stops here.", clusterName(), what)
+	fmt.Fprintf(report, "Can't tell whether %s %s, so portlibre stops here.", clusterName(), what)
 	report.WriteString(sideLines(ctx, pivot, managementKubeconfig, mainKubeconfig))
 	if servesOtherVersion(pivot.Main) || servesOtherVersion(pivot.Management) {
-		fmt.Fprintf(report, "\n  Upgrade kubeaid-cli to a release that reads the Cluster API version installed, then run `%s` again.",
+		fmt.Fprintf(report, "\n  Upgrade portlibre to a release that reads the Cluster API version installed, then run `%s` again.",
 			rerunCommand())
 	}
 	if unreachable(pivot.Main) {
@@ -318,7 +318,7 @@ func cantTellReport(ctx context.Context, pivot kubernetes.Pivot, what string) st
 			rerunCommand(), moveRecoveryDoc+"#a-cluster-doesnt-answer")
 	}
 	if unreachable(pivot.Main) {
-		fmt.Fprintf(report, "\n  If %s is really gone, remove its kubeconfig so that kubeaid-cli treats it as never created, then run `%s` again:",
+		fmt.Fprintf(report, "\n  If %s is really gone, remove its kubeconfig so that portlibre treats it as never created, then run `%s` again:",
 			clusterName(), rerunCommand())
 		report.WriteString(commandLine("rm " + utils.ShellQuote(mainKubeconfig)))
 	}
@@ -328,7 +328,7 @@ func cantTellReport(ctx context.Context, pivot kubernetes.Pivot, what string) st
 	return report.String()
 }
 
-// A cluster that doesn't answer, rather than one that answers with a Cluster API kubeaid-cli can't
+// A cluster that doesn't answer, rather than one that answers with a Cluster API portlibre can't
 // read: advice about reaching it, or removing its kubeconfig, is wrong for that one.
 func unreachable(side kubernetes.ClusterSide) bool {
 	return side.Err != nil && !servesOtherVersion(side)
@@ -353,7 +353,7 @@ func unexpectedMoveOutcomeReport(ctx context.Context, m move, pivot kubernetes.P
 	managementKubeconfig, mainKubeconfig := kubeconfigPaths(ctx)
 
 	report := &strings.Builder{}
-	fmt.Fprintf(report, "clusterctl move %s reported success, but %s doesn't manage %s. kubeaid-cli stops here.",
+	fmt.Fprintf(report, "clusterctl move %s reported success, but %s doesn't manage %s. portlibre stops here.",
 		m.into, m.targetName, clusterName())
 	report.WriteString(sideLines(ctx, pivot, managementKubeconfig, mainKubeconfig))
 	report.WriteString("\n  See " + moveRecoveryDoc + noteLine(m))
@@ -428,7 +428,7 @@ func pausedSentence() string {
 
 func eitherSideIncompleteSentence() string {
 	return "Either side may be missing objects, and unpausing that side can make Cluster API recreate them, " +
-		"a new control plane included. kubeaid-cli won't pick a side: see " + moveRecoveryDoc
+		"a new control plane included. portlibre won't pick a side: see " + moveRecoveryDoc
 }
 
 func patchPausedCommand(kubeconfigPath string, paused bool) string {
@@ -448,7 +448,7 @@ func commandLine(command string) string {
 
 func rerunCommand() string {
 	if globals.CommandPath == "" {
-		return "kubeaid-cli"
+		return "portlibre"
 	}
 	return globals.CommandPath
 }

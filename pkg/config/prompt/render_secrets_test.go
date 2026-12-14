@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/config"
 )
 
 // TestRenderSecretsQuotesYAMLMetacharacters locks in the fix for a

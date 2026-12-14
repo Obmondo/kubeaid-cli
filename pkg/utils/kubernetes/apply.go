@@ -21,7 +21,7 @@ import (
 	k8sAPIErrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
-const fieldOwnerKubeaidCLI = "kubeaid-cli"
+const fieldOwnerPortLibre = "portlibre"
 
 // ApplyManifestFromFile reads a (possibly multi-document) YAML file and
 // applies each document to the cluster using server-side apply.
@@ -87,7 +87,7 @@ func ApplyManifestFromReader(ctx context.Context, clusterClient client.Client, r
 			continue
 		}
 
-		err = clusterClient.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.ForceOwnership, client.FieldOwner(fieldOwnerKubeaidCLI))
+		err = clusterClient.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.ForceOwnership, client.FieldOwner(fieldOwnerPortLibre))
 		if err != nil {
 			return fmt.Errorf("applying resource %s/%s (kind=%s): %w",
 				obj.GetNamespace(), obj.GetName(), obj.GetKind(), err)

@@ -1,18 +1,18 @@
 # Recovering from a clusterctl move that didn't finish
 
-`kubeaid-cli` moves a cluster's Cluster API objects with `clusterctl move`
+`portlibre` moves a cluster's Cluster API objects with `clusterctl move`
 twice in the cluster's life:
 
-- `kubeaid-cli cluster bootstrap` moves them from the k3d management cluster
+- `portlibre cluster bootstrap` moves them from the k3d management cluster
   into the main cluster (the pivot), so that the main cluster manages itself.
-- `kubeaid-cli cluster delete main` moves them back into k3d, whose Cluster API
+- `portlibre cluster delete main` moves them back into k3d, whose Cluster API
   then deletes the main cluster.
 
-A move that fails partway leaves the Cluster paused. `kubeaid-cli` never
+A move that fails partway leaves the Cluster paused. `portlibre` never
 retries a failed move and never unpauses anything on its own: unpausing a side
 that is missing objects can make Cluster API recreate them, a new control
 plane included. Instead it reports what each side holds and stops. Every
-`kubeaid-cli` command that uses Cluster API stops the same way until the move
+`portlibre` command that uses Cluster API stops the same way until the move
 is sorted out.
 
 ## What a move does
@@ -33,7 +33,7 @@ is sorted out.
 While the Cluster is paused, its machines keep running, but Cluster API doesn't
 repair, scale or upgrade them.
 
-Before each move, `kubeaid-cli` waits up to 10 minutes for the target's
+Before each move, `portlibre` waits up to 10 minutes for the target's
 Cluster API webhooks to answer, because clusterctl stops at the first webhook
 that doesn't. If they still don't answer, it stops before the move starts,
 with nothing paused. Check the Cluster API provider pods in the target
@@ -58,7 +58,7 @@ cluster, then run the command again.
   the source cluster" line before the error says which step failed.
 
 The kubeconfigs are in the cluster's directory,
-`~/.config/kubeaid-cli/<cluster>/`, or the directory you passed with
+`~/.config/portlibre/<cluster>/`, or the directory you passed with
 `--configs-directory`:
 
 - k3d: `kubeconfigs/management/host.yaml`
@@ -117,11 +117,11 @@ object. The side without it may still hold a few objects that don't belong to
 the Cluster; the report counts them.
 
 - **k3d has the Cluster:** fix what made the move fail, unpause the Cluster in
-  k3d, then run the `kubeaid-cli` command again. What the main cluster still
+  k3d, then run the `portlibre` command again. What the main cluster still
   holds is overwritten by the next pivot, or deleted with the main cluster.
 - **The main cluster has the Cluster:** if k3d still holds objects,
   [remove them](#remove-what-k3d-still-holds). Then unpause the Cluster in the
-  main cluster, and run the `kubeaid-cli` command again.
+  main cluster, and run the `portlibre` command again.
 
 The report prints the exact `kubectl` command to unpause.
 
@@ -196,7 +196,7 @@ one that has every object, as in
 
 ## A cluster doesn't answer
 
-While a cluster that may hold the Cluster doesn't answer, `kubeaid-cli` can't
+While a cluster that may hold the Cluster doesn't answer, `portlibre` can't
 tell where the Cluster is.
 
 - **The main cluster:** if it should be running, make it reachable: connect
@@ -210,15 +210,15 @@ tell where the Cluster is.
 
 Then run the command again.
 
-If the main cluster was deleted, remove its kubeconfig so that `kubeaid-cli`
+If the main cluster was deleted, remove its kubeconfig so that `portlibre`
 stops looking for it, then run the command again:
 
 ```sh
 rm kubeconfigs/main.yaml
 ```
 
-Only remove it when the cluster is really gone: `kubeaid-cli` then acts as if
-the cluster was never created, and `kubeaid-cli cluster bootstrap` creates it
+Only remove it when the cluster is really gone: `portlibre` then acts as if
+the cluster was never created, and `portlibre cluster bootstrap` creates it
 anew. If the cluster still runs, that means a second cluster next to it, and on
 Hetzner bare metal, reinstalling the servers it runs on.
 
@@ -230,7 +230,7 @@ If the Cluster is active in the main cluster, the move finished, the main
 cluster has every object, and you can recreate k3d whenever a command needs
 it. `cluster delete main` does: it moves Cluster API back into k3d first, then
 deletes the main cluster from there. Recreate k3d with
-`kubeaid-cli devenv create`, then run `kubeaid-cli cluster delete main` again.
+`portlibre devenv create`, then run `portlibre cluster delete main` again.
 
 If the Cluster is paused in the main cluster, a move didn't finish. The
 clusterctl error and the log say whether the main cluster has every object, as
@@ -238,13 +238,13 @@ in [Both sides have the Cluster](#both-sides-have-the-cluster).
 
 If the main cluster doesn't have the Cluster, k3d had every object, and they
 went with it: nothing manages the main cluster's machines any more. Removing
-k3d's kubeconfig won't bring them back: `kubeaid-cli cluster bootstrap` would
+k3d's kubeconfig won't bring them back: `portlibre cluster bootstrap` would
 then create the cluster anew, next to the machines that still run, and on
 Hetzner bare metal reinstall the servers they run on. Instead, delete the
 machines with your cloud provider. Then remove the main cluster's kubeconfig,
-and run `kubeaid-cli cluster bootstrap` again to create the cluster anew.
+and run `portlibre cluster bootstrap` again to create the cluster anew.
 
-For the same reason, `kubeaid-cli cluster delete management` keeps k3d's
+For the same reason, `portlibre cluster delete management` keeps k3d's
 kubeconfigs and config while the main cluster doesn't have the Cluster, or
 doesn't answer. Once you've removed the main cluster's kubeconfig, it offers to
 delete them.

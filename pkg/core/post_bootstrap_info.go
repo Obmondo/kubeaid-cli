@@ -15,16 +15,16 @@ import (
 
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/config/clusterdir"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	repourl "github.com/Obmondo/portlibre/pkg/repository/url"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes/k3d"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 // clusterReachableTimeout bounds the check that the cluster answers before
@@ -72,7 +72,7 @@ func checkClusterReachableOnScreen(w io.Writer, check func() error) error {
 
 // vpnClusterNextSteps is the closing screen for a managed-Keycloak VPN cluster: create the first
 // Keycloak user, then join the NetBird mesh with it. "" when the cluster isn't one (the credential it
-// surfaces, the keycloak-admin Secret, only exists when kubeaid-cli rendered keycloakx itself).
+// surfaces, the keycloak-admin Secret, only exists when portlibre rendered keycloakx itself).
 func vpnClusterNextSteps(keycloakAdminPassword string, elapsed time.Duration) string {
 	if !config.VPNClusterEnabled() || !config.ManagedKeycloakEnabled() {
 		return ""
@@ -207,7 +207,7 @@ func lanAccessLines(hostKubeconfigPath, lanKubeconfigPath string) []string {
 	switch {
 	case address == "0.0.0.0":
 		return []string{
-			"⚠ An older kubeaid-cli created this cluster: its API listens on every network interface,",
+			"⚠ An older portlibre created this cluster: its API listens on every network interface,",
 			"  but this kubeconfig only works on this machine. Delete it and bootstrap again to fix that.",
 		}
 

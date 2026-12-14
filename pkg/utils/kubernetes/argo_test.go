@@ -32,8 +32,8 @@ import (
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	repoApiclient "github.com/argoproj/argo-cd/v3/reposerver/apiclient"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
 )
 
 type fakeArgoCDAppClient struct {
@@ -1378,7 +1378,7 @@ func TestRootAppReadyForChildSyncRespectsExpected(t *testing.T) {
 // re-run-after-partial-failure trip ArgoCD's "role already exists"
 // validation and wedged every subsequent bootstrap attempt. Replacing
 // in-place by name also lets us pick up policy/description changes in
-// newer kubeaid-cli releases without operator surgery.
+// newer portlibre releases without operator surgery.
 func TestUpsertProjectRole(t *testing.T) {
 	role := func(name, description string) argoCDV1Alpha1.ProjectRole {
 		return argoCDV1Alpha1.ProjectRole{Name: name, Description: description}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package render turns a cluster's answers into general.yaml and
-// secrets.yaml by executing the same templates kubeaid-cli's own
+// secrets.yaml by executing the same templates portlibre's own
 // interactive flow uses.
 //
 // Deliberately a leaf: stdlib, plus pkg/constants and pkg/urlprotocol which
@@ -13,8 +13,8 @@
 package render
 
 import (
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/urlprotocol"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/urlprotocol"
 )
 
 // ObmondoConfig is the obmondo block of general.yaml.
@@ -52,7 +52,7 @@ type PromptedConfig struct {
 	KubePrometheusVersion string
 	EnableAuditLogging    bool
 
-	// Keycloak reference fields, VPN clusters only (kubeaid-cli installs
+	// Keycloak reference fields, VPN clusters only (portlibre installs
 	// or references Keycloak as NetBird's IdP). Render the
 	// cluster.keycloak.{mode,dns,realm} block in general.yaml.
 	KeycloakMode  string // "managed" | "external"
@@ -72,7 +72,7 @@ type PromptedConfig struct {
 	NetBirdDNSZone string
 
 	// NetBirdBackendClientSecret is collected only when KeycloakMode
-	// is "external" — kubeaid-cli has no way to mint or look up the
+	// is "external" — portlibre has no way to mint or look up the
 	// netbird-backend client secret in the operator's external
 	// Keycloak. Rendered into secrets.yaml under
 	// keycloak.netBirdBackendClientSecret. Empty when managed.
@@ -121,7 +121,7 @@ type PromptedConfig struct {
 	// for SSH-form fork URLs whose host isn't already in the
 	// embedded common-providers list (github / gitlab / azure /
 	// bitbucket). Persisted into git.knownHosts in general.yaml so
-	// subsequent kubeaid-cli runs work offline.
+	// subsequent portlibre runs work offline.
 	GitKnownHosts []string
 
 	// Cloud provider.
@@ -235,11 +235,11 @@ type PromptedConfig struct {
 	// global.HetznerConfig.ControlPlane.Regions so the upstream
 	// CAPH chart's `minItems: 1` schema check passes — previously
 	// bare-metal mode emitted `regions: []` on the theory that
-	// kubeaid-cli would fill it from Robot at bootstrap, but the
+	// portlibre would fill it from Robot at bootstrap, but the
 	// schema validates BEFORE that runtime step ever runs.
 	HetznerBMCPRegions []string
 
-	// Hetzner vSwitch — required for hybrid mode (kubeaid-cli's
+	// Hetzner vSwitch — required for hybrid mode (portlibre's
 	// CreateVSwitch is called unconditionally for hybrid) and
 	// reserved for the pure-bare-metal auto-create follow-up.
 	// Hetzner's webservice rejects VLAN IDs outside 4000-4091, so

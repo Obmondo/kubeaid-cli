@@ -34,12 +34,12 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 type ArgoCDAppClient interface {
@@ -672,7 +672,7 @@ func isArgoCDRepoFetchError(err error) bool {
 }
 
 // isArgoCDTransientTransportError reports whether err from m.client.Sync
-// is a transient transport-layer failure between kubeaid-cli and the
+// is a transient transport-layer failure between portlibre and the
 // argocd-server — almost always the kubectl port-forward dying mid-call.
 // The headline trigger is syncing the argocd ArgoCD app itself: that
 // restarts argocd-server and severs the active port-forward.
@@ -769,7 +769,7 @@ func (m *ArgoCDAppManager) syncArgoCDApp(ctx context.Context, name string, resou
 	// hard-coded `[CreateNamespace=true, ApplyOutOfSyncOnly=true]` here
 	// and only appended `ServerSideApply=true` for kube-prometheus +
 	// rook-ceph. That silently stripped `ServerSideApply=true` from
-	// every other App's declared syncPolicy when kubeaid-cli triggered
+	// every other App's declared syncPolicy when portlibre triggered
 	// sync — cloudnative-pg's Cluster/Pooler CRDs (256 KiB+ schemas)
 	// hit the `metadata.annotations` limit because Argo fell back to
 	// client-side apply with its huge last-applied-configuration
@@ -779,7 +779,7 @@ func (m *ArgoCDAppManager) syncArgoCDApp(ctx context.Context, name string, resou
 	// Now: trust the App's spec.syncPolicy.syncOptions as the single
 	// source of truth. Each Application template declares what it
 	// needs (CreateNamespace, ApplyOutOfSyncOnly, ServerSideApply,
-	// etc.). kubeaid-cli's job is to TRIGGER the sync, not to override
+	// etc.). portlibre's job is to TRIGGER the sync, not to override
 	// how it's applied.
 	applicationSyncRequest := &application.ApplicationSyncRequest{
 		Name:         &name,
@@ -802,7 +802,7 @@ patient!
 
 And we suggest, you take a look at the Rook CEPH pods yourself, via K9s. When getting
 deployed, the monitoring pods might land up on the wrong node and be stuck in Pending state.
-For now, please restart them manually. Later, we'll make KubeAid CLI do it.
+For now, please restart them manually. Later, we'll make PortLibre do it.
     `)
 	}
 
@@ -1250,7 +1250,7 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 	// would otherwise fail with "role 'kubeaid-agent' already exists"
 	// — wedging every subsequent re-run until the operator manually
 	// edits the project. Replacing the role in place also picks up
-	// any policy/description changes in newer kubeaid-cli releases.
+	// any policy/description changes in newer portlibre releases.
 	kubeAidProject.Spec.Roles = upsertProjectRole(kubeAidProject.Spec.Roles, projectRole)
 
 	// Update the project 'kubeaid' by adding role 'kubeaid-agent' details

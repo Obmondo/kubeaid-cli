@@ -26,11 +26,11 @@ import (
 	clusterAPIV1Beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 const (
@@ -623,7 +623,7 @@ func summarizeCAPIStatus(ctx context.Context, mgmtClient client.Client) ([]capiS
 	// (SaveProvisionedClusterKubeconfig → CreateKubernetesClient →
 	// HelmInstall Cilium → ...) then i/o-timeout against an unreachable
 	// API or schedule against zero untainted nodes. Gating here on
-	// real Machine progress lets kubeaid-cli sit through the long
+	// real Machine progress lets portlibre sit through the long
 	// provisioning window with a single accurate spinner rather than
 	// failing-then-retrying downstream.
 	var cpTotal, cpRunning, workerTotal, workerRunning, workerJoined int
@@ -680,7 +680,7 @@ func summarizeCAPIStatus(ctx context.Context, mgmtClient client.Client) ([]capiS
 	// control-plane Machines exist at all (the cloud owns the control
 	// plane), so `cpRunning > 0` would deadlock the wait forever. And
 	// worker Nodes cannot pass the v1beta2 NodeHealthy aggregate yet —
-	// their CNI is installed by kubeaid-cli right AFTER this wait
+	// their CNI is installed by portlibre right AFTER this wait
 	// (installCiliumOnManagedCluster), so requiring workerRunning here
 	// would be a chicken-and-egg deadlock too. Instead: the Cluster CR
 	// Provisioned+Ready (which implies the managed control plane is up),
@@ -1223,7 +1223,7 @@ var waitForCPNodesNetworkingTimeout = 10 * time.Minute
 // `helm install cilium --atomic --wait` rolling back when hubble
 // Deployments stay Pending behind the kubeadm
 // control-plane:NoSchedule taint on a single-node bootstrap) —
-// kubeaid-cli marched past WaitForMainClusterToBeProvisioned into
+// portlibre marched past WaitForMainClusterToBeProvisioned into
 // SetupCluster, then SealedSecrets / ArgoCD App sync surfaced as the
 // failing layer with workload pods stuck ContainerCreating
 // indefinitely.

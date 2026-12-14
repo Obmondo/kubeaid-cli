@@ -17,16 +17,16 @@ import (
 	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/util/version"
 
-	awsCloudProvider "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
+	awsCloudProvider "github.com/Obmondo/portlibre/pkg/cloud/aws"
+	"github.com/Obmondo/portlibre/pkg/cloud/azure"
+	"github.com/Obmondo/portlibre/pkg/cloud/byoh"
+	"github.com/Obmondo/portlibre/pkg/cloud/hetzner"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/failure"
+	"github.com/Obmondo/portlibre/pkg/utils/git"
 )
 
 // ConfigFilesExist checks whether both general.yaml and secrets.yaml exist at the given path.

@@ -6,7 +6,7 @@ package parser
 import (
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/config"
 )
 
 // hydrateNetBirdDefaults derives stun/turn DNS names ("netbird.<base>" →

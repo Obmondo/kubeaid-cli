@@ -22,16 +22,16 @@ import (
 	clusterAPIV1Beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/cloud/hetzner"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes/k3d"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 // DeleteClusterArgs are the delete commands' flags.
@@ -150,7 +150,7 @@ func deleteManagementCluster(ctx context.Context, args DeleteClusterArgs, c cons
 
 // The k3d cluster the delete commands work on: the one created for this cluster, as its k3d config
 // names it. This cluster's kubeconfigs point at that one, so with --management-cluster-name naming
-// another, kubeaid-cli would check one k3d and delete another: it stops instead.
+// another, portlibre would check one k3d and delete another: it stops instead.
 func k3dNameToDelete(ctx context.Context, args DeleteClusterArgs) string {
 	configured, err := k3d.ConfiguredClusterName(constants.OutputPathManagementClusterK3DConfig)
 	if err != nil {
@@ -387,7 +387,7 @@ func k3dGoneWhy(k3dName string) string {
 
 // Offers to delete the files only k3d used, once it's gone. Those of a k3d that was gone already
 // are kept while the main cluster may not have the Cluster: k3d may then have had the only copy of
-// its Cluster API objects, and its files are what makes kubeaid-cli stop rather than provision the
+// its Cluster API objects, and its files are what makes portlibre stop rather than provision the
 // cluster anew next to its machines.
 func offerToDeleteK3DFiles(ctx context.Context, c consent, k3dName string, deletion k3dDeletion) []string {
 	paths := existingPaths(k3dFilePaths()...)
@@ -412,7 +412,7 @@ func k3dFilesStillNeeded(ctx context.Context, deletion k3dDeletion) string {
 		return ""
 	}
 	if main.Err != nil {
-		return "kubeaid-cli can't tell whether the main cluster has the Cluster " + clusterName() +
+		return "portlibre can't tell whether the main cluster has the Cluster " + clusterName() +
 			", so k3d may have had the only copy of its Cluster API objects"
 	}
 	return "the main cluster doesn't have the Cluster " + clusterName() + ", so k3d had its Cluster API objects"
@@ -422,7 +422,7 @@ func k3dFilesStillNeeded(ctx context.Context, deletion k3dDeletion) string {
 func keptK3DFilesNote(k3dName, reason string) string {
 	return "Kept the kubeconfigs and config of k3d " + k3dName + ", which is gone:" +
 		"\n" + reason + "." +
-		"\nWhile they're here, kubeaid-cli stops rather than create " + clusterName() + " anew next to its machines:" +
+		"\nWhile they're here, portlibre stops rather than create " + clusterName() + " anew next to its machines:" +
 		"\nsee " + moveRecoveryDoc + "#k3d-is-gone"
 }
 
@@ -628,7 +628,7 @@ func notClusterAPIReport(k3dName string) string {
 		return fmt.Sprintf("For the local provider, k3d is %s itself: `%s` deletes it. Nothing was deleted.",
 			clusterName(), deleteManagementCommand(k3dName))
 	}
-	return fmt.Sprintf("kubeaid-cli deletes only clusters it provisions with Cluster API, and %s is a %s cluster. Nothing was deleted.",
+	return fmt.Sprintf("portlibre deletes only clusters it provisions with Cluster API, and %s is a %s cluster. Nothing was deleted.",
 		clusterName(), globals.CloudProviderName)
 }
 
@@ -652,7 +652,7 @@ func managementClusterNeededReport(ctx context.Context, pivot kubernetes.Pivot, 
 	}
 
 	report := &strings.Builder{}
-	fmt.Fprintf(report, "kubeaid-cli deletes %s through Cluster API in k3d %s, and k3d %s. Nothing was deleted.",
+	fmt.Fprintf(report, "portlibre deletes %s through Cluster API in k3d %s, and k3d %s. Nothing was deleted.",
 		clusterName(), k3dName, problem)
 	report.WriteString(sideLines(ctx, pivot, managementKubeconfig, mainKubeconfig))
 
@@ -684,11 +684,11 @@ func withReason(reason string) string {
 }
 
 func deleteManagementCommand(k3dName string) string {
-	return "kubeaid-cli cluster delete management" + managementClusterNameFlag(k3dName)
+	return "portlibre cluster delete management" + managementClusterNameFlag(k3dName)
 }
 
 func devEnvCreateCommand(k3dName string) string {
-	return "kubeaid-cli devenv create" + managementClusterNameFlag(k3dName)
+	return "portlibre devenv create" + managementClusterNameFlag(k3dName)
 }
 
 // Only when k3dName isn't the name the commands pick without the flag.

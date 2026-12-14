@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner/storageplan"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/storageplanner/storageplan"
 )
 
 // writeGeneralYAML writes body as general.yaml in a temp configs
@@ -281,7 +281,7 @@ a:
 
 // TestCollectAndSortWWNs pins the byte-stable-output contract: the
 // helper must return WWNs in lexicographic order regardless of the
-// input slice's enumeration. Without that ordering, kubeaid-cli's
+// input slice's enumeration. Without that ordering, portlibre's
 // rendered values-capi-cluster.yaml churned on every re-run as
 // lsblk's PCIe enumeration order flipped between boots.
 func TestCollectAndSortWWNs(t *testing.T) {

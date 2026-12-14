@@ -293,7 +293,7 @@ func TestScanSiblingConfigsForServerIDs(t *testing.T) {
 	t.Run("per-cluster layout scans the other saved clusters", func(t *testing.T) {
 		configHome := t.TempDir()
 		t.Setenv("XDG_CONFIG_HOME", configHome)
-		root := filepath.Join(configHome, "kubeaid-cli")
+		root := filepath.Join(configHome, "portlibre")
 
 		writeCluster := func(name, yaml string) {
 			dir := filepath.Join(root, name, "configs")

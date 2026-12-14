@@ -37,7 +37,7 @@ func buildTestBinary(t *testing.T) string {
 	t.Helper()
 
 	buildOnce.Do(func() {
-		binaryPath = filepath.Join(os.TempDir(), "kubeaid-cli-testcmd")
+		binaryPath = filepath.Join(os.TempDir(), "portlibre-testcmd")
 		//nolint:gosec // test-only build with a fixed binary path.
 		cmd := exec.Command("go", "build", "-o", binaryPath, "./e2e/prompt/promptrunner")
 		cmd.Dir = repoRoot(t)

@@ -20,10 +20,10 @@ import (
 	"github.com/go-resty/resty/v2"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/config/clusterdir"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/render"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 // runHetznerBareMetalForm collects bare-metal config in three phases:
@@ -87,7 +87,7 @@ const (
 func runBareMetalPhase(cfg *PromptedConfig, sess *bareMetalSession, p bmPhase, cpCount int) (bmPhase, error) {
 	switch p { //nolint:exhaustive // bmPhaseDone is the loop terminator; never passed in.
 	case bmPhaseVSwitch:
-		// kubeaid-cli's pure-BM path currently skips CreateVSwitch
+		// portlibre's pure-BM path currently skips CreateVSwitch
 		// (prerequisite_infrastructure.go:44 early-returns); the
 		// config block is rendered so operators have a single
 		// source of truth for their network plumbing, and so a
@@ -182,7 +182,7 @@ func promptPhaseTransition(title, continueLabel, backLabel string) (bool, error)
 // runHetznerHybridBareMetalForm collects the bare-metal half of a
 // hybrid cluster — HCloud control-plane sized by the existing
 // HA / machineType form, plus a bare-metal worker node group that
-// joins the HCloud Network via a kubeaid-cli-created vSwitch.
+// joins the HCloud Network via a portlibre-created vSwitch.
 //
 // Phases:
 //
@@ -356,7 +356,7 @@ func validateRobotCredentials(cfg *PromptedConfig) func(string) error {
 	}
 }
 
-// promptVSwitchConfig collects the vSwitch resource details kubeaid-cli
+// promptVSwitchConfig collects the vSwitch resource details portlibre
 // passes to CreateVSwitch.
 //
 // The account's existing vSwitches are read from Robot first, so the
@@ -408,7 +408,7 @@ func promptVSwitchConfig(cfg *PromptedConfig) error {
 		huh.NewGroup(
 			huh.NewInput().
 				Title("vSwitch name:").
-				Description("Hetzner Robot identifier — kubeaid-cli creates the vSwitch if not already present, or reuses one matching this name + VLAN ID.").
+				Description("Hetzner Robot identifier — portlibre creates the vSwitch if not already present, or reuses one matching this name + VLAN ID.").
 				Value(&cfg.HetznerVSwitchName).
 				Validate(nonEmpty),
 			huh.NewInput().
@@ -996,7 +996,7 @@ func promptBareMetalEndpoint(cfg *PromptedConfig) error {
 		huh.NewGroup(
 			huh.NewConfirm().
 				Title("Is the kube-apiserver endpoint a Hetzner Failover IP?").
-				Description("Recommended for HA — kubeaid-cli switches it to the active control-plane node during bootstrap.").
+				Description("Recommended for HA — portlibre switches it to the active control-plane node during bootstrap.").
 				Affirmative("Yes — Failover IP").
 				Negative("No — use a CP node's main IP").
 				Value(&cfg.HetznerBMEndpointIsFailoverIP),
@@ -1140,7 +1140,7 @@ func capitalize(s string) string {
 // onto the Robot server-ID field. Runs the format check first
 // (numeric, non-blank — its error message points at the obvious
 // fix) and then rejects IDs already added elsewhere in the
-// bare-metal flow. kubeaid-cli's bootstrap can't provision the
+// bare-metal flow. portlibre's bootstrap can't provision the
 // same Robot server twice, and catching it inline puts the error
 // right under the field where the operator typed it.
 func validateBMServerID(cfg *PromptedConfig) func(string) error {

@@ -10,7 +10,7 @@ import (
 	coreV1 "k8s.io/api/core/v1"
 	k8syaml "sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/config"
 )
 
 // TestMirroredK8sTypesMatchUpstream is the guard on mirroring two core/v1

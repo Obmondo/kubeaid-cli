@@ -13,10 +13,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 // ingressLBPollInterval / ingressLBPollTimeout cap the wait for
@@ -137,7 +137,7 @@ func waitForCoturnFloatingIPDNS(ctx context.Context) error {
 // waitForTraefikLBIP polls the traefik namespace for a Service of
 // type LoadBalancer with a populated status.loadBalancer.ingress[].ip.
 // We list-by-namespace + filter rather than Get-by-name so the wait
-// survives the chart's release name changing (kubeaid-cli wraps
+// survives the chart's release name changing (portlibre wraps
 // the upstream traefik chart, and the actual Service name depends
 // on its release configuration).
 //

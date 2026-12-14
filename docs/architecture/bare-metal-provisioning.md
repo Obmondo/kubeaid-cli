@@ -2,17 +2,17 @@
 
 How Hetzner bare-metal nodes get their OS and disk layout. The last
 section is a proposed further improvement; everything before it is how
-kubeaid-cli works today.
+portlibre works today.
 
 ## Overview
 
-Provisioning runs in two tools across three phases. kubeaid-cli only
+Provisioning runs in two tools across three phases. portlibre only
 prepares the ground and picks the OS disks; CAPH does the real OS
 install; the node itself carves ZFS + Ceph on first boot.
 
 ```mermaid
 flowchart TD
-  subgraph PRE["kubeaid-cli · prerequisite phase"]
+  subgraph PRE["portlibre · prerequisite phase"]
     ssh["Register SSH key with Robot"] --> install["BootAllHBMSIntoRescue<br/>(rescue boot for disk scan, 1-2 min/server)"]
     install --> scan["GenerateStoragePlans<br/>SSH + lsblk scan → build plan"]
     scan --> approve["Operator approves storage-layout box"]
@@ -37,16 +37,16 @@ flowchart TD
   end
 ```
 
-> The storage plan kubeaid-cli builds in the prerequisite phase is
+> The storage plan portlibre builds in the prerequisite phase is
 > mostly informational — only the OS disk selection reaches CAPH (via
 > `rootDeviceHints`). The node recomputes its own ZFS/Ceph plan when
 > `kubeaid-storagectl` runs.
 
 ## OS install
 
-CAPH installs the OS on bare-metal nodes, not kubeaid-cli.
+CAPH installs the OS on bare-metal nodes, not portlibre.
 
-kubeaid-cli renders these values for the capi-cluster chart:
+portlibre renders these values for the capi-cluster chart:
 
 ```
 bareMetal:
@@ -86,36 +86,36 @@ node, after the OS is up.
 
 A `preKubeadmCommand` in the chart (`KubeadmConfig` for node groups,
 `KubeadmControlPlane` for the control plane) downloads the
-`kubeaid-storagectl` binary from kubeaid-cli's GitHub releases and runs
+`kubeaid-storagectl` binary from portlibre's GitHub releases and runs
 `kubeaid-storagectl plan execute`. That carves the leftover disk space
 into the ZFS pool and the Ceph partition. It runs during cloud-init,
 before containerd is installed, so containerd's data lands on ZFS.
 
 The storagectl version is pinned by `global.kubeaidStoragectl.version`.
-kubeaid-cli sets it to its own release version; dev builds leave it empty
+portlibre sets it to its own release version; dev builds leave it empty
 and the chart falls back to `latest`.
 
 ## The storage plan
 
-kubeaid-cli builds a storage plan during the prerequisite phase, but it is
+portlibre builds a storage plan during the prerequisite phase, but it is
 mostly informational. The plan stays in memory and is never written to
-general.yaml. kubeaid-cli uses it for the approval box shown to the
+general.yaml. portlibre uses it for the approval box shown to the
 operator, and to label node groups. The ZFS and Ceph allocations never
 reach CAPH; the node recomputes its own plan when `kubeaid-storagectl`
 runs.
 
 The one part of the plan that does reach CAPH is the OS disk selection.
-kubeaid-cli writes the OS disks' WWNs into each `HetznerBareMetalHost`'s
+portlibre writes the OS disks' WWNs into each `HetznerBareMetalHost`'s
 `rootDeviceHints`, so CAPH builds the OS RAID on the right disks.
 
-## kubeaid-cli's prerequisite phase
+## portlibre's prerequisite phase
 
 For bare-metal, `ProvisionPrerequisiteInfrastructure` does four things:
 
 1. Register the SSH key with Hetzner Robot.
 2. `BootAllHBMSIntoRescue`: for each server, skip it if it is already
    SSH-reachable, otherwise arm the Hetzner rescue system (selecting the
-   Robot SSH key so kubeaid-cli can SSH in key-only) and hardware-reset
+   Robot SSH key so portlibre can SSH in key-only) and hardware-reset
    the host so it boots into rescue, then wait for it to come up.
 3. `GenerateStoragePlans`: SSH into each server, scan its disks, build the
    storage plan, and show the operator the approval box.
@@ -132,7 +132,7 @@ afterwards regardless, so that install was pure waste. Rescue is armed for
 the next boot only, so the reset is required, not optional.
 
 The scan is read-only: `lsblk` reads disk sizes, WWNs and disk type, so it
-does not matter whether kubeaid-cli SSH'd into rescue or into an installed
+does not matter whether portlibre SSH'd into rescue or into an installed
 OS — `GenerateStoragePlans` is identical either way, and CAPH still does
 the real install afterwards.
 
@@ -195,9 +195,9 @@ kubectl -n capi-cluster annotate hetznerbaremetalhost <serverID> \
   capi.syself.com/ignore-check-disk- --overwrite
 ```
 
-Nothing in `general.yaml` or kubeaid-cli's render pipeline changes
+Nothing in `general.yaml` or portlibre's render pipeline changes
 either way — these annotations live entirely in the CAPH state, so
-a kubeaid-cli re-run won't clobber them.
+a portlibre re-run won't clobber them.
 
 ## Possible improvement
 
@@ -206,9 +206,9 @@ each host live over SSH, which needs the rescue boot + reset round-trip.
 
 A heavier alternative would skip scanning altogether: CAPH inspects each
 `HetznerBareMetalHost` and lists its disks under `HardwareDetails`, so
-kubeaid-cli could read that instead of booting rescue and running `lsblk`.
+portlibre could read that instead of booting rescue and running `lsblk`.
 But `HardwareDetails` is only filled in after the host is registered and
-CAPH has run, so kubeaid-cli would have to create the
+CAPH has run, so portlibre would have to create the
 `HetznerBareMetalHost` objects before building the storage plan, which
 reorders the bootstrap. Rescue-scan needs none of that, which is why it
 was the first step taken.

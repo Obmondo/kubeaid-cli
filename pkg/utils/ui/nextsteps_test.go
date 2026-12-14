@@ -89,7 +89,7 @@ func runesIn(s string) int {
 }
 
 // TestKeycloakPasswordLine_InlineWhenLiveReadSucceeded verifies the
-// friendly path: when kubeaid-cli successfully read the admin
+// friendly path: when portlibre successfully read the admin
 // password before the LB-disable step, the panel shows it inline
 // with no `kubectl` / `$` prefix to mislead the operator into
 // thinking they need to run something.

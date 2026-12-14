@@ -15,8 +15,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/lipgloss/table"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/config/parser"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 // K8sProfile is one row of the K8s version picker — a positioned
@@ -377,7 +377,7 @@ func pickK8sProfileTitle(kubeAidTag string) string {
 // pickLocalK8sVersionFn is the test seam for the Local version question.
 var pickLocalK8sVersionFn = pickLocalK8sVersion
 
-// pickLocalK8sVersion asks which of the Kubernetes versions built into kubeaid-cli Local runs,
+// pickLocalK8sVersion asks which of the Kubernetes versions built into portlibre Local runs,
 // starting on current's minor. Without the list, current stays as it is.
 func pickLocalK8sVersion(current string) (string, error) {
 	images, err := parser.BuiltInK3sImages()
@@ -387,7 +387,7 @@ func pickLocalK8sVersion(current string) (string, error) {
 	options, picked := localK8sVersionOptions(images, current)
 	if err := ui.NewForm(huh.NewGroup(huh.NewSelect[string]().
 		Title("Kubernetes version:").
-		Description("Local runs the K3s images built into kubeaid-cli: one per minor version.").
+		Description("Local runs the K3s images built into portlibre: one per minor version.").
 		Options(options...).
 		Value(&picked),
 	).Description(docsLink("setup/local-k3d.md#which-k3s-image-the-cluster-runs"))).Run(); err != nil {

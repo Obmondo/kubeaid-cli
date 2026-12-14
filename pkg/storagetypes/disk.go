@@ -3,7 +3,7 @@
 
 package storagetypes
 
-import "github.com/Obmondo/kubeaid-cli/pkg/constants"
+import "github.com/Obmondo/portlibre/pkg/constants"
 
 type (
 	Disk struct {

@@ -18,11 +18,11 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/cloud/hetzner"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
 )
 
 // useBootstrapGlobals sets the provider and parsed config for one test, and
@@ -140,7 +140,7 @@ func TestGeneralNextStepsWarnWhenTheClusterDidNotAnswer(t *testing.T) {
 		"the warning must come before the commands it's about")
 }
 
-// Every kubeaid-cli command finds the config, and the ArgoCD password comes before the port-forward that holds the terminal.
+// Every portlibre command finds the config, and the ArgoCD password comes before the port-forward that holds the terminal.
 func TestGeneralNextSteps(t *testing.T) {
 	general := &config.GeneralConfig{
 		Cluster: config.ClusterConfig{Name: "test"},
@@ -156,7 +156,7 @@ func TestGeneralNextSteps(t *testing.T) {
 	out := generalNextSteps(t.Context(), "/tmp/kubeaid-demo/kubeconfigs/management/host.yaml", true, 0)
 	lines := strings.Split(out, "\n")
 	assert.Contains(t, out, "Bootstrap complete")
-	assert.Contains(t, lines, "       kubeaid-cli cluster status --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       portlibre cluster status --configs-directory /tmp/kubeaid-demo")
 	// On GitHub the repo and the cluster's folder are named owner/repo; TestRepoLinks covers their links.
 	assert.Contains(t, out, "Edit k8s/test/ in acme/kubeaid-config ↗")
 	assert.Contains(t, out, "Config repo  acme/kubeaid-config ↗")
@@ -165,14 +165,14 @@ func TestGeneralNextSteps(t *testing.T) {
 
 	// 'cluster upgrade' refuses Local, so a new version means deleting and bootstrapping again.
 	assert.NotContains(t, out, "cluster upgrade")
-	assert.Contains(t, lines, "       kubeaid-cli cluster delete management --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       portlibre cluster delete management --configs-directory /tmp/kubeaid-demo")
 
 	// Bare metal upgrades in place, and syncs what ArgoCD can't change.
 	useBootstrapGlobals(t, constants.CloudProviderBareMetal, general)
 	out = generalNextSteps(t.Context(), "/tmp/kubeaid-demo/kubeconfigs/main.yaml", true, 0)
 	lines = strings.Split(out, "\n")
-	assert.Contains(t, lines, "       kubeaid-cli cluster upgrade --configs-directory /tmp/kubeaid-demo")
-	assert.Contains(t, lines, "       kubeaid-cli cluster sync --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       portlibre cluster upgrade --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       portlibre cluster sync --configs-directory /tmp/kubeaid-demo")
 	assert.NotContains(t, out, "cluster delete")
 
 	// EKS: AWS upgrades the managed control plane, from kubeaid-config.

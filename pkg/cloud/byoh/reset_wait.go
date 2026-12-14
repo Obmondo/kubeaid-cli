@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/config"
 )
 
 // hostResetTimeout bounds how long `cluster delete` waits for BYOH to finish resetting the hosts.

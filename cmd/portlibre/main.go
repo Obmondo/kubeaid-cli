@@ -8,16 +8,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	kubeaidCoreRoot "github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root"
-	_ "github.com/Obmondo/kubeaid-cli/internal/termsetup"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
+	kubeaidCoreRoot "github.com/Obmondo/portlibre/cmd/kubeaid-core/root"
+	_ "github.com/Obmondo/portlibre/internal/termsetup"
+	"github.com/Obmondo/portlibre/pkg/utils/failure"
 )
 
-// buildRootCmd assembles the kubeaid-cli command tree: the shared
-// kubeaid-core root plus any kubeaid-cli-only subcommands.
+// buildRootCmd assembles the portlibre command tree: the shared
+// kubeaid-core root plus any portlibre-only subcommands.
 func buildRootCmd() *cobra.Command {
 	rootCmd := kubeaidCoreRoot.RootCmd
-	rootCmd.Use = "kubeaid-cli"
+	rootCmd.Use = "portlibre"
 
 	return rootCmd
 }

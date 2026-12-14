@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 // The keys come first, in the list, and the steps before bootstrap only show when they apply.
@@ -22,11 +22,11 @@ func TestNextSteps(t *testing.T) {
 	assert.Less(t, strings.Index(out, "Config written"), strings.Index(out, "Next steps"), "what happened, then what to do")
 	assert.Contains(t, out, "1. Add the deploy keys to acme/kubeaid-config")
 	assert.Contains(t, out, "2. Check they work")
-	assert.Contains(t, lines, "       kubeaid-cli config check --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       portlibre config check --configs-directory /tmp/kubeaid-demo")
 	assert.Contains(t, out, "3. Bootstrap the cluster:")
-	assert.Contains(t, lines, "       kubeaid-cli cluster bootstrap --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       portlibre cluster bootstrap --configs-directory /tmp/kubeaid-demo")
 	assert.Contains(t, out, "4. Once it's up")
-	assert.Contains(t, lines, "       kubeaid-cli cluster status --configs-directory /tmp/kubeaid-demo")
+	assert.Contains(t, lines, "       portlibre cluster status --configs-directory /tmp/kubeaid-demo")
 	assert.NotContains(t, out, "above", "nothing to scroll back for")
 	assert.NotContains(t, out, "NetBird")
 

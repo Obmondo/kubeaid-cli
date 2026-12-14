@@ -9,11 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner"
-	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner/storageplan"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/commandexecutor"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/storageplanner"
+	"github.com/Obmondo/portlibre/pkg/storageplanner/storageplan"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/commandexecutor"
 )
 
 var PlanCommand = &cobra.Command{

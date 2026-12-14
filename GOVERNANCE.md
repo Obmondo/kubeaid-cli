@@ -1,6 +1,6 @@
-# KubeAid CLI Governance
+# PortLibre Governance
 
-This document defines governance policies for the KubeAid CLI project.
+This document defines governance policies for the PortLibre project.
 
 ## Our Mission
 
@@ -12,7 +12,7 @@ teams a single, consistent way to bootstrap, upgrade, recover, test, and delete
 clusters — on AWS, Azure, Hetzner, or generic bare metal — without hand-rolling
 Cluster API manifests or juggling provider-specific tooling.
 
-KubeAid CLI aims to make GitOps the default operating model for cluster
+PortLibre aims to make GitOps the default operating model for cluster
 lifecycle management, not an advanced add-on: every change it makes lands as a
 Git commit, reconciled by ArgoCD, so a cluster's entire history is auditable and
 reproducible.
@@ -20,7 +20,7 @@ reproducible.
 ## Core Values
 
 We believe a healthy open-source project is built on trust, merit, and
-accountability. KubeAid CLI embraces the following values:
+accountability. PortLibre embraces the following values:
 
 * **Technical Excellence:** We aim to make the safest, most predictable path
   to a production Kubernetes cluster available on any supported provider.
@@ -37,7 +37,7 @@ accountability. KubeAid CLI embraces the following values:
 
 ## Maintainers
 
-Maintainers are the stewards of KubeAid CLI. Being a maintainer is a
+Maintainers are the stewards of PortLibre. Being a maintainer is a
 privilege that comes with responsibility — it is reserved for individuals who
 have demonstrated sustained commitment to the project's health and growth.
 
@@ -101,7 +101,7 @@ described below.
 
 ## Code of Conduct Enforcement
 
-KubeAid CLI follows the [CNCF Community Code of Conduct](CODE_OF_CONDUCT.md).
+PortLibre follows the [CNCF Community Code of Conduct](CODE_OF_CONDUCT.md).
 Reports concerning general community members are reviewed and resolved by the
 maintainers.
 

@@ -15,8 +15,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/util/version"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils"
 )
 
 //go:embed k8s-eol.json
@@ -153,7 +153,7 @@ func checkK8sLifecycle(ctx context.Context, k8sVersion string) error {
 			"K8s minor not present in embedded EOL table; skipping lifecycle check",
 			slog.String("cycle", cycle),
 		)
-		return fmt.Errorf("provided k8s version %s is not supported by kubeaid-cli", k8sVersion)
+		return fmt.Errorf("provided k8s version %s is not supported by portlibre", k8sVersion)
 	}
 
 	now := nowFn()

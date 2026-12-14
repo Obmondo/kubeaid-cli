@@ -12,9 +12,9 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/cloud/byoh"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 // byohPrompter collects a Platform9 BYOH cluster. Hosts are collected with the generic bare-metal

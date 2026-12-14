@@ -1,4 +1,4 @@
-# KubeOne day-2 upgrades via `kubeaid-cli cluster upgrade`
+# KubeOne day-2 upgrades via `portlibre cluster upgrade`
 
 **Date:** 2026-07-05
 **Status:** Approved (brainstorming session with Ashish)
@@ -6,7 +6,7 @@
 ## Problem
 
 The `bare-metal` provider provisions clusters with KubeOne (embedded
-`k8c.io/kubeone` library, `kubeone apply` run in-process), but kubeaid-cli
+`k8c.io/kubeone` library, `kubeone apply` run in-process), but portlibre
 only owns bootstrap and delete for it. Every day-2 change — most urgently
 Kubernetes version upgrades — means hand-editing the rendered KubeOne
 manifest and running the raw `kubeone` binary. Additionally, the embedded
@@ -15,7 +15,7 @@ beyond that.
 
 ## Goal
 
-`kubeaid-cli cluster upgrade` — bare command, no provider subcommand, no
+`portlibre cluster upgrade` — bare command, no provider subcommand, no
 flags — upgrades the cluster's Kubernetes version. Provider and target
 version are both read from `general.yaml`:
 
@@ -24,7 +24,7 @@ version are both read from `general.yaml`:
 - target version: `cluster.k8sVersion`
 
 Flow for the operator: edit `k8sVersion` in `general.yaml` → run
-`kubeaid-cli cluster upgrade` → done.
+`portlibre cluster upgrade` → done.
 
 ## Leg 1 — dependency bump: k8c.io/kubeone v1.12.0 → v1.13.5
 
@@ -48,7 +48,7 @@ Flow for the operator: edit `k8sVersion` in `general.yaml` → run
   against k8s v1.35; bumped only if incompatible.
 - **Operator caveats (documented):** KubeOne v1.13 cannot manage clusters
   below v1.33 — a cluster still on v1.32 needs one manual hop to v1.33
-  with a KubeOne v1.12 binary before this kubeaid-cli version can take
+  with a KubeOne v1.12 binary before this portlibre version can take
   over. Node upgrades also move containerd 1.7.x → 2.x.
 
 ## Leg 2 — bare `cluster upgrade`, config-driven
@@ -100,7 +100,7 @@ every upgrade flag (`--new-k8s-version`, `--ami-id`,
 REMOVED. `general.yaml` already owns all of those inputs. The only
 remaining flag is `--skip-pr-workflow`. This intentionally breaks any
 script that used the old flags — the replacement is a config edit plus
-`kubeaid-cli cluster upgrade`.
+`portlibre cluster upgrade`.
 
 ## Error handling
 

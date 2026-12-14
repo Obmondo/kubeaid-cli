@@ -15,7 +15,7 @@ import (
 	"k8c.io/kubeone/pkg/executor"
 	kubeonessh "k8c.io/kubeone/pkg/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 // session runs commands on a host.
@@ -69,7 +69,7 @@ func (s *sshSession) run(cmd string) (string, error) {
 }
 
 // exitError : the command ran on the host and exited non-zero. For a yes/no query that's a "no",
-// unlike an error running it (a broken SSH session), after which kubeaid-cli can't tell.
+// unlike an error running it (a broken SSH session), after which portlibre can't tell.
 type exitError struct {
 	cmd    string
 	code   int

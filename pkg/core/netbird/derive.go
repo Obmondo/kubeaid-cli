@@ -8,8 +8,8 @@
 package netbird
 
 import (
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 // OperatorEnabled reports whether to render the netbird-operator ArgoCD app:

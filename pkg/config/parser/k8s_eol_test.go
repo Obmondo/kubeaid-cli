@@ -74,7 +74,7 @@ func TestCheckK8sLifecycle(t *testing.T) {
 			now:       date(2030, 1, 1),
 			version:   "v8.0.0",
 			wantError: true,
-			contains:  []string{"not supported by kubeaid-cli"},
+			contains:  []string{"not supported by portlibre"},
 		},
 		{
 			name:    "healthy",

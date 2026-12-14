@@ -9,8 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	templateUtils "github.com/Obmondo/portlibre/pkg/utils/templates"
 )
 
 // TestStoragePlanExecutorTemplate_BlankDiskGuard renders the executor script

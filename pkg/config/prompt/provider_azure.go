@@ -18,7 +18,7 @@ import (
 	"github.com/charmbracelet/huh"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 const (

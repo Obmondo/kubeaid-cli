@@ -15,8 +15,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/cloud/byoh"
+	"github.com/Obmondo/portlibre/pkg/config"
 )
 
 func TestMachineDeploymentRolledOut(t *testing.T) {

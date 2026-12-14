@@ -69,7 +69,7 @@ const (
 	FlagNameConfigsDirectoryDefaultValue = ""
 
 	// FlagNameClusterName locates a cluster's config by name, under
-	// ~/.config/kubeaid-cli/<name>/configs, so a follow-up command does not
+	// ~/.config/portlibre/<name>/configs, so a follow-up command does not
 	// need the full path spelled out. --configs-directory still wins when
 	// both are given.
 	FlagNameClusterName = "cluster-name"
@@ -98,13 +98,13 @@ const (
 	// EnvNameToken supplies the same bootstrap token as FlagNameToken.
 	// Preferred over the flag on a shared machine: argv is world-readable
 	// through ps, a process's environment is not.
-	EnvNameToken = "KUBEAID_CLI_TOKEN"
+	EnvNameToken = "PORTLIBRE_TOKEN"
 
 	// EnvNameCertname supplies the same value as FlagNameCertname, so the
 	// portal can emit one export block carrying both halves of the
 	// redemption. Not a secret — it pairs with one purely for symmetry with
 	// the token it must accompany.
-	EnvNameCertname = "KUBEAID_CLI_CERTNAME"
+	EnvNameCertname = "PORTLIBRE_CERTNAME"
 
 	FlagNameAWSAccessKeyID     = "aws-access-key-id"
 	FlagNameAWSSecretAccessKey = "aws-secret-access-key"
@@ -155,7 +155,7 @@ const (
 	// root, and tags can be moved. Update it together with BYOHVersion.
 	BYOHAgentBundleDigest = "sha256:f326c2a27014b7e2ce43f128a782cbc81e92e376d73be8f0d452a5ec85e552a9"
 
-	// BYOHPoolLabel is set on every ByoHost kubeaid-cli onboards. Its value is the host pool:
+	// BYOHPoolLabel is set on every ByoHost portlibre onboards. Its value is the host pool:
 	// BYOHControlPlanePool or the node group's name. The capi-cluster chart's ByoMachineTemplates
 	// select hosts by it.
 	BYOHPoolLabel        = "kubeaid.io/byoh-pool"
@@ -196,7 +196,7 @@ const (
 const CEPHNodeMinSize = 50 // GB.
 
 // RookCephMinNodes is the minimum number of Hetzner bare-metal worker nodes
-// required before kubeaid-cli deploys Rook Ceph. The shipped CephCluster needs
+// required before portlibre deploys Rook Ceph. The shipped CephCluster needs
 // 3 distinct hosts to be healthy: mon.count is 3 (one per host, with
 // allowMultiplePerNode false) and the block pool uses replicated.size 3 with
 // failureDomain host and requireSafeReplicaSize true. Below this, the mons
@@ -254,7 +254,7 @@ func UseTemporaryDirectory(directory string) {
 }
 
 // UseOutputsHome re-roots every output path under home: the cluster's
-// directory from clusterdir.Home (~/.config/kubeaid-cli/<cluster>) when the
+// directory from clusterdir.Home (~/.config/portlibre/<cluster>) when the
 // config lives under the per-user root, or the operator's own
 // --configs-directory — their choice of location applies to outputs too.
 // Called at most once per run, as soon as setup.Prepare has resolved the
@@ -376,7 +376,7 @@ const (
 	// Hetzner Bare Metal Server (HBMS) rescue-boot via Hetzner Robot (HRobot).
 	HRobotResetTypeHardware = "hw"
 	// HRobotRescueOSLinux is the `os` value POSTed to /boot/{id}/rescue to
-	// arm the Linux rescue system. kubeaid-cli only needs the server
+	// arm the Linux rescue system. portlibre only needs the server
 	// SSH-reachable so it can scan disks (lsblk) for the storage plan; CAPH
 	// does the real OS install later. Rescue is a full Debian environment
 	// with lsblk already present and boots in 1-2 min instead of the 8-15 min
@@ -444,7 +444,7 @@ const (
 )
 
 // HCloudNATGatewayLocations is the ordered list of HCloud locations
-// kubeaid-cli tries when placing the NAT gateway server. cx23 is a
+// portlibre tries when placing the NAT gateway server. cx23 is a
 // cost-optimized / limited-availability type (Intel/AMD x86), so
 // stock can be uneven per datacenter; fall through to the next
 // location when Hetzner returns resource_unavailable.
@@ -472,7 +472,7 @@ const (
 
 	// SecretNameCloudCredentials is the Secret the HCloud Cloud
 	// Controller Manager, HCloud CSI driver, and Cluster Autoscaler
-	// all read for their Hetzner API token. kubeaid-cli pre-creates it
+	// all read for their Hetzner API token. portlibre pre-creates it
 	// directly on the main cluster during bootstrap so the CCM can
 	// start before sealed-secrets-controller is up — see
 	// pkg/core/hcloud_credentials.go for the chicken-and-egg this
@@ -486,14 +486,14 @@ const (
 	// create.
 	AnnotationSealedSecretsManaged = "sealedsecrets.bitnami.com/managed"
 
-	// keycloakx Service inside NamespaceKeycloak. kubeaid-cli
+	// keycloakx Service inside NamespaceKeycloak. portlibre
 	// port-forwards to this Service during bootstrap to call the
 	// admin API, mirroring the existing argocd-server pattern.
 	ServiceNameKeycloakx = "keycloakx-http"
 	ServicePortKeycloakx = 80
 
 	// ArgoCDAppKeycloakx is the name of the keycloakx ArgoCD App
-	// kubeaid-cli waits for Healthy before calling the admin API.
+	// portlibre waits for Healthy before calling the admin API.
 	ArgoCDAppKeycloakx = "keycloakx"
 
 	// ArgoCDAppNetbird is the name of the netbird ArgoCD App.
@@ -522,7 +522,7 @@ const (
 	// at the netbird-backend Keycloak client, the symmetric AES key
 	// the Mgmt server uses to encrypt its datastore, the Relay
 	// shared secret, and the static turn user/password Coturn and
-	// Mgmt agree on. kubeaid-cli read-or-generates each random key
+	// Mgmt agree on. portlibre read-or-generates each random key
 	// against the cluster-side Secret so re-runs don't drift.
 	SecretNameNetBird             = "netbird"
 	SecretKeyNetBirdIDPClientID   = "idpClientID"
@@ -570,10 +570,10 @@ const (
 	ClusterTypeWorkload = "workload"
 
 	// Keycloak modes for cluster.type=vpn clusters.
-	//   managed:  kubeaid-cli installs Keycloak via the keycloakx
+	//   managed:  portlibre installs Keycloak via the keycloakx
 	//             chart on this cluster, generates the admin
 	//             password, and runs the gocloak realm reconciler.
-	//   external: operator's existing Keycloak; kubeaid-cli only
+	//   external: operator's existing Keycloak; portlibre only
 	//             configures kube-apiserver / NetBird Mgmt to trust
 	//             it. The realm + clients must be set up by hand
 	//             (see argocd-helm-charts/netbird/README.md, "Keycloak
@@ -592,13 +592,13 @@ const (
 	// GitHub API URL for listing KubeAid releases (used to pick latest-1).
 	KubeAidReleasesAPIURL = "https://api.github.com/repos/Obmondo/KubeAid/releases"
 
-	// Local docker image tag kubeaid-cli builds on first
+	// Local docker image tag portlibre builds on first
 	// buildKubePrometheus invocation. Holds the small jsonnet
 	// toolchain (jsonnet, jb, gojsontoyaml) that runs build.sh
 	// without requiring those binaries on the host. Tag is
 	// stable; the image is built from the embedded Dockerfile in
 	// pkg/core, so docker layer caching makes repeat builds free.
-	KubePromBuilderImage = "kubeaid-cli/kube-prom-builder:latest"
+	KubePromBuilderImage = "portlibre/kube-prom-builder:latest"
 
 	GzippedFilenameSuffix = ".gz"
 )
@@ -611,7 +611,7 @@ const (
 
 // Git related.
 const (
-	CommitAuthorName  = "KubeAid CLI"
+	CommitAuthorName  = "PortLibre"
 	CommitAuthorEmail = "info@obmondo.com"
 )
 
@@ -630,7 +630,7 @@ const (
 
 // K8s version related
 const (
-	// The oldest K8s version KubeAid CLI supports, for every command. `cluster bootstrap` also
+	// The oldest K8s version PortLibre supports, for every command. `cluster bootstrap` also
 	// refuses end-of-life versions, which can be newer.
 	MinSupportedK8sVersion = "v1.35"
 
@@ -647,7 +647,7 @@ const (
 	// We're using KubeOne v1.14. And you can see the K8s versions officially supported by KubeOne
 	// here : https://docs.kubermatic.com/kubeone/v1.14/architecture/compatibility/supported-versions.
 	// That range, from MinSupportedK8sVersion up, becomes the range of K8s version supported by
-	// KubeAid CLI.
+	// PortLibre.
 	// NOTE : The Bare Metal (KubeOne) provider is deprecated. KubeOne stays on v1.14, so this
 	//        range is frozen.
 	MinKubeOneSupportedK8sVersion = "v1.35"

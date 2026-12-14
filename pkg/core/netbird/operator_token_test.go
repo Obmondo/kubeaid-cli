@@ -15,8 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	crFake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 // captureStdout runs fn with os.Stdout redirected to a pipe and returns
@@ -229,7 +229,7 @@ func forceInteractive(
 }
 
 // TestAwaitNetBirdOperatorToken_PasteNowCreatesSecret verifies the paste-now
-// path: kubeaid-cli creates the netbird-mgmt-api-key Secret from the pasted
+// path: portlibre creates the netbird-mgmt-api-key Secret from the pasted
 // token and returns proceedWithLockdown=true.
 func TestAwaitNetBirdOperatorToken_PasteNowCreatesSecret(t *testing.T) {
 	netBirdVPNTestConfig(t)

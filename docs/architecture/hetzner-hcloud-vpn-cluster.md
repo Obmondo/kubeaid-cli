@@ -1,6 +1,6 @@
 # Hetzner HCloud Single-Node VPN Cluster
 
-This document outlines the architecture, networking, and configuration required to provision a single-node VPN cluster on Hetzner Cloud (HCloud) using KubeAid CLI and the accompanying `@KubeAid/argocd-helm-charts`.
+This document outlines the architecture, networking, and configuration required to provision a single-node VPN cluster on Hetzner Cloud (HCloud) using PortLibre and the accompanying `@KubeAid/argocd-helm-charts`.
 
 ## 1. Overview
 When the cluster `type` is set to `vpn` in the KubeAid `general.yaml` configuration, KubeAid provisions a Kubernetes cluster tailored for acting as a VPN gateway. This VPN cluster connects workload clusters using Hetzner Networks, allowing private networking without exposing internal workloads to the public internet.
@@ -58,17 +58,17 @@ flowchart TD
 
 ## 2. Network and Infrastructure Components
 
-The VPN cluster relies on several infrastructural elements. These elements are orchestrated between the `kubeaid-cli` pre-provisioning phase and the `capi-cluster` Helm chart managed by ArgoCD.
+The VPN cluster relies on several infrastructural elements. These elements are orchestrated between the `portlibre` pre-provisioning phase and the `capi-cluster` Helm chart managed by ArgoCD.
 
 ### A. Hetzner Private Network
 * **Purpose**: Isolates internal cluster traffic. For VPN clusters, this network is shared with (or routed to) workload clusters to allow private traffic flow.
-* **Code Reference (kubeaid-cli)**: `pkg/cloud/hetzner/network.go` -> `CreateNetwork()`. KubeAid creates a Hetzner Network before ClusterAPI takes over.
+* **Code Reference (portlibre)**: `pkg/cloud/hetzner/network.go` -> `CreateNetwork()`. KubeAid creates a Hetzner Network before ClusterAPI takes over.
 * **Config Reference**: `general.yaml` under `cloud.hetzner.hcloud.hetznerNetwork`.
 * **Helm Reference**: `argocd-helm-charts/capi-cluster/charts/hetzner/templates/HetznerCluster.yaml`. The `HetznerCluster` custom resource (CR) instructs ClusterAPI to use the pre-provisioned network (`spec.hcloudNetwork.enabled: true`).
 
 ### B. NAT Gateway
 * **Purpose**: Since nodes are often placed in a private network without public IPv4, a NAT Gateway is required to provide outbound internet access (e.g., pulling container images).
-* **Code Reference (kubeaid-cli)**: `pkg/cloud/hetzner/server.go` -> `CreateNATGateway()`. Provisions a small `cpx22` VM (configurable via `cloud.hetzner.hcloud.natGatewayServerType`), configures `iptables` for `MASQUERADE`, and adds a `0.0.0.0/0` route via this server in the Hetzner Network.
+* **Code Reference (portlibre)**: `pkg/cloud/hetzner/server.go` -> `CreateNATGateway()`. Provisions a small `cpx22` VM (configurable via `cloud.hetzner.hcloud.natGatewayServerType`), configures `iptables` for `MASQUERADE`, and adds a `0.0.0.0/0` route via this server in the Hetzner Network.
 * **Helm Reference**: `argocd-helm-charts/capi-cluster/charts/hetzner/templates/KubeadmConfigTemplate.yaml`. Nodes run a `preKubeadmCommand` script (`/connect-nat-gateway.sh`) to route default traffic through the NAT Gateway.
 
 ### C. Single-Node Control Plane
@@ -79,11 +79,11 @@ The VPN cluster relies on several infrastructural elements. These elements are o
 ### D. Cloud Controller Manager (CCM)
 * **Purpose**: Integrates Kubernetes with Hetzner Cloud APIs. In a VPN cluster, the CCM manages network routes for Pod IPs in the private Hetzner Network.
 * **Helm Reference**: `@KubeAid/argocd-helm-charts/ccm-hetzner/charts/ccm-hetzner` chart.
-* **Configuration Mapping**: `kubeaid-cli/pkg/core/templates/argocd-apps/values-ccm-hetzner.yaml.tmpl`. For VPN clusters (`.ClusterConfig.Type == "vpn"`), it explicitly sets `networking.enabled: true` and passes the Hetzner network ID via a Kubernetes secret. This ensures that the CCM configures Hetzner Cloud routes for internal pod-to-pod communication.
+* **Configuration Mapping**: `portlibre/pkg/core/templates/argocd-apps/values-ccm-hetzner.yaml.tmpl`. For VPN clusters (`.ClusterConfig.Type == "vpn"`), it explicitly sets `networking.enabled: true` and passes the Hetzner network ID via a Kubernetes secret. This ensures that the CCM configures Hetzner Cloud routes for internal pod-to-pod communication.
 
 ### E. Internal Load Balancer (Optional)
 * **Purpose**: If a Load Balancer is used for the API server, it can be configured to use private IPs so it isn't exposed to the public internet, maximizing security.
-* **Configuration Mapping**: `kubeaid-cli/pkg/core/templates/argocd-apps/values-ccm-hetzner.yaml.tmpl` injects specific environment variables (`HCLOUD_LOAD_BALANCERS_DISABLE_PUBLIC_NETWORK="true"` and `HCLOUD_LOAD_BALANCERS_USE_PRIVATE_IP="true"`) to enforce internal-only load balancing when connected to a VPN cluster.
+* **Configuration Mapping**: `portlibre/pkg/core/templates/argocd-apps/values-ccm-hetzner.yaml.tmpl` injects specific environment variables (`HCLOUD_LOAD_BALANCERS_DISABLE_PUBLIC_NETWORK="true"` and `HCLOUD_LOAD_BALANCERS_USE_PRIVATE_IP="true"`) to enforce internal-only load balancing when connected to a VPN cluster.
 
 ## 3. Example Configuration Snippet
 

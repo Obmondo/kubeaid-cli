@@ -12,7 +12,7 @@ import (
 	"github.com/Nerzal/gocloak/v13"
 )
 
-// adminLoginRealm is the realm against which kubeaid-cli authenticates
+// adminLoginRealm is the realm against which portlibre authenticates
 // for admin operations. Keycloak's `master` realm always exists and
 // holds the admin user.
 const adminLoginRealm = "master"
@@ -28,7 +28,7 @@ type Reconciler struct {
 
 // NewReconciler logs in as admin against Keycloak's master realm and
 // returns a Reconciler holding the resulting access token. baseURL is
-// Keycloak's HTTP root — kubeaid-cli's bootstrap passes the cluster's
+// Keycloak's HTTP root — portlibre's bootstrap passes the cluster's
 // public https://<cluster.Keycloak.DNS>/auth (the keycloakx chart
 // serves Keycloak under /auth).
 func NewReconciler(ctx context.Context, baseURL, adminUser, adminPassword string) (*Reconciler, error) {

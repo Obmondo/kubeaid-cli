@@ -14,8 +14,8 @@ import (
 
 	kubeoneCmd "k8c.io/kubeone/pkg/cmd"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 // kubeoneLogLine matches KubeOne's logrus text lines - 'INFO[10:28:22 IST] Installing kubeadm...'.

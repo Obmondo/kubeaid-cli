@@ -1,6 +1,6 @@
 version: 2
 
-project_name: kubeaid-cli
+project_name: portlibre
 
 # Gitea releases publish only the changelog + release notes. Binaries are
 # built and published to GitHub via .goreleaser-github.yaml; mirroring them

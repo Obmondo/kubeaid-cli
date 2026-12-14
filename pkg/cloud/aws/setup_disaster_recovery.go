@@ -10,10 +10,10 @@ import (
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	"github.com/sagikazarmark/slog-shim"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/cloud/aws/services"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
 )
 
 var getAccountIDFunc = GetAccountID

@@ -1,4 +1,4 @@
-# EKS Support in KubeAid CLI — Design
+# EKS Support in PortLibre — Design
 
 **Date:** 2026-08-09
 **Status:** Implemented (2026-08-10) — see "Implementation notes" at the bottom for
@@ -7,7 +7,7 @@ deltas discovered while building
 
 ## Goal
 
-Let `kubeaid-cli` provision and manage **Amazon EKS** clusters (AWS-managed control
+Let `portlibre` provision and manage **Amazon EKS** clusters (AWS-managed control
 plane) alongside the existing self-managed CAPA-based AWS clusters, using the same
 GitOps flow: throwaway K3D management cluster → Cluster API provisions the target →
 `clusterctl move` pivots → ArgoCD reconciles the KubeAid addon stack.
@@ -23,7 +23,7 @@ GitOps flow: throwaway K3D management cluster → Cluster API provisions the tar
 | 5 | **Cilium is the default (and only) CNI** on EKS clusters | Stack uniformity across all KubeAid clusters (network policy, Hubble). Implemented declaratively: `AWSManagedControlPlane.spec.vpcCni.disable: true` and `spec.kubeProxy.disable: true`; Cilium runs with kube-proxy replacement against the EKS endpoint on port 443. |
 | 6 | The prompt asks **self-managed vs EKS before credentials** | Credentials are identical either way (CAPA admin bootstrap key), but the questions after them differ: EKS has no HA/replica question (AWS runs the CP multi-AZ), no AMI question (decision 4), and no SSH key (workers stay keyless; Session Manager covers debugging). |
 | 7 | Lifecycle scope: **bootstrap + delete** for EKS. `cluster upgrade` is **KubeOne-only** going forward. `cluster recover` is **out of scope** for this design | Once pivoted, the cluster is self-managing: an upgrade is a GitOps edit (bump the version in `values-capi-cluster.yaml`; ArgoCD syncs; CAPA upgrades the EKS control plane and rolls the MachineDeployments). Recover is conceptually needed for *all* cloud providers but is not fully supported yet — deliberately deferred, not forgotten. |
-| 8 | **No IAM changes needed** | Because workers are MachineDeployments (decision 2), the default CAPA CloudFormation stack already contains everything EKS needs: CAPA's defaulter ships with `EKS.Disable: false`, so `eks-controlplane.cluster-api-provider-aws.sigs.k8s.io` (role) and `controllers-eks.…` (policy) exist in every stack kubeaid-cli creates today. Managed machine pools would have needed a custom `AWSIAMConfiguration`; we don't. |
+| 8 | **No IAM changes needed** | Because workers are MachineDeployments (decision 2), the default CAPA CloudFormation stack already contains everything EKS needs: CAPA's defaulter ships with `EKS.Disable: false`, so `eks-controlplane.cluster-api-provider-aws.sigs.k8s.io` (role) and `controllers-eks.…` (policy) exist in every stack portlibre creates today. Managed machine pools would have needed a custom `AWSIAMConfiguration`; we don't. |
 
 ## Configuration surface
 
@@ -65,7 +65,7 @@ The select writes a new `PromptedConfig` field (e.g. `AWSEKS bool`) consumed by
 `pkg/render/templates/general.yaml.tmpl`, which gains an EKS branch. `postProcess`
 (SSH-key derivation) is skipped for EKS.
 
-## Provisioning flow changes (kubeaid-cli)
+## Provisioning flow changes (portlibre)
 
 Everything below is a delta on `provisionMainClusterUsingClusterAPI`; the K3D
 management cluster, ArgoCD install, kubeaid-config templating, PR-merge gate, and
@@ -128,7 +128,7 @@ Behind a new `aws.eks` values flag in `charts/aws/`:
 
 ## Testing
 
-- **kubeaid-cli**: golden tests for the new prompt branch and `general.yaml`
+- **portlibre**: golden tests for the new prompt branch and `general.yaml`
   rendering (`pkg/render/render_golden_test.go`,
   `pkg/config/prompt/render_hybrid_test.go`, `e2e/prompt/prompt_test.go`);
   unit tests for the new validation rules and addon-set selection.
@@ -152,7 +152,7 @@ Behind a new `aws.eks` values flag in `charts/aws/`:
 
 1. **EBS CSI driver**: EKS does not install a storage driver by default. The
    KubeAid repo already carries `argocd-helm-charts/aws-ebs-csi-driver`; add it
-   to the EKS addon set in kubeaid-cli (a values template + registration in
+   to the EKS addon set in portlibre (a values template + registration in
    `pkg/constants/templates.go` — the CLI does not template it for self-managed
    AWS today either). Settle where its IAM permissions come from (node instance
    profile vs IRSA) during implementation.
@@ -171,7 +171,7 @@ Behind a new `aws.eks` values flag in `charts/aws/`:
   `InfrastructureProvider` feature gates, as insurance against a future
   default flip.
 - **No IAM changes were needed**, as predicted by decision 8.
-- **Initial Cilium install**: kubeaid-cli installs the KubeAid cilium chart
+- **Initial Cilium install**: portlibre installs the KubeAid cilium chart
   into the EKS cluster itself (`installCiliumOnEKSCluster`,
   `pkg/core/bootstrap_cluster.go`) via the same Helm machinery used for
   ArgoCD, with `k8sServiceHost`/`k8sServicePort` taken from the cluster

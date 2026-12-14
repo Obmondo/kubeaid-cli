@@ -24,7 +24,7 @@ body:
   - type: textarea
     id: story
     attributes:
-      label: How are you using KubeAid CLI?
+      label: How are you using PortLibre?
       description: A short description of your use case, or a quote we can add to the table
     validations:
       required: false

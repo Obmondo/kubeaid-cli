@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 func withBYOHConfig(t *testing.T, byohConfig *config.BYOHConfig) {
@@ -363,7 +363,7 @@ func TestRemovedHostsMarkAndDecommission(t *testing.T) {
 	assert.Equal(t, []RemovedHost{{
 		ByoHost: "w2-ccccc", HostName: "w2", Pool: "workers",
 		Machine: "byoh-lab-workers-x", Address: "10.97.0.22",
-	}}, removed, "a host kubeaid-cli didn't onboard is never touched")
+	}}, removed, "a host portlibre didn't onboard is never touched")
 
 	require.NoError(t, MarkForRemoval(ctx, target, removed))
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(machine), machine))
@@ -561,7 +561,7 @@ func TestRegistryURLAndHostNameOf(t *testing.T) {
 	assert.Equal(t, "long-name", hostNameOf("long-name", inventory))
 }
 
-// Every shell script kubeaid-cli pipes to a host must at least be valid bash.
+// Every shell script portlibre pipes to a host must at least be valid bash.
 func TestScriptsAreValidBash(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")

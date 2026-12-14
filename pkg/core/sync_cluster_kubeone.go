@@ -16,11 +16,11 @@ import (
 	kubeoneapi "k8c.io/kubeone/pkg/apis/kubeone"
 	kubeonessh "k8c.io/kubeone/pkg/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/git"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 type SyncKubeOneClusterArgs struct {
@@ -68,7 +68,7 @@ func SyncClusterUsingKubeOne(ctx context.Context, args SyncKubeOneClusterArgs) {
 
 	case err == nil:
 		assert.Assert(ctx, false, fmt.Sprintf(
-			"The cluster runs Kubernetes %s while general.yaml declares %s - run 'kubeaid-cli cluster upgrade' first. 'cluster sync' only reconciles non-version changes",
+			"The cluster runs Kubernetes %s while general.yaml declares %s - run 'portlibre cluster upgrade' first. 'cluster sync' only reconciles non-version changes",
 			currentVersion, targetVersion,
 		))
 
@@ -132,7 +132,7 @@ func SyncClusterUsingKubeOne(ctx context.Context, args SyncKubeOneClusterArgs) {
 		} else {
 			slog.InfoContext(
 				ctx,
-				"Kubelet reconcile declined - those changes stay pending until the next 'kubeaid-cli cluster upgrade', or a consented rerun of 'kubeaid-cli cluster sync'",
+				"Kubelet reconcile declined - those changes stay pending until the next 'portlibre cluster upgrade', or a consented rerun of 'portlibre cluster sync'",
 			)
 			bar.Substep("Kubelet changes left pending (declined) - continuing with a plain apply")
 		}

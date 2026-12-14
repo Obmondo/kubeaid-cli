@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
 )
 
 type Field struct {

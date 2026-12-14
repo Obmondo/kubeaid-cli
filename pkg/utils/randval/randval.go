@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package randval generates random secret values used across
-// kubeaid-cli — alphanumeric passwords for OIDC client secrets and
+// portlibre — alphanumeric passwords for OIDC client secrets and
 // Keycloak admin credentials, plus base64-encoded byte keys for
 // symmetric crypto (e.g. NetBird's datastoreEncryptionKey).
 //

@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
 )
 
 type HRobotResetResponseBody struct {
@@ -26,7 +26,7 @@ type HRobotResetResponseBody struct {
 }
 
 // BootAllHBMSIntoRescue boots each HBMS into the Hetzner rescue system in
-// parallel, so kubeaid-cli can SSH in and scan disks for the storage plan.
+// parallel, so portlibre can SSH in and scan disks for the storage plan.
 // It does NOT install an OS — CAPH does the real installimage run later.
 // HBMS already SSH-reachable are skipped (idempotency). A rescue boot is a
 // hardware reset into a ramdisk Debian (1-2 min), so running the hosts in
@@ -134,7 +134,7 @@ func (h *Hetzner) bootHBMSIntoRescue(
 }
 
 // activateHRobotRescue arms the Linux rescue system for the given HBMS via the
-// HRobot API, authorising the supplied Robot SSH-key fingerprint so kubeaid-cli
+// HRobot API, authorising the supplied Robot SSH-key fingerprint so portlibre
 // can SSH in key-only (no password). Rescue is armed for the next boot; the
 // caller must hardware-reset the host to actually enter it.
 func (h *Hetzner) activateHRobotRescue(

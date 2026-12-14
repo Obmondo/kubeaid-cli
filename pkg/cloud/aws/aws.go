@@ -13,9 +13,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/cloud"
+	"github.com/Obmondo/portlibre/pkg/cloud/aws/services"
+	"github.com/Obmondo/portlibre/pkg/config"
 )
 
 type AWS struct {
@@ -35,7 +35,7 @@ func SelectedProfile() string {
 }
 
 // LoadSDKConfig builds an AWS SDK config, pinned to the profile selected in
-// secrets.yaml when there is one. Every AWS SDK client in kubeaid-cli is built
+// secrets.yaml when there is one. Every AWS SDK client in portlibre is built
 // from this, so that on a machine carrying several AWS accounts we talk to the
 // account the cluster belongs to rather than the SDK's default profile.
 func LoadSDKConfig(ctx context.Context) (aws.Config, error) {

@@ -19,7 +19,7 @@ import (
 // out to gpg's local agent. Hardware-backed keys (YubiKey GPG slot,
 // Nitrokey, etc.) work transparently — gpg-agent handles the
 // smartcard interaction via pcscd, the operator taps when prompted,
-// signature comes back. kubeaid-cli itself doesn't need to know
+// signature comes back. portlibre itself doesn't need to know
 // whether the key is in software or hardware.
 type gpgAgentSigner struct {
 	keyID string
@@ -61,7 +61,7 @@ func (s *gpgAgentSigner) Sign(message io.Reader) ([]byte, error) {
 // Returns nil otherwise — caller passes nil to leave the commit
 // unsigned. With no card we stay unsigned rather than silently fall
 // back to a software key the operator may not have meant to use for
-// kubeaid-cli's commits.
+// portlibre's commits.
 //
 // When commit.gpgsign IS true but a downstream gate fails, we log
 // at Info level so the operator sees why the commit went through
@@ -101,7 +101,7 @@ func CommitSigner(ctx context.Context) goGit.Signer {
 		return nil
 	}
 
-	slog.InfoContext(ctx, "GPG-signing kubeaid-cli commits",
+	slog.InfoContext(ctx, "GPG-signing portlibre commits",
 		slog.String("user.signingkey", keyID),
 	)
 	return &gpgAgentSigner{keyID: keyID}
@@ -126,7 +126,7 @@ func gitConfigGlobal(ctx context.Context, key string) string {
 // i.e., gpg can talk to a smartcard. We use the gpg subcommand
 // rather than the standalone `gpg-card` binary because the latter
 // only ships with GnuPG 2.3+; the subcommand has been around since
-// 2.0 and Just Works on the systems kubeaid-cli targets.
+// 2.0 and Just Works on the systems portlibre targets.
 //
 // Doesn't verify that the configured signingkey actually lives on
 // this card; the signing call itself fails loudly if it doesn't,

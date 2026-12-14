@@ -15,7 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/wait"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 // netBirdPostgresAppSecret is CloudNativePG's auto-rendered
@@ -85,7 +85,7 @@ func WaitAndPatchPostgresDSN(ctx context.Context, clusterClient client.Client) e
 //
 // Why patch live instead of regenerating the SealedSecret in git:
 // CNPG generates the postgres password on its first sync (in-cluster);
-// kubeaid-cli has no way to know the password at template-render
+// portlibre has no way to know the password at template-render
 // time, so the initial SealedSecret renders postgresDSN as "". This
 // step closes the loop after CNPG is up. On re-runs templates.go's
 // read-or-generate path picks up the patched value from the live

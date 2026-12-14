@@ -12,8 +12,8 @@ import (
 	"k8c.io/kubeone/pkg/executor"
 	"k8c.io/kubeone/pkg/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 // sshConnOpener is the indirection that lets tests inject a fake
@@ -38,7 +38,7 @@ type sshConnOpener func(ctx context.Context, address, privateKey string) (execut
 // Cross-process persistence (OpenSSH ControlMaster's `.sock` file)
 // is deliberately NOT supported. kubeone's SSH library is pure-Go
 // (golang.org/x/crypto/ssh) with no daemon / socket; persisting
-// across kubeaid-cli invocations would require a separate mux
+// across portlibre invocations would require a separate mux
 // daemon + IPC protocol, which isn't worth the engineering cost
 // for the per-invocation touch reduction this pool already gives.
 type sshConnPool struct {

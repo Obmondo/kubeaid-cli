@@ -24,7 +24,7 @@ const (
 	// tests, which is the only way to drive a command whose failure path is
 	// os.Exit(1) — every failure ends in failure.Exit, so an in-process call
 	// would take the test runner down with it.
-	runMainEnv = "KUBEAID_CLI_TEST_RUN_MAIN"
+	runMainEnv = "PORTLIBRE_TEST_RUN_MAIN"
 
 	// The child goes through main() rather than a hand-assembled command
 	// tree because main() is where cobra.EnableTraverseRunHooks is set, and
@@ -62,7 +62,7 @@ func TestMain(m *testing.M) {
 // directory, and an XDG config home with no saved cluster in it, so the
 // configs directory really is the fresh machine the regression needs. The
 // environment is built from scratch rather than inherited so a developer's
-// own KUBEAID_CLI_TOKEN or saved configs cannot make a case pass.
+// own PORTLIBRE_TOKEN or saved configs cannot make a case pass.
 func runCLI(t *testing.T, args ...string) (string, int) {
 	_, output, exitCode := runCLIInHome(t, args...)
 
@@ -207,7 +207,7 @@ func TestFailurePrintsVersionPlatformAndLogFile(t *testing.T) {
 
 	assert.Equal(t, 1, exitCode, output)
 	// Not anchored to the end: with coverage on, Go prints a warning after it.
-	assert.Regexp(t, fmt.Sprintf(`\nkubeaid-cli \S+, %s/%s\nLog file: \S+\.log\n`, runtime.GOOS, runtime.GOARCH), output)
+	assert.Regexp(t, fmt.Sprintf(`\nportlibre \S+, %s/%s\nLog file: \S+\.log\n`, runtime.GOOS, runtime.GOARCH), output)
 	assert.Equal(t, 1, strings.Count(output, configFilesNotFound), "the error must be printed once: %s", output)
 	assert.NotContains(t, output, "Usage:", "usage text buries the error")
 }
@@ -256,7 +256,7 @@ func TestBootstrapWithATokenWritesTheFetchedConfig(t *testing.T) {
 	assert.NotContains(t, output, fetchFailure,
 		"the fetch itself failed, so this says nothing about what happens after it")
 
-	written, err := filepath.Glob(filepath.Join(home, ".config", "kubeaid-cli", "*", "configs", "general.yaml"))
+	written, err := filepath.Glob(filepath.Join(home, ".config", "portlibre", "*", "configs", "general.yaml"))
 	require.NoError(t, err)
 	assert.NotEmpty(t, written, "the fetched general.yaml never reached disk: %s", output)
 }
@@ -274,7 +274,7 @@ func TestVersionFlagsMatchTheVersionCommand(t *testing.T) {
 		assert.Equal(t, 0, exitCode, flag)
 		assert.Equal(t, want, output, flag)
 
-		logs, err := filepath.Glob(filepath.Join(home, ".config", "kubeaid-cli", "logs", "*.log"))
+		logs, err := filepath.Glob(filepath.Join(home, ".config", "portlibre", "logs", "*.log"))
 		require.NoError(t, err)
 		assert.Empty(t, logs, "%s must not create a log file", flag)
 	}

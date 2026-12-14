@@ -28,7 +28,7 @@ type UserSpec struct {
 // realm. When the user is created and initialPassword is non-empty,
 // the password is set as a non-temporary credential. On a re-run
 // (user already present) the existing password is preserved —
-// kubeaid-cli is not in the password-rotation business.
+// portlibre is not in the password-rotation business.
 func (r *Reconciler) ReconcileUser(
 	ctx context.Context,
 	realm string,
@@ -53,7 +53,7 @@ func (r *Reconciler) ReconcileUser(
 	if spec.Email != "" {
 		user.Email = gocloak.StringP(spec.Email)
 		// Keycloak doesn't auto-flag the email as verified; for
-		// kubeaid-cli-managed users the operator vouched for the
+		// portlibre-managed users the operator vouched for the
 		// address via general.yaml so verification is implicit.
 		user.EmailVerified = gocloak.BoolP(true)
 	}

@@ -14,13 +14,13 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/byoh"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/cloud/byoh"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 // The BYOH host lifecycle (onboard, move, rehome, reset) is described in docs/architecture/byoh-provisioning.md.
@@ -171,7 +171,7 @@ func kubeAidBYOHControllerDir(kubeAidDir string) string {
 }
 
 // checkKubeAidHasBYOH fails when the KubeAid checkout at kubeAidDir doesn't vendor the BYOH
-// controller version kubeaid-cli pins : the capi-cluster chart couldn't deploy it, and bootstrap
+// controller version portlibre pins : the capi-cluster chart couldn't deploy it, and bootstrap
 // would wait for a provider Pod that never comes.
 func checkKubeAidHasBYOH(kubeAidDir, kubeAidVersion string) error {
 	dir := kubeAidBYOHControllerDir(kubeAidDir)

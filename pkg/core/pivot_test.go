@@ -13,13 +13,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
 )
 
-const testRerunCommand = "kubeaid-cli cluster bootstrap"
+const testRerunCommand = "portlibre cluster bootstrap"
 
 var (
 	sideMissing   = kubernetes.ClusterSide{Missing: true}
@@ -182,10 +182,10 @@ func TestRequireSettledPivot(t *testing.T) {
 			name:  "can't tell: the main cluster doesn't answer",
 			pivot: pivotOf(sideNoCluster, sideErr, kubernetes.PivotStateUnknown),
 			wantReport: []string{
-				"Can't tell whether acme was moved into the main cluster, so kubeaid-cli stops here.",
+				"Can't tell whether acme was moved into the main cluster, so portlibre stops here.",
 				"main cluster : doesn't answer: dial tcp 10.0.0.1:6443: connect: connection refused",
 				"If acme is running, make it reachable (VPN, kubeconfig)",
-				"If acme is really gone, remove its kubeconfig so that kubeaid-cli treats it as never created, " +
+				"If acme is really gone, remove its kubeconfig so that portlibre treats it as never created, " +
 					"then run `" + testRerunCommand + "` again:\n    rm " + mainKubeconfig,
 			},
 			unwantReport: []string{"rm " + managementKubeconfig, "If k3d is only stopped", "If k3d was deleted"},
@@ -207,11 +207,11 @@ func TestRequireSettledPivot(t *testing.T) {
 		{
 			// It answers, and may well have the Cluster: removing its kubeconfig would make bootstrap
 			// provision acme anew.
-			name:  "can't tell: the main cluster's Cluster API doesn't serve the version kubeaid-cli reads",
+			name:  "can't tell: the main cluster's Cluster API doesn't serve the version portlibre reads",
 			pivot: pivotOf(sideNoCluster, sideOtherVersion, kubernetes.PivotStateUnknown),
 			wantReport: []string{
-				"main cluster : its Cluster API doesn't serve cluster.x-k8s.io/v1beta1, which this kubeaid-cli reads",
-				"Upgrade kubeaid-cli to a release that reads the Cluster API version installed, then run `" +
+				"main cluster : its Cluster API doesn't serve cluster.x-k8s.io/v1beta1, which this portlibre reads",
+				"Upgrade portlibre to a release that reads the Cluster API version installed, then run `" +
 					testRerunCommand + "` again.",
 			},
 			unwantReport: []string{"rm ", "make it reachable", "doesn't answer"},
@@ -390,7 +390,7 @@ func TestMoveClusterAPIObjects(t *testing.T) {
 			wantTo:    mainKubeconfig,
 			wantMoved: true,
 			wantReport: []string{
-				"Can't tell whether acme was moved into the main cluster, so kubeaid-cli stops here.",
+				"Can't tell whether acme was moved into the main cluster, so portlibre stops here.",
 			},
 		},
 		{
@@ -401,7 +401,7 @@ func TestMoveClusterAPIObjects(t *testing.T) {
 			wantTo:    managementKubeconfig,
 			wantMoved: true,
 			wantReport: []string{
-				"Can't tell whether acme was moved back into k3d, so kubeaid-cli stops here.",
+				"Can't tell whether acme was moved back into k3d, so portlibre stops here.",
 				"\n  acme itself wasn't deleted.",
 			},
 		},
@@ -635,8 +635,8 @@ func TestPatchPausedCommandQuotesThePath(t *testing.T) {
 	setUpPivotTest(t)
 
 	assert.Equal(t,
-		"kubectl --kubeconfig '/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml' "+
+		"kubectl --kubeconfig '/Users/acme/Library/Application Support/portlibre/acme/kubeconfigs/main.yaml' "+
 			`-n capi-cluster patch clusters.cluster.x-k8s.io acme --type merge -p '{"spec":{"paused":false}}'`,
-		patchPausedCommand("/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml", false),
+		patchPausedCommand("/Users/acme/Library/Application Support/portlibre/acme/kubeconfigs/main.yaml", false),
 	)
 }

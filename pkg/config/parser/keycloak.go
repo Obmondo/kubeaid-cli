@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/net/publicsuffix"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 // hydrateKeycloakDefaults applies the derived defaults for the
@@ -72,7 +72,7 @@ func deriveRealm(host string) string {
 //   - mode in {managed, external}; VPN-only invariants (NetBird,
 //     ACME, external-backend secret) only apply when type=vpn.
 //
-// The mode only switches whether kubeaid-cli installs the keycloakx
+// The mode only switches whether portlibre installs the keycloakx
 // chart, runs the gocloak realm reconciler, and writes the
 // keycloak-admin SealedSecret. Everything else (cnpg for Postgres,
 // traefik, cert-manager LE issuer, netbird Secret, post-sync DSN
@@ -83,7 +83,7 @@ func validateKeycloakConfig() error {
 
 	if cluster.Type == constants.ClusterTypeVPN && cfg == nil {
 		return errors.New(
-			"cluster.keycloak is required when cluster.type=vpn — VPN clusters always run on top of a Keycloak (managed by kubeaid-cli or external)",
+			"cluster.keycloak is required when cluster.type=vpn — VPN clusters always run on top of a Keycloak (managed by portlibre or external)",
 		)
 	}
 
@@ -140,13 +140,13 @@ func validateKeycloakConfig() error {
 	// operator's external Keycloak; only they know its client
 	// secret. The validator runs after secrets.yaml is parsed, so
 	// surface the missing field clearly here rather than letting
-	// kubeaid-cli emit a netbird Secret with an empty client
+	// portlibre emit a netbird Secret with an empty client
 	// secret and fail at runtime.
 	if cfg.Mode == constants.KeycloakModeExternal {
 		creds := config.ParsedSecretsConfig.Keycloak
 		if creds == nil || creds.NetBirdBackendClientSecret == "" {
 			return errors.New(
-				"secrets.yaml: keycloak.netBirdBackendClientSecret is required when cluster.keycloak.mode=external — kubeaid-cli can't generate it because the netbird-backend client lives in the operator's external Keycloak",
+				"secrets.yaml: keycloak.netBirdBackendClientSecret is required when cluster.keycloak.mode=external — portlibre can't generate it because the netbird-backend client lives in the operator's external Keycloak",
 			)
 		}
 	}

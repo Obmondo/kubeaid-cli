@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: AGPL3
 
 // Package clusterdir owns the per-cluster config directory convention:
-// <user config dir>/kubeaid-cli/<cluster>/configs, which is
-// ~/.config/kubeaid-cli/<cluster>/configs on Linux.
+// <user config dir>/portlibre/<cluster>/configs, which is
+// ~/.config/portlibre/<cluster>/configs on Linux.
 //
 // Deliberately NOT the working-directory-relative "outputs/configs" that
 // --configs-directory defaults to. secrets.yaml holds cloud credentials and
-// an mTLS private key, and an operator running kubeaid-cli inside a checkout
+// an mTLS private key, and an operator running portlibre inside a checkout
 // — the likely case, since they have a kubeaid-config repo — would leave
 // those one `git add .` away from being committed.
 //
@@ -24,12 +24,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils"
 )
 
 // dirName is the per-user root every cluster's config directory sits under.
-const dirName = "kubeaid-cli"
+const dirName = "portlibre"
 
 // configsSubdir keeps the config files in their own directory so a cluster's
 // root stays free for anything else that later belongs to it.
@@ -223,7 +223,7 @@ func List() []string {
 	return names
 }
 
-// Command is a kubeaid-cli command line for the cluster whose config is in configsDirectory.
+// Command is a portlibre command line for the cluster whose config is in configsDirectory.
 // A config under the per-user root is found by its name, and the name is only needed when
 // several clusters have one there. Anywhere else, the command needs --configs-directory.
 func Command(command, configsDirectory, clusterName string) string {
@@ -238,8 +238,8 @@ func Command(command, configsDirectory, clusterName string) string {
 	return command + " --" + constants.FlagNameConfigsDirectory + " " + utils.ShellQuote(configsDirectory)
 }
 
-// cliName is how to run this kubeaid-cli: "kubeaid-cli" when that's what PATH finds, else this
-// binary's path, so a printed command doesn't run another build. Test binaries say "kubeaid-cli".
+// cliName is how to run this portlibre: "portlibre" when that's what PATH finds, else this
+// binary's path, so a printed command doesn't run another build. Test binaries say "portlibre".
 func cliName() string {
 	executable, err := os.Executable()
 	if err != nil {
@@ -249,10 +249,10 @@ func cliName() string {
 	return cliNameFor(executable, onPath)
 }
 
-const cliCommandName = "kubeaid-cli"
+const cliCommandName = "portlibre"
 
 // cliNameFor is cliName for the running binary at executable, and onPath what PATH finds ("" for nothing).
-// A 'go run' binary is gone once it exits, so it says "kubeaid-cli" too.
+// A 'go run' binary is gone once it exits, so it says "portlibre" too.
 func cliNameFor(executable, onPath string) string {
 	if filepath.Base(executable) != cliCommandName || strings.Contains(executable, string(filepath.Separator)+"go-build") ||
 		(onPath != "" && sameFile(executable, onPath)) {

@@ -17,12 +17,12 @@ func TestShellQuote(t *testing.T) {
 		in   string
 		want string
 	}{
-		{name: "a plain path", in: "/home/acme/.config/kubeaid-cli/acme/kubeconfigs/main.yaml", want: "/home/acme/.config/kubeaid-cli/acme/kubeconfigs/main.yaml"},
+		{name: "a plain path", in: "/home/acme/.config/portlibre/acme/kubeconfigs/main.yaml", want: "/home/acme/.config/portlibre/acme/kubeconfigs/main.yaml"},
 		{name: "every safe character", in: "a@b%c+d=e:f,g.h/i_j-k", want: "a@b%c+d=e:f,g.h/i_j-k"},
 		{
 			name: "a space, as under macOS's Application Support",
-			in:   "/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml",
-			want: "'/Users/acme/Library/Application Support/kubeaid-cli/acme/kubeconfigs/main.yaml'",
+			in:   "/Users/acme/Library/Application Support/portlibre/acme/kubeconfigs/main.yaml",
+			want: "'/Users/acme/Library/Application Support/portlibre/acme/kubeconfigs/main.yaml'",
 		},
 		{name: "a single quote", in: "/home/acme's/main.yaml", want: `'/home/acme'\''s/main.yaml'`},
 		{name: "shell expansion", in: "$HOME/main.yaml", want: "'$HOME/main.yaml'"},

@@ -20,7 +20,7 @@ Worse, the instructions box only prints when the
 nobody is told to create the zone at all, and the NetworkRouter /
 NetworkResource CRs sit pending until someone does.
 
-Once the API-key gate passes, kubeaid-cli holds an Admin PAT, so it
+Once the API-key gate passes, portlibre holds an Admin PAT, so it
 can create the zone itself. Endpoint verified against Mgmt v0.72.4
 (what the kubeaid netbird chart deploys), auth
 `Authorization: Token <PAT>`:
@@ -88,7 +88,7 @@ Two layered fixes:
    `extraHostAliases` / `operator.extraHostAliases` values (draft
    prepared in this session's chat, not yet filed).
 
-Pursue (2) upstream; ship (1) as the immediate kubeaid-cli fix in
+Pursue (2) upstream; ship (1) as the immediate portlibre fix in
 `values-cilium.yaml.tmpl`. Drop (1) when (2) is released.
 
 ### CoreDNS hosts block leaves the disabled public IP
@@ -136,7 +136,7 @@ shipping standalone if that wider work slips.
 into `cmd/kubeaid-core/root/version.Version`, so a local `make build`
 run produces a string like `v0.23.0-54-g0d24247-dirty`. The gate in
 `pkg/core/templates.go:255` (`storagectlVersion`) only treats `""` and
-`"dev"` as dev, so any Makefile-built kubeaid-cli pins that describe
+`"dev"` as dev, so any Makefile-built portlibre pins that describe
 string into `global.kubeaidStoragectl.version` of the rendered
 `values-capi-cluster.yaml`. Result: every commit on main produces a
 noise diff + PR in kubeaid-config on every bootstrap run, and the
@@ -158,13 +158,13 @@ new dev cases (`v0.23.0-dirty`, `v0.23.0-54-g0d24247`,
 A broader-scope follow-up to the Hetzner bare-metal regions fix: a
 local pre-flight that runs `helm template --validate` (or
 `kubeconform`, or `jsonschema`) against the rendered
-`values-capi-cluster.yaml` before kubeaid-cli pushes the kubeaid-config
+`values-capi-cluster.yaml` before portlibre pushes the kubeaid-config
 PR. The bare-metal regions case was caught the hard way (ArgoCD sync
 failure) because `go-playground/validator` only checks slice
 non-nil-ness on `required` — a Helm schema's `minItems`, `pattern`,
 or other JSONSchema constraints aren't enforced on the Go side. A
 pre-flight surfaces the failure as a clean field-level error from
-kubeaid-cli with the offending path, same shape as the parser's
+portlibre with the offending path, same shape as the parser's
 existing `validate` errors. Defer until we hit the next case from a
 different field; the regions one is fixed at source.
 
@@ -189,7 +189,7 @@ nodes.
 Flow (reuses existing primitives):
 
 1. Re-render config from general.yaml → new `values-capi-cluster.yaml` (+ the
-   verbatim `kubeaid-cli.general.yaml` copy) via `getTemplateValues` +
+   verbatim `portlibre.general.yaml` copy) via `getTemplateValues` +
    `createOrUpdateNonSecretFiles` (`pkg/core/setup_kubeaid_config.go`).
 2. **Inline diff** of the re-rendered files → confirm (approval #1). NEW —
    there is no inline diff/plan today; the only diff is the forge PR diff.

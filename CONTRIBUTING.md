@@ -1,4 +1,4 @@
-# Contributing to KubeAid CLI
+# Contributing to PortLibre
 
 Thanks for taking the time to contribute. This document covers the practical
 steps; for how decisions get made and who has merge rights, see
@@ -19,7 +19,7 @@ the code.
 git clone https://github.com/Obmondo/kubeaid-cli.git
 cd kubeaid-cli
 
-make build              # build the kubeaid-cli binary
+make build              # build the portlibre binary
 make build-storagectl   # build the kubeaid-storagectl binary (bare-metal storage helper)
 make lint               # Go linters
 make format             # formatter checks

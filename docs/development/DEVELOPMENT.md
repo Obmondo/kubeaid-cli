@@ -17,15 +17,15 @@ Let's try to bootstrap a local K3D cluster!
 - Build the CLI: `make build`.
 
 - Generate the sample config:
-  `./build/kubeaid-cli config generate --configs-directory ./outputs/configs/local/`.
+  `./build/portlibre config generate --configs-directory ./outputs/configs/local/`.
   General and secret config files are generated in `outputs/configs/local/` — go through and adjust them accordingly.
 
 - Bootstrap the cluster:
-  `./build/kubeaid-cli cluster bootstrap --configs-directory ./outputs/configs/local/`.
+  `./build/portlibre cluster bootstrap --configs-directory ./outputs/configs/local/`.
 
   With an explicit `--configs-directory`, everything the run produces (kubeconfigs, logs, the generated
   k3d config) lands in that same directory, next to the config files. The per-user
-  `~/.config/kubeaid-cli/` tree is only used when the CLI is run without the flag.
+  `~/.config/portlibre/` tree is only used when the CLI is run without the flag.
 
 ## Debugging cluster provisioning using ClusterAPI
 

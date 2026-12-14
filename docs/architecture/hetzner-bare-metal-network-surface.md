@@ -19,11 +19,11 @@ The Cilium host firewall removes the cap entirely, uses **identity-based
 matching** (`remote-node`, `kube-apiserver`, `cluster`) so it needs no
 per-IP enumeration and scales automatically as the cluster grows, and is
 **declarative/GitOps** — the policy lives in git and ArgoCD reconciles it
-rather than a kubeaid-cli imperative API call.
+rather than a portlibre imperative API call.
 
 | | Cilium host firewall | Hetzner Robot firewall |
 |---|---|---|
-| GitOps | ✓ declarative, ArgoCD, self-healing | ✗ imperative (kubeaid-cli GET-diff-POST) |
+| GitOps | ✓ declarative, ArgoCD, self-healing | ✗ imperative (portlibre GET-diff-POST) |
 | Cloud-agnostic | ✓ one policy on every node (bare-metal + HCloud + any cloud) | ✗ bare-metal Robot API only |
 | Rule cap | ✓ none — identity-based | ✗ hard 10-rule-per-direction cap |
 | Stateful | ✓ conntrack (no `32768-65535` return-traffic hack needed) | ✗ stateless (needs explicit return-traffic allow) |
@@ -100,7 +100,7 @@ anything in this table.
 
 The kubeaid chart (`argocd-helm-charts/cilium`) ships a
 `CiliumClusterwideNetworkPolicy` named `kubeaid-host-firewall`, gated on
-`hostNetworkPolicy.enabled: true` in the chart values. kubeaid-cli renders
+`hostNetworkPolicy.enabled: true` in the chart values. portlibre renders
 this block automatically for Hetzner bare-metal clusters when
 `firewall.enabled` is not explicitly `false`.
 

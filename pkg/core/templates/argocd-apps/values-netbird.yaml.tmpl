@@ -3,7 +3,7 @@ NetBird Mgmt + Signal + Relay + Dashboard + Coturn values overlay.
 
 Two layers of templating live in this file:
 
-  1. Go-template / kubeaid-cli (this layer): substitutes cluster.{keycloak,netbird}
+  1. Go-template / portlibre (this layer): substitutes cluster.{keycloak,netbird}
      fields into the chart values at render time.
   2. NetBird Mgmt's runtime template engine: reads management.json after
      the chart has rendered it, substitutes {{ .ENV_NAME }} placeholders
@@ -14,9 +14,9 @@ Go's template engine emits them verbatim into the rendered YAML.
 */ -}}
 global:
   postgresql:
-    # Pinned off in kubeaid-cli's overlay so the bootstrap doesn't depend
+    # Pinned off in portlibre's overlay so the bootstrap doesn't depend
     # on the cluster's kubeaid chart version carrying the chart-side
-    # default. TODO: make this a config toggle when kubeaid-cli grows
+    # default. TODO: make this a config toggle when portlibre grows
     # backup support.
     backups:
       enabled: false
@@ -209,7 +209,7 @@ netbird:
       NETBIRD_MGMT_GRPC_API_ENDPOINT: https://{{ .ClusterConfig.NetBird.DNS }}:443
       AUTH_AUTHORITY: https://{{ .ClusterConfig.Keycloak.DNS }}/auth/realms/{{ .ClusterConfig.Keycloak.Realm }}
       # Upstream kubeaid netbird chart defaults this to a "netbird-vpn-api"
-      # scope name; kubeaid-cli's Keycloak reconciler creates the scope as
+      # scope name; portlibre's Keycloak reconciler creates the scope as
       # "api" (NetBirdAPIScopeName in pkg/keycloak/netbird.go), and the
       # PKCEAuthorizationFlow Scope above already asks for "api". Without
       # this override the dashboard requests netbird-vpn-api, Keycloak

@@ -10,9 +10,9 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/render"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 type hetznerPrompter struct{}
@@ -188,7 +188,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 	// (including HetznerBareMetalMachine) can take their first lock,
 	// so an empty token wedges the bare-metal bootstrap with
 	// `hcloud token cannot be an empty string` in CAPH's logs.
-	// kubeaid-cli's own vSwitch-to-HCloud-Network bridging at bootstrap
+	// portlibre's own vSwitch-to-HCloud-Network bridging at bootstrap
 	// also calls the HCloud API directly. validateHetznerConfig in
 	// pkg/config/parser/validate.go enforces this at parse time;
 	// asking for the token here keeps the prompt path consistent so
@@ -301,7 +301,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 		// the summary box and the rendered general.yaml don't carry
 		// orphan hcloud fields. nodeGroups.bareMetal carries Region
 		// indirectly via the chosen servers, so HetznerRegion stays
-		// blank — kubeaid-cli reads it from Robot at bootstrap.
+		// blank — portlibre reads it from Robot at bootstrap.
 		cfg.HetznerHCloudZone = ""
 		cfg.HetznerCPMachineType = ""
 		cfg.HetznerRegion = ""

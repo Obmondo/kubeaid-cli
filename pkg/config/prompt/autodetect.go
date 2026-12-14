@@ -20,9 +20,9 @@ import (
 	gitconfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/storage/memory"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/config/parser"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils"
 )
 
 // autoDetectedConfig holds values resolved automatically without user interaction.
@@ -42,7 +42,7 @@ type autoDetectedConfig struct {
 // picker (the auto-detected row is starred); the KubeAid tag
 // surfaces in the configuration-summary box; the SSH agent state
 // drives whether the Git step offers the agent. Nothing needs to be
-// drawn to the TTY between `kubeaid-cli cluster bootstrap` and the
+// drawn to the TTY between `portlibre cluster bootstrap` and the
 // first interactive prompt — earlier revisions opened four empty
 // progress-bar step panels here that printed `● Detecting X` /
 // `────` headers with no bodies and clashed with the spinner.
@@ -138,7 +138,7 @@ func kubePrometheusFor(k8sVersion, current string) string {
 }
 
 // localK8sVersion is the version Local's built-in K3s image runs for version's minor, or version
-// when kubeaid-cli has no image for it (bootstrap then says which versions it runs).
+// when portlibre has no image for it (bootstrap then says which versions it runs).
 func localK8sVersion(version string) string {
 	minor, err := parseMinorVersion(version)
 	if err != nil {

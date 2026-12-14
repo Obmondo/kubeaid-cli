@@ -21,17 +21,17 @@ import (
 	clusterctlV1 "sigs.k8s.io/cluster-api/cmd/clusterctl/api/v1alpha3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/core/netbird"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/cloud/azure"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/core/netbird"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	gitUtils "github.com/Obmondo/portlibre/pkg/utils/git"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 )
 
 type SetupClusterArgs struct {
@@ -59,7 +59,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	{
 		// Clone the KubeAid fork locally (if not already cloned).
 		// PinnedRef tells CloneRepo to skip the default-branch fetch
-		// dance on re-runs — kubeaid-cli only ever HardResetRepoToRef
+		// dance on re-runs — portlibre only ever HardResetRepoToRef
 		// against this fixed version, never walks default-branch
 		// history. One narrow fetch instead of pulling every ref + tag
 		// per re-run.
@@ -111,7 +111,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	if config.ObmondoIntegrationEnabled() {
 		namespacesToBeCreated = append(namespacesToBeCreated, "monitoring")
 	}
-	// On VPN clusters, kubeaid-cli pre-creates the namespaces so its
+	// On VPN clusters, portlibre pre-creates the namespaces so its
 	// SealedSecret render lands ahead of ArgoCD's first sync of the
 	// chart that consumes them:
 	//   - cnpg-operator   : both modes (cnpg backs netbird-pgsql in
@@ -147,7 +147,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	//   - DR recovery: restore key Secrets from the backup bucket.
 	//   - Main-cluster bootstrap (non-DR): copy active key Secrets
 	//     from the management cluster so the main controller can
-	//     decrypt every SealedSecret kubeaid-cli sealed against the
+	//     decrypt every SealedSecret portlibre sealed against the
 	//     management controller during Phase 0.
 	//
 	// Doing this BEFORE Helm install means the controller's pod boots
@@ -472,14 +472,14 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 	capiClusterNamespace := getInfrastructureProviderNamespace()
 
 	// Wait for the infrastructure specific CRDs to be installed and infrastructure provider component
-	// pod to be running. This is the slow part — kubeaid-cli has
+	// pod to be running. This is the slow part — portlibre has
 	// just told the cluster to install the CAPI Operator
 	// InfrastructureProvider CR; the operator pulls the controller
 	// image, creates the Deployment, scheduler runs the Pod, image
 	// pull happens, container starts. On a cold node-pull this can
 	// take several minutes. Surface it as its own ↻ substep so the
 	// operator sees we're waiting on the cluster, not stuck on a
-	// kubeaid-cli call.
+	// portlibre call.
 	releaseWait := bar.InProgress(
 		fmt.Sprintf("Waiting for %s controller pod to be Running in %s", providerName, capiClusterNamespace),
 	)
@@ -493,7 +493,7 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 	// stamps this label on every Deployment it materialises from an
 	// InfrastructureProvider CR — same convention across CAPA
 	// (infrastructure-aws), CAPZ (infrastructure-azure), CAPH
-	// (infrastructure-hetzner), and any future provider kubeaid-cli
+	// (infrastructure-hetzner), and any future provider portlibre
 	// supports. The label is the right gate: it identifies THE pod
 	// we're waiting on without coupling to image names or
 	// Deployment names which differ per provider.
@@ -644,7 +644,7 @@ func logInfrastructureProviderConditions(
 // "hetzner") with no customer-id suffix — see
 // argocd-helm-charts/capi-cluster/templates/provider-{aws,azure,
 // hetzner}.yaml (`$name := "hetzner"`). The earlier Obmondo-mode
-// suffix here pointed kubeaid-cli at a CR that doesn't exist
+// suffix here pointed portlibre at a CR that doesn't exist
 // ("hetzner-enableit"), wedging ArgoCD's SyncOperationResource and
 // the InfrastructureProvider condition watcher for the full sync
 // window with `not found` errors. Matches the namespace-suffix
@@ -706,7 +706,7 @@ func printHelpTextForArgoCDDashboardAccess(ctx context.Context, clusterType stri
 	// Header text per cluster type. Main cluster surfaces the configured
 	// cluster name so the operator's terminal scrollback names the
 	// thing they're looking at (especially helpful when they have
-	// multiple kubeaid-cli runs against differently-named clusters
+	// multiple portlibre runs against differently-named clusters
 	// open in tmux panes side by side); management cluster stays
 	// generic since it's the internal k3d node.
 	var header string
@@ -767,8 +767,8 @@ func printHelpTextForArgoCDDashboardAccess(ctx context.Context, clusterType stri
 //   - argocd          — the ArgoCD chart reconciled (manages itself)
 //   - sealed-secrets  — the controller chart reconciled
 //   - secrets         — the SealedSecret manifests that decrypt to the
-//     actual Secret resources kubeaid-cli pre-applied
-//   - cert-manager    — issuers for ArgoCD's own TLS, kubeaid-cli's
+//     actual Secret resources portlibre pre-applied
+//   - cert-manager    — issuers for ArgoCD's own TLS, portlibre's
 //     management-cluster cert needs
 //   - cluster-api-operator — the CAPI control-plane that provisions
 //     the workload cluster

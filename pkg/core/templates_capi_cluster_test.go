@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils/templates"
 )
 
 // capiClusterTV returns a TemplateValues for an HCloud VPN cluster with a
@@ -106,7 +106,7 @@ func TestCapiClusterValuesSingleNodePublic(t *testing.T) {
 	})
 }
 
-// The audit policy kubeaid-cli injects into APIServer.Files separates its rule
+// The audit policy portlibre injects into APIServer.Files separates its rule
 // groups with blank lines, which `nindent 8` turns into lines of 8 spaces.
 func TestCapiClusterValuesNoTrailingWhitespace(t *testing.T) {
 	tv := capiClusterTV(false)

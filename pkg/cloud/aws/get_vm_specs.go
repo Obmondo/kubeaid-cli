@@ -10,7 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
+	"github.com/Obmondo/portlibre/pkg/cloud"
 )
 
 type ec2DescribeInstanceTypesAPI interface {

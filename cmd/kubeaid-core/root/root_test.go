@@ -9,9 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/config/clusterdir"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
 )
 
 // Commands that do no cluster work must not leave a log file: shell
@@ -64,7 +64,7 @@ func TestResolveLogsDirectory(t *testing.T) {
 		globals.ClusterName = origClusterName
 	})
 
-	root := filepath.Join(configHome, "kubeaid-cli")
+	root := filepath.Join(configHome, "portlibre")
 
 	tests := []struct {
 		name             string

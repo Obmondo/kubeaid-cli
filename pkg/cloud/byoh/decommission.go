@@ -16,8 +16,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
 )
 
 // deleteMachineAnnotation makes Cluster API pick this Machine first when it scales its
@@ -38,7 +38,7 @@ type RemovedHost struct {
 	Address string
 }
 
-// RemovedHosts lists the ByoHosts on the target cluster that kubeaid-cli onboarded (they carry a
+// RemovedHosts lists the ByoHosts on the target cluster that portlibre onboarded (they carry a
 // pool label) but whose host isn't in the inventory any more.
 func RemovedHosts(ctx context.Context, target Target, inventory Inventory) ([]RemovedHost, error) {
 	byoHosts, err := listByoHosts(ctx, target.Client, target.Namespace)
@@ -50,7 +50,7 @@ func RemovedHosts(ctx context.Context, target Target, inventory Inventory) ([]Re
 	for _, byoHost := range byoHosts {
 		pool, ok := byoHost.GetLabels()[constants.BYOHPoolLabel]
 		if !ok {
-			continue // Not onboarded by kubeaid-cli.
+			continue // Not onboarded by portlibre.
 		}
 		hostName := hostNameOf(byoHost.GetName(), inventory)
 		if _, listed := inventory[hostName]; listed {
@@ -275,7 +275,7 @@ func removedHostSSH(byohConfig *config.BYOHConfig, removed RemovedHost) host {
 }
 
 // Decommission takes released hosts out for good : purges the BYOH agent over SSH, then deletes
-// their ByoHost and the BootstrapKubeconfig kubeaid-cli issued for them. A host that can't be
+// their ByoHost and the BootstrapKubeconfig portlibre issued for them. A host that can't be
 // reached is still removed from the cluster, with a warning to purge its agent by hand.
 func (b *BYOH) Decommission(ctx context.Context, target Target, removed []RemovedHost) error {
 	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH

@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	repourl "github.com/Obmondo/portlibre/pkg/repository/url"
 )
 
 func TestGetRepoDir(t *testing.T) {

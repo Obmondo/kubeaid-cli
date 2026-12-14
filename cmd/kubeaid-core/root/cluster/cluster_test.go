@@ -11,11 +11,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/config/parser"
+	"github.com/Obmondo/portlibre/pkg/globals"
 )
 
-// The end-to-end regression lives in cmd/kubeaid-cli/main_test.go, which drives
+// The end-to-end regression lives in cmd/portlibre/main_test.go, which drives
 // the real binary. These cover the wiring that test cannot see: which commands
 // the guard answers for, and that no command quietly falls outside it.
 

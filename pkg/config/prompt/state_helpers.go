@@ -3,7 +3,7 @@
 
 package prompt
 
-import "github.com/Obmondo/kubeaid-cli/pkg/constants"
+import "github.com/Obmondo/portlibre/pkg/constants"
 
 type promptState struct {
 	K8sProfile   bool `yaml:"k8sProfile"`

@@ -21,16 +21,16 @@ import (
 	"sigs.k8s.io/cluster-api-provider-aws/v2/cmd/clusterawsadm/controller/rollout"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/core/netbird"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/cloud/hetzner"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/core/netbird"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 type BootstrapClusterArgs struct {
@@ -237,7 +237,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	// cluster (Keycloak realm, NetBird dashboard, NetBird Mgmt API)
 	// before locking down the control-plane LB. Catches the class of
 	// "pods are Ready but SSO is broken" bugs that otherwise only
-	// surface on first user login — long after kubeaid-cli has exited
+	// surface on first user login — long after portlibre has exited
 	// and DisableControlPlaneLBPublicInterface has cut off the easy
 	// debug path. No-op on non-VPN clusters.
 	assert.AssertErrNil(
@@ -487,7 +487,7 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 	// to check, and no KubeadmControlPlane postKubeadm hook to install the
 	// CNI : the cloud's default CNI is disabled (EKS : vpcCni.disable on the
 	// AWSManagedControlPlane; AKS : networkPlugin "none" — BYO CNI), so
-	// kubeaid-cli installs Cilium itself — the worker Nodes stay NotReady
+	// portlibre installs Cilium itself — the worker Nodes stay NotReady
 	// until it lands. The cilium ArgoCD App adopts these manifests once the
 	// main cluster's ArgoCD is up.
 	case config.ManagedControlPlaneEnabled():

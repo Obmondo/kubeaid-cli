@@ -13,8 +13,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/failure"
 )
 
 // Returns value of the given environment variable.

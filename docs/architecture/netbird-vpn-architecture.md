@@ -4,7 +4,7 @@
 > NetBird gates network access; Keycloak is NetBird's SSO IdP; kube-apiserver is reached over the mesh via the netbird-operator clusterProxy — no OIDC on the apiserver.  
 > Outcome for end users: Teleport-style "session with role", built from off-the-shelf parts.
 
-See also: [architecture.md](./architecture.md) for the broader KubeAid CLI architecture.
+See also: [architecture.md](./architecture.md) for the broader PortLibre architecture.
 
 ## Context
 
@@ -24,7 +24,7 @@ Topology notes:
 
 ### Already in this repo
 - HCloud control-plane LB is created with `PublicInterface` parameterized (`PublicInterface: ptr.To(enablePublicInterface)`, `pkg/cloud/hetzner/loadbalancer.go:46`) — VPN clusters pass `false` to keep the LB private.
-- A `vpn` cluster type is defined in config (`pkg/config/general.go:130`) — this design wires it up so `kubeaid-cli bootstrap` with `cluster.type=vpn` provisions the NetBird/VPN server itself (Phase 0).
+- A `vpn` cluster type is defined in config (`pkg/config/general.go:130`) — this design wires it up so `portlibre bootstrap` with `cluster.type=vpn` provisions the NetBird/VPN server itself (Phase 0).
 
 ### Not yet present (this design adds)
 - NetBird
@@ -39,7 +39,7 @@ The whole design splits into three independent planes, each with one responsibil
 
 **1. NetBird / VPN Server** — the only thing publicly reachable.
 - Separate VM, own failure domain (so a workload-cluster outage can't take down auth).
-- Provisioned by `kubeaid-cli` with `cluster.type=vpn`.
+- Provisioned by `portlibre` with `cluster.type=vpn`.
 - Sits behind one Hetzner LB + Traefik (TLS termination + path routing).
 - Hosts Keycloak (OIDC IdP) + NetBird Mgmt / Signal / Relay.
 
@@ -111,7 +111,7 @@ Result: the laptop holds a NetBird-issued IP and a peer relationship with the ma
 
 ### Diagram 2 — kubectl over the mesh (the main flow)
 
-Assumes the NetBird mesh is already up (Diagram 1). kubectl reaches the cluster through the netbird-operator's clusterProxy peer, which impersonates the caller's NetBird identity and maps NetBird groups to Kubernetes RBAC. No `kubeaid-cli login`, no klist, no OIDC on the kubectl path — the mesh identity is the credential.
+Assumes the NetBird mesh is already up (Diagram 1). kubectl reaches the cluster through the netbird-operator's clusterProxy peer, which impersonates the caller's NetBird identity and maps NetBird groups to Kubernetes RBAC. No `portlibre login`, no klist, no OIDC on the kubectl path — the mesh identity is the credential.
 
 ```mermaid
 %%{init: {'flowchart': {'htmlLabels': false}}}%%
@@ -162,7 +162,7 @@ flowchart LR
   p3 -. "new teammate" .-> p2
 ```
 
-Each phase below is the **user-visible** flow. Anything kubeaid-cli does internally (Hetzner API calls, kubeadm init, manifest rendering, ArgoCD wiring, etc.) is collapsed into a single bootstrap step — the operator/developer only types a small number of commands.
+Each phase below is the **user-visible** flow. Anything portlibre does internally (Hetzner API calls, kubeadm init, manifest rendering, ArgoCD wiring, etc.) is collapsed into a single bootstrap step — the operator/developer only types a small number of commands.
 
 ### Phase 0 — NetBird/VPN Server provisioning (once)
 
@@ -170,11 +170,11 @@ Each phase below is the **user-visible** flow. Anything kubeaid-cli does interna
 sequenceDiagram
   autonumber
   actor Op as Operator
-  participant Cli as kubeaid-cli
+  participant Cli as portlibre
   participant MV as NetBird/VPN Server
 
-  Op->>Cli: kubeaid-cli bootstrap (cluster.type=vpn)
-  Note over Cli,MV: kubeaid-cli provisions VM(s) + Hetzner LB, deploys Keycloak + NetBird Mgmt/Signal/Relay, wires Keycloak realm and OIDC clients
+  Op->>Cli: portlibre bootstrap (cluster.type=vpn)
+  Note over Cli,MV: portlibre provisions VM(s) + Hetzner LB, deploys Keycloak + NetBird Mgmt/Signal/Relay, wires Keycloak realm and OIDC clients
   Op->>MV: create NetBird setup-key (tag k8s-cluster-bootstrap)
 ```
 
@@ -184,13 +184,13 @@ sequenceDiagram
 sequenceDiagram
   autonumber
   actor Op as Operator
-  participant Cli as kubeaid-cli
+  participant Cli as portlibre
   participant Cluster as Workload k8s
   participant Klist as klist repo
 
   Op->>Cli: netbird up
-  Op->>Cli: kubeaid-cli bootstrap (cluster.type=workload, access.mode=netbird)
-  Note over Cli,Cluster: kubeaid-cli provisions Hetzner VMs with NetBird host agent in cloud-init, runs kubeadm init over the mesh, deploys NetBird Operator, applies ClusterRoleBindings, configures NBPolicy
+  Op->>Cli: portlibre bootstrap (cluster.type=workload, access.mode=netbird)
+  Note over Cli,Cluster: portlibre provisions Hetzner VMs with NetBird host agent in cloud-init, runs kubeadm init over the mesh, deploys NetBird Operator, applies ClusterRoleBindings, configures NBPolicy
   Op->>Klist: open PR adding clusters/<customerid>/<clustername>.yaml
   Note over Klist: review + merge
 ```
@@ -268,7 +268,7 @@ For revoking access mid-session or for the next session, see **[Two enforcement 
 - **kube-api access via the clusterProxy.** No OIDC broker, no CSRs on the kubectl path. The netbird-operator clusterProxy proxies kubectl over the mesh and impersonates the caller's NetBird identity — RBAC binds to the impersonated groups.
 - **NetBird/VPN Server is separate from the workload cluster.** Avoids the loop where you need cluster access to fix cluster access. If the workload cluster dies, you can still authenticate, debug, and re-bootstrap.
 - **Single public ingress.** Only the NetBird/VPN Server is reachable on the internet. Workload cluster has zero public attack surface beyond NetBird's WireGuard handshake on the relay.
-- **Bootstrap chicken-and-egg solved by cloud-init.** NetBird agent is installed and enrolled on each node *during boot* via a setup key. The laptop running kubeaid-cli is itself a NetBird peer, so the local k3d bootstrap cluster reaches the new master through the same mesh path kubectl will later use. No temporary public 6443 needed.
+- **Bootstrap chicken-and-egg solved by cloud-init.** NetBird agent is installed and enrolled on each node *during boot* via a setup key. The laptop running portlibre is itself a NetBird peer, so the local k3d bootstrap cluster reaches the new master through the same mesh path kubectl will later use. No temporary public 6443 needed.
 - **Network and identity are decoupled but consistent.** Same group name in both systems. NetBird drops packets if you're not in the group; kube-apiserver returns 403 if the clusterProxy is impersonating a NetBird group with no matching RBAC (no token or claim is involved). Defense in depth.
 
 ## Trade-offs accepted

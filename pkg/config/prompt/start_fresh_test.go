@@ -93,10 +93,10 @@ func TestResolveWriteTarget(t *testing.T) {
 		},
 		{
 			name:        "same name keeps the directory",
-			directory:   filepath.Join(home, "kubeaid-cli", "demo-01", "configs"),
+			directory:   filepath.Join(home, "portlibre", "demo-01", "configs"),
 			picked:      "demo-01",
 			final:       "demo-01",
-			wantDirFunc: func() string { return filepath.Join(home, "kubeaid-cli", "demo-01", "configs") },
+			wantDirFunc: func() string { return filepath.Join(home, "portlibre", "demo-01", "configs") },
 			wantCluster: "demo-01",
 		},
 		{
@@ -104,18 +104,18 @@ func TestResolveWriteTarget(t *testing.T) {
 			// up named demo-02 belongs in demo-02's directory, not on top of
 			// old-cluster's config.
 			name:        "a new name moves the config to its own directory",
-			directory:   filepath.Join(home, "kubeaid-cli", "old-cluster", "configs"),
+			directory:   filepath.Join(home, "portlibre", "old-cluster", "configs"),
 			picked:      "old-cluster",
 			final:       "demo-02",
-			wantDirFunc: func() string { return filepath.Join(home, "kubeaid-cli", "demo-02", "configs") },
+			wantDirFunc: func() string { return filepath.Join(home, "portlibre", "demo-02", "configs") },
 			wantCluster: "demo-02",
 		},
 		{
 			name:        "an unnamed cluster falls back to where it started",
-			directory:   filepath.Join(home, "kubeaid-cli", "demo-01", "configs"),
+			directory:   filepath.Join(home, "portlibre", "demo-01", "configs"),
 			picked:      "demo-01",
 			final:       "",
-			wantDirFunc: func() string { return filepath.Join(home, "kubeaid-cli", "demo-01", "configs") },
+			wantDirFunc: func() string { return filepath.Join(home, "portlibre", "demo-01", "configs") },
 			wantCluster: "demo-01",
 		},
 	}
@@ -137,7 +137,7 @@ func TestStartFreshUnderAnotherClusterDoesNotClobberIt(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", home)
 
-	oldDirectory := filepath.Join(home, "kubeaid-cli", "old-cluster", "configs")
+	oldDirectory := filepath.Join(home, "portlibre", "old-cluster", "configs")
 	require.NoError(t, os.MkdirAll(oldDirectory, 0o700))
 	oldGeneral := filepath.Join(oldDirectory, "general.yaml")
 	require.NoError(t, os.WriteFile(oldGeneral, []byte("cluster:\n  name: old-cluster\n"), 0o600))

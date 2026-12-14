@@ -201,16 +201,16 @@ func TestLogsDirForConfigs(t *testing.T) {
 // A printed command runs this build: by name when PATH finds it, else by its path.
 func TestCLINameFor(t *testing.T) {
 	dir := t.TempDir()
-	built := filepath.Join(dir, "build", "kubeaid-cli")
-	installed := filepath.Join(dir, "bin", "kubeaid-cli")
+	built := filepath.Join(dir, "build", "portlibre")
+	installed := filepath.Join(dir, "bin", "portlibre")
 	for _, path := range []string{built, installed} {
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		require.NoError(t, os.WriteFile(path, nil, 0o600))
 	}
 
-	assert.Equal(t, "kubeaid-cli", cliNameFor(installed, installed), "the one on PATH")
+	assert.Equal(t, "portlibre", cliNameFor(installed, installed), "the one on PATH")
 	assert.Equal(t, built, cliNameFor(built, installed), "another build than PATH's")
 	assert.Equal(t, built, cliNameFor(built, ""), "nothing on PATH")
-	assert.Equal(t, "kubeaid-cli", cliNameFor(filepath.Join(dir, "config.test"), ""), "a test binary")
-	assert.Equal(t, "kubeaid-cli", cliNameFor("/tmp/go-build123/b001/exe/kubeaid-cli", ""), "a go run binary")
+	assert.Equal(t, "portlibre", cliNameFor(filepath.Join(dir, "config.test"), ""), "a test binary")
+	assert.Equal(t, "portlibre", cliNameFor("/tmp/go-build123/b001/exe/portlibre", ""), "a go run binary")
 }

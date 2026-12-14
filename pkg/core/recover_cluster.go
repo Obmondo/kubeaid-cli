@@ -11,22 +11,22 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	awsCloudProvider "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	awsServices "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	awsCloudProvider "github.com/Obmondo/portlibre/pkg/cloud/aws"
+	awsServices "github.com/Obmondo/portlibre/pkg/cloud/aws/services"
+	"github.com/Obmondo/portlibre/pkg/cloud/azure"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
 )
 
 func RecoverCluster(ctx context.Context, managementClusterName string, skipPRWorkflow bool) {
 	if globals.CloudProviderName != constants.CloudProviderAWS &&
 		globals.CloudProviderName != constants.CloudProviderAzure {
 		stop(ctx, fmt.Sprintf("`cluster recover` doesn't support %s clusters: it restores from "+
-			"the disaster-recovery backups that kubeaid-cli sets up only on AWS and Azure.",
+			"the disaster-recovery backups that portlibre sets up only on AWS and Azure.",
 			globals.CloudProviderName,
 		))
 		return

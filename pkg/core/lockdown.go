@@ -26,12 +26,12 @@ import (
 	k8sYAML "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/utils"
+	gitUtils "github.com/Obmondo/portlibre/pkg/utils/git"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
 const (
@@ -348,7 +348,7 @@ func applyCCNP(ctx context.Context, c client.Client) error {
 
 	// Server-side apply: same strategy as ApplyManifestFromReader in apply.go.
 	// Handles both create and update in one call; idempotent.
-	if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(ccnp), client.ForceOwnership, client.FieldOwner("kubeaid-cli")); err != nil {
+	if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(ccnp), client.ForceOwnership, client.FieldOwner("portlibre")); err != nil {
 		return fmt.Errorf("server-side applying CCNP %q: %w", ccnp.GetName(), err)
 	}
 	slog.InfoContext(ctx, "Applied host-firewall CCNP via server-side apply",

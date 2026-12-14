@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
+	configpkg "github.com/Obmondo/portlibre/pkg/config"
 )
 
 // TestBareMetal_PromptFlow tests the bare-metal provider prompt flow.

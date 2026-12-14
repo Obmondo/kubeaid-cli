@@ -15,13 +15,13 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/jsonmessage"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
 )
 
 // kubePromBuilderDockerfile is the Dockerfile content used to build
 // the small image that runs build.sh. Embedding it in the binary
-// keeps kubeaid-cli self-contained: a fresh checkout doesn't need
+// keeps portlibre self-contained: a fresh checkout doesn't need
 // any extra files on disk to bootstrap the image, and operators
 // don't have to manually maintain an image registry tag.
 //

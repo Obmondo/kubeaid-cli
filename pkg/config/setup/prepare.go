@@ -11,18 +11,18 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/config"
+	"github.com/Obmondo/portlibre/pkg/config/clusterdir"
+	"github.com/Obmondo/portlibre/pkg/config/parser"
+	"github.com/Obmondo/portlibre/pkg/constants"
+	"github.com/Obmondo/portlibre/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
 )
 
 // Prepare resolves the config source and parses the config files.
 //
 // Does NOT run the interactive prompt — that's the dedicated job of
-// `kubeaid-cli config generate`. The earlier silent-prompt fallback
+// `portlibre config generate`. The earlier silent-prompt fallback
 // here meant `cluster bootstrap` could surprise an operator with a TUI
 // when they expected a parse failure, and the split also makes the
 // command boundaries cleaner: `config generate` writes, `cluster
@@ -136,7 +136,7 @@ func notFoundError(configsDirectory string) error {
 	available := clusterdir.List()
 	if len(available) == 0 {
 		return fmt.Errorf(
-			"config files not found under %q — run `kubeaid-cli config generate` first to create them",
+			"config files not found under %q — run `portlibre config generate` first to create them",
 			configsDirectory,
 		)
 	}

@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/prompt"
+	"github.com/Obmondo/portlibre/pkg/config/prompt"
 )
 
 // dockerErrorEnv makes the prompt act as if Docker isn't available, with

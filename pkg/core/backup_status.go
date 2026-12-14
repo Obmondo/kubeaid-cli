@@ -30,12 +30,12 @@ import (
 	"k8s.io/client-go/transport/spdy"
 	"k8s.io/kubectl/pkg/util/podutils"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/portlibre/pkg/utils/assert"
+	"github.com/Obmondo/portlibre/pkg/utils/kubernetes"
 )
 
 // Status values reported for a backup resource by backup-exporter's GET /api/v1/backups.
-// Mirrors backup-exporter's pkg/api — that module is not imported, kubeaid-cli only speaks its
+// Mirrors backup-exporter's pkg/api — that module is not imported, portlibre only speaks its
 // wire format.
 const (
 	backupStatusHealthy        = "healthy"

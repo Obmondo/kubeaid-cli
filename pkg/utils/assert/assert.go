@@ -8,8 +8,8 @@ import (
 	"log/slog"
 	"reflect"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/portlibre/pkg/utils/failure"
+	"github.com/Obmondo/portlibre/pkg/utils/logger"
 )
 
 // Panics if the given error isn't nil.

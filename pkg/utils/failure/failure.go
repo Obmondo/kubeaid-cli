@@ -9,7 +9,7 @@ import (
 	"os"
 	"runtime"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/portlibre/pkg/globals"
 )
 
 // Exit prints what a bug report needs, then exits with code 1. Commands should
@@ -17,7 +17,7 @@ import (
 // yet, like the assert helpers, calls it directly. Cancelling isn't a failure,
 // so it exits with 130 and doesn't use this.
 func Exit() {
-	fmt.Fprintf(os.Stderr, "\nkubeaid-cli %s, %s/%s\n", globals.KubeaidCLIVersion, runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(os.Stderr, "\nportlibre %s, %s/%s\n", globals.KubeaidCLIVersion, runtime.GOOS, runtime.GOARCH)
 	if globals.LogFilePath != "" {
 		fmt.Fprintf(os.Stderr, "Log file: %s\n", globals.LogFilePath)
 	}

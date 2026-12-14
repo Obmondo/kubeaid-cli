@@ -1,4 +1,4 @@
-<h1 align="center">KubeAid CLI</h1>
+<h1 align="center">PortLibre</h1>
 
 <p align="center">
   <strong>Kubernetes clusters, the GitOps-native way: bootstrap, upgrade, recover, test and delete.</strong><br>
@@ -23,7 +23,7 @@
   <a href="docs/setup/local-k3d.md">try it on your machine</a>.</sub>
 </p>
 
-KubeAid CLI operates the full lifecycle of Kubernetes clusters, the GitOps-native way: bootstrap, upgrade,
+PortLibre operates the full lifecycle of Kubernetes clusters, the GitOps-native way: bootstrap, upgrade,
 recover, test and delete, across AWS (self-managed or EKS), Azure (self-managed or AKS), Hetzner, bare metal,
 and your own machine. After bootstrap, Argo CD installs what your `kubeaid-config` repository describes.
 
@@ -47,7 +47,7 @@ up to date. You don't have to follow every upstream chart change yourself.
 
 ## Architecture
 
-KubeAid CLI is a single binary, with Helm, K3D, clusterctl and KubeOne built in. It needs Docker to run a local
+PortLibre is a single binary, with Helm, K3D, clusterctl and KubeOne built in. It needs Docker to run a local
 [K3D](https://k3d.io/) cluster; see [Prerequisites](#prerequisites).
 
 How it creates a cluster depends on where the cluster runs:
@@ -106,7 +106,7 @@ You need Go, at the version [`go.mod`](go.mod) names:
 ```sh
 git clone https://github.com/Obmondo/kubeaid-cli.git
 cd kubeaid-cli
-make build    # writes ./build/kubeaid-cli
+make build    # writes ./build/portlibre
 ```
 
 ## Prerequisites
@@ -118,7 +118,7 @@ make build    # writes ./build/kubeaid-cli
 | cilium-cli | `cluster test` only |
 
 You also need a Git repository for the cluster's configuration, such as a private `kubeaid-config` repository
-on GitHub. It can be empty. kubeaid-cli and Argo CD reach it with two deploy keys:
+on GitHub. It can be empty. portlibre and Argo CD reach it with two deploy keys:
 
 | Key | Used by | Access |
 |---|---|---|
@@ -138,11 +138,11 @@ To try it on your own machine first, without a cloud account, follow the
 2. Answer the prompt:
 
    ```sh
-   kubeaid-cli config generate
+   portlibre config generate
    ```
 
-   It writes `general.yaml` and `secrets.yaml` to `~/.config/kubeaid-cli/<cluster>/configs/` (on macOS,
-   `~/Library/Application Support/kubeaid-cli/<cluster>/configs/`). The prompt asks for everything bootstrap
+   It writes `general.yaml` and `secrets.yaml` to `~/.config/portlibre/<cluster>/configs/` (on macOS,
+   `~/Library/Application Support/portlibre/<cluster>/configs/`). The prompt asks for everything bootstrap
    needs. Edit the files only to change a default.
 
 3. Add the two public keys the prompt printed to your repository as deploy keys: the `argocd` key with write
@@ -151,7 +151,7 @@ To try it on your own machine first, without a cloud account, follow the
 4. Bootstrap the cluster:
 
    ```sh
-   kubeaid-cli cluster bootstrap
+   portlibre cluster bootstrap
    ```
 
    With one saved config, that's all. With several, pass `--cluster-name <cluster>`; the error lists them. For
@@ -166,7 +166,7 @@ To try it on your own machine first, without a cloud account, follow the
    On Linux it looks like this:
 
    ```sh
-   export KUBECONFIG=~/.config/kubeaid-cli/<cluster>/kubeconfigs/main.yaml
+   export KUBECONFIG=~/.config/portlibre/<cluster>/kubeconfigs/main.yaml
    kubectl get nodes
    ```
 
@@ -181,7 +181,7 @@ To try it on your own machine first, without a cloud account, follow the
 ## Usage
 
 ```
-kubeaid-cli [command] [flags]
+portlibre [command] [flags]
 ```
 
 ### Commands
@@ -205,7 +205,7 @@ kubeaid-cli [command] [flags]
 | Flag | Description |
 |---|---|
 | `--debug` | Enable debug logging |
-| `--cluster-name` | Cluster whose config to use, from `~/.config/kubeaid-cli/<name>/configs`. Needed only when several clusters have a saved config |
+| `--cluster-name` | Cluster whose config to use, from `~/.config/portlibre/<name>/configs`. Needed only when several clusters have a saved config |
 | `--configs-directory` | Directory with `general.yaml` and `secrets.yaml`. Overrides `--cluster-name` |
 
 ## Cloud providers
@@ -243,7 +243,7 @@ second-newest minor version. See
 
 ## Configuration
 
-KubeAid CLI reads two YAML files:
+PortLibre reads two YAML files:
 
 | File | Holds |
 |---|---|
@@ -270,7 +270,7 @@ See [`docs/development/DEVELOPMENT.md`](docs/development/DEVELOPMENT.md) for set
 ### Building
 
 ```sh
-# Build the kubeaid-cli binary
+# Build the portlibre binary
 make build
 
 # Build the kubeaid-storagectl binary (bare-metal storage helper)
@@ -296,14 +296,14 @@ open a pull request.
 - [Code of Conduct](CODE_OF_CONDUCT.md): we follow the CNCF Community Code of Conduct.
 - [Governance](GOVERNANCE.md): how decisions are made and maintainers are added.
 - [Maintainers](MAINTAINERS.md): the current maintainers.
-- [Adopters](ADOPTERS.md): organizations running KubeAid CLI. Add yours with a pull request.
+- [Adopters](ADOPTERS.md): organizations running PortLibre. Add yours with a pull request.
 - [Security policy](SECURITY.md): how to report a vulnerability privately.
 
 ## License
 
-KubeAid CLI is licensed under the [Apache License, Version 2.0](LICENSE).
+PortLibre is licensed under the [Apache License, Version 2.0](LICENSE).
 
 The charts it installs come from the chart repository set in `forkURLs.kubeaid.url` in `general.yaml`. That
-repository is a separate project under its own license, and kubeaid-cli doesn't include any of it.
+repository is a separate project under its own license, and portlibre doesn't include any of it.
 `config generate` sets it to [KubeAid](https://github.com/Obmondo/KubeAid) by default, and you can point it at
 your own copy instead.
