@@ -25,7 +25,10 @@ func setActive(b *Bar) {
 func runningBar() *Bar {
 	active.Lock()
 	defer active.Unlock()
-	if active.bar == nil || active.bar.finished {
+	if active.bar == nil {
+		return nil
+	}
+	if _, _, finished := active.bar.step(); finished {
 		return nil
 	}
 	return active.bar
@@ -40,12 +43,12 @@ func CurrentStep() string {
 		return ""
 	}
 
-	step := b.currentDesc
-	if b.running != "" {
+	step, running, _ := b.step()
+	if running != "" {
 		if step != "" {
 			step += ": "
 		}
-		step += b.running
+		step += running
 	}
 	return step
 }

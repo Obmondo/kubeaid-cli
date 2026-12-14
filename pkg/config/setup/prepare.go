@@ -36,7 +36,7 @@ func Prepare(ctx context.Context) error {
 
 	exists, err := parser.ConfigFilesExist(globals.ConfigsDirectory)
 	if err != nil {
-		failure.MarkConfigMistake()
+		// Not a missing file, like a permission error: that may be a bug, so it's offered as one.
 		return fmt.Errorf("checking config files: %w", err)
 	}
 	if !exists {

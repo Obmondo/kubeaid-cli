@@ -135,6 +135,7 @@ func renderSummary(report *webtee.FailureReport, reportPath string) string {
 		row("Error", truncateLine(report.GetError())),
 		"",
 		"Secrets we recognise, and your home directory, are left out.",
+		"Host names, IPs, repo URLs and cluster names stay in.",
 		"To fix it, we may quote it in a public GitHub issue,",
 		"without your email. Look at the full report first.",
 	)
