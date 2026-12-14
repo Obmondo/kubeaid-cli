@@ -54,16 +54,19 @@ file, `general.yaml` or `secrets.yaml`, and the errors in it are at most 64 KiB 
 
 Before a report is saved, clusteraid removes:
 
-- every value in `secrets.yaml` except the AWS profile name, also base64 encoded or JSON escaped;
+- every value in `secrets.yaml` except the AWS profile name, whatever its length, also base64
+  encoded or JSON escaped;
+- any base64 value that decodes to text holding a secret, like a values file in a Kubernetes
+  Secret or a Docker config's `auth`;
 - SSH and other private keys, the bootstrap `--token`, and the values of environment variables
   named like a password, secret, token, key or credential;
 - tokens and passwords it recognises in text: AWS access key IDs, GitHub and GitLab tokens, JSON
   Web Tokens, `Authorization` headers, `password=...` style values and credentials in URLs;
 - your home directory, which becomes `~`.
 
-It only removes what it recognises, and keeps values shorter than 6 characters. Host names, IP
-addresses, cluster names and repository URLs stay in, because they often explain the failure. If
-you're unsure, look at the full report before you send it.
+It only removes what it recognises, and keeps environment values shorter than 6 characters. Host
+names, IP addresses, cluster names and repository URLs stay in, because they often explain the
+failure. If you're unsure, look at the full report before you send it.
 
 ## Where a report goes
 
@@ -94,8 +97,9 @@ named like `<log name>-failure-report.txt`.
 ## For contributors
 
 - The flow is in [`pkg/utils/failure`](../../pkg/utils/failure). `failure.Exit()` runs it, so
-  every fatal error that goes through `assert` or `main` gets a report. A panic is recovered in
-  `cmd/clusteraid/main.go` and reported with its stack.
+  every fatal error that goes through `assert` or `main` gets a report. A panic in the main
+  goroutine is recovered by `failure.ReportCrash()`, deferred in both binaries' `main`, and
+  reported with its stack. A panic in another goroutine still ends the run without a report.
 - The report is built from the errors logged during the run. To get more detail into reports, log
   it as an error, the way `pkg/utils/kubernetes/failure_details.go` does. Use
   `logger.LogFailureDetail` for detail the terminal already showed.
