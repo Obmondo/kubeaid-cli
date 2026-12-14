@@ -1,6 +1,6 @@
 module github.com/Obmondo/portlibre
 
-go 1.27.5
+go 1.26.12
 
 require (
 	github.com/Azure/azure-sdk-for-go/profile/p20200901 v0.1.1
