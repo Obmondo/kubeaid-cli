@@ -15,14 +15,21 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 const redacted = "[redacted]"
 
-// Values shorter than this aren't replaced: they'd match ordinary words.
+// Environment values shorter than this aren't replaced: they'd match ordinary words. Everything in
+// secrets.yaml, and every value given to AddSecret, is a secret, so it's replaced whatever its length.
 const minSecretLength = 6
+
+// base64Run matches a run of standard or URL-safe base64 long enough to hide a secret, like a
+// Kubernetes Secret's data, a Docker config's "auth" or a whole values file.
+var base64Run = regexp.MustCompile(`[A-Za-z0-9+/_-]{16,}={0,2}`)
 
 var addedSecrets struct {
 	sync.Mutex
@@ -97,16 +104,50 @@ var secretPatterns = []struct {
 // redact removes every secret clusteraid knows of, and anything that looks like one, from text.
 // It also replaces the home directory with ~, which leaves the username out.
 func redact(text string, secrets []string) string {
+	// A secret inside a bigger base64 value isn't found by exact match, so a run that decodes to
+	// text holding one is left out whole.
+	text = base64Run.ReplaceAllStringFunc(text, func(run string) string {
+		if decoded, ok := decodeBase64Text(run); ok && redactSecrets(decoded, secrets) != decoded {
+			return redacted
+		}
+		return run
+	})
+	text = redactSecrets(text, secrets)
+	for _, home := range homeDirectories() {
+		text = strings.ReplaceAll(text, home, "~")
+	}
+	return text
+}
+
+// redactSecrets replaces the known secrets and anything that looks like one.
+func redactSecrets(text string, secrets []string) string {
 	for _, secret := range secrets {
 		text = strings.ReplaceAll(text, secret, redacted)
 	}
 	for _, rule := range secretPatterns {
 		text = rule.pattern.ReplaceAllString(text, rule.replacement)
 	}
-	for _, home := range homeDirectories() {
-		text = strings.ReplaceAll(text, home, "~")
-	}
 	return text
+}
+
+// decodeBase64Text decodes run as standard or URL-safe base64, padded or not. ok is false unless it
+// decodes to readable text: a long word or ID that happens to be valid base64 decodes to bytes that
+// aren't.
+func decodeBase64Text(run string) (string, bool) {
+	for _, encoding := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		decoded, err := encoding.DecodeString(run)
+		if err != nil {
+			continue
+		}
+		text := string(decoded)
+		readable := utf8.ValidString(text) && !strings.ContainsFunc(text, func(r rune) bool {
+			return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t'
+		})
+		return text, readable
+	}
+	return "", false
 }
 
 // homeDirectories are the home directories whose paths name the user: this user's, and under
@@ -135,7 +176,7 @@ func knownSecrets() []string {
 
 	var secrets []string
 	add := func(value string) {
-		if len(value) >= minSecretLength && value != awsProfile {
+		if value != "" && value != awsProfile {
 			secrets = append(secrets, value)
 		}
 	}
@@ -145,9 +186,10 @@ func knownSecrets() []string {
 	// general.yaml holds the SSH private key once it's read in.
 	collectStrings(reflect.ValueOf(config.ParsedGeneralConfig), isSecretField, false, add)
 
+	// Only an environment variable's name says it's a secret, so a short value may be an ordinary word.
 	for _, env := range os.Environ() {
 		name, value, _ := strings.Cut(env, "=")
-		if secretEnvPattern.MatchString(name) && !pathEnvPattern.MatchString(name) {
+		if secretEnvPattern.MatchString(name) && !pathEnvPattern.MatchString(name) && len(value) >= minSecretLength {
 			add(value)
 		}
 	}

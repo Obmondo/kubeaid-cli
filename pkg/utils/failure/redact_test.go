@@ -4,6 +4,7 @@
 package failure
 
 import (
+	"encoding/base64"
 	"os"
 	"testing"
 
@@ -146,6 +147,7 @@ func TestKnownSecrets(t *testing.T) {
 	config.ParsedGeneralConfig.Cluster.Name = "staging-cluster"
 
 	t.Setenv("KUBEAID_TEST_API_TOKEN", "token-from-the-env")
+	t.Setenv("KUBEAID_TEST_SHORT_TOKEN", "abc12")
 	AddSecret("token-from-a-flag")
 	AddSecret("short")
 
@@ -158,7 +160,8 @@ func TestKnownSecrets(t *testing.T) {
 	assert.Contains(t, secrets, "token-from-a-flag")
 	assert.NotContains(t, secrets, "default", "the AWS profile name isn't a secret")
 	assert.NotContains(t, secrets, "staging-cluster", "general.yaml fields aren't secrets by default")
-	assert.NotContains(t, secrets, "short", "values this short would match ordinary words")
+	assert.Contains(t, secrets, "short", "a value given to AddSecret is a secret whatever its length")
+	assert.NotContains(t, secrets, "abc12", "a short environment value may be an ordinary word")
 
 	for i := 1; i < len(secrets); i++ {
 		assert.GreaterOrEqual(t, len(secrets[i-1]), len(secrets[i]), "longest first")
@@ -209,4 +212,24 @@ func TestPathVariablesArentSecrets(t *testing.T) {
 	secrets := knownSecrets()
 	assert.NotContains(t, secrets, "/opt/keys/deploy-key", "a variable that names a path holds no secret")
 	assert.Contains(t, secrets, "a-real-api-key-value")
+}
+
+// A secret inside a bigger base64 value, like a whole values file in a Kubernetes Secret, or a
+// Docker config whose "auth" holds it, is found by decoding the value.
+func TestRedactBase64InsideBiggerValues(t *testing.T) {
+	secrets := []string{"robot-password"}
+	valuesFile := base64.StdEncoding.EncodeToString([]byte("robot:\n  user: robot-user\n  password: robot-password\n")) // ggignore
+	assert.Equal(t, "values.yaml: [redacted]", redact("values.yaml: "+valuesFile, secrets))
+
+	auth := base64.StdEncoding.EncodeToString([]byte("robot-user:robot-password")) // ggignore
+	dockerConfig := base64.StdEncoding.EncodeToString([]byte(`{"auths":{"registry.example.com":{"auth":"` + auth + `"}}}`))
+	assert.Equal(t, ".dockerconfigjson: [redacted]", redact(".dockerconfigjson: "+dockerConfig, secrets))
+
+	urlSafe := base64.RawURLEncoding.EncodeToString([]byte("user robot-password ~~>>"))
+	assert.Equal(t, "state=[redacted]", redact("state="+urlSafe, secrets), "URL-safe base64")
+
+	assert.Equal(t, "apps kubeaid-config-enableit-cluster synced",
+		redact("apps kubeaid-config-enableit-cluster synced", secrets), "a long name isn't base64 text")
+	harmless := base64.StdEncoding.EncodeToString([]byte("nothing secret in this one"))
+	assert.Equal(t, "data: "+harmless, redact("data: "+harmless, secrets), "base64 without a secret stays")
 }

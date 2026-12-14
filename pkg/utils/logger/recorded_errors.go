@@ -14,9 +14,11 @@ import (
 const (
 	// A failure report sends at most this many errors, so older ones are dropped.
 	maxRecordedErrors = 20
-	// The longest error kept, in bytes. A Helm failure report with pod logs can be far longer.
-	// The failure report cuts it again after removing secrets, so a secret isn't half cut here.
-	maxRecordedErrorSize = 64 << 10
+	// The longest error kept, in bytes, only so a huge one can't use up memory. The failure report
+	// cuts each error to 16 KiB after removing secrets, and leaving out a long base64 value can pull
+	// text from far down an error into that, so this cut has to stay well past it: a secret half cut
+	// here can't be matched.
+	maxRecordedErrorSize = 1 << 20
 )
 
 var recordedErrors struct {
