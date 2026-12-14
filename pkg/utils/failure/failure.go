@@ -6,8 +6,10 @@ package failure
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -48,4 +50,14 @@ func Exit() {
 
 	offerReport()
 	os.Exit(1)
+}
+
+// ReportCrash, deferred first thing in main, logs a panic in the main goroutine with its stack and
+// ends the run through Exit, so a crash gets a failure report too. A panic in another goroutine
+// can't be recovered here, and still ends the run without one.
+func ReportCrash() {
+	if r := recover(); r != nil {
+		slog.Error("clusteraid crashed", slog.Any("panic", r), slog.String("stack", string(debug.Stack())))
+		Exit()
+	}
 }
