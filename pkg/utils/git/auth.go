@@ -89,8 +89,7 @@ func GitAuthMethod(ctx context.Context) (transport.AuthMethod, error) {
 		return nil, &authSetupError{message: "Failed creating known hosts callback", err: err}
 	}
 
-	switch gitAuthModeFor(gitConfig) {
-	case gitAuthModePrivateKeyFile:
+	if gitAuthModeFor(gitConfig) == gitAuthModePrivateKeyFile {
 		publicKeysAuthMethod, err := gossh.NewPublicKeysFromFile(
 			gitConfig.SSHUsername,
 			gitConfig.PrivateKeyFilePath,
@@ -103,9 +102,9 @@ func GitAuthMethod(ctx context.Context) (transport.AuthMethod, error) {
 
 		slog.InfoContext(ctx, "Using SSH private key")
 		return publicKeysAuthMethod, nil
-
-	case gitAuthModeAgent:
 	}
+
+	// The other mode: the SSH agent.
 
 	sshAgentAuthMethod, err := gossh.NewSSHAgentAuth(gitConfig.SSHUsername)
 	if err != nil {
