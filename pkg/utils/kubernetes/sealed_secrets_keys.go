@@ -5,8 +5,12 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,8 +18,10 @@ import (
 	coreV1 "k8s.io/api/core/v1"
 	k8sAPIErrors "k8s.io/apimachinery/pkg/api/errors"
 	metaV1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
+	k8sYAML "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
@@ -140,6 +146,69 @@ func CopySealedSecretsKeysFromManagement(ctx context.Context, mgmt, main client.
 	}
 
 	return nil
+}
+
+// RestoreSealedSecretsKeysFromDir creates every object from the files in dirPath, replacing any that exist.
+// Files are read by content, not name: S3 leaves the key backups as <date>.gz, Azure as <date>.yaml.
+func RestoreSealedSecretsKeysFromDir(ctx context.Context, clusterClient client.Client, dirPath string) error {
+	entries, err := os.ReadDir(dirPath)
+	if err != nil {
+		return fmt.Errorf("reading directory %q: %w", dirPath, err)
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+
+		filePath := filepath.Join(dirPath, entry.Name())
+		if err := restoreSealedSecretsKeysFromFile(ctx, clusterClient, filePath); err != nil {
+			return fmt.Errorf("restoring sealed-secrets keys from file %q: %w", filePath, err)
+		}
+	}
+
+	return nil
+}
+
+// restoreSealedSecretsKeysFromFile replaces each object in a JSON stream, one Secret per line as the
+// backup CronJob writes it, or in a YAML stream, without the metadata the API server set.
+func restoreSealedSecretsKeysFromFile(ctx context.Context, clusterClient client.Client, filePath string) error {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return fmt.Errorf("opening file: %w", err)
+	}
+	defer file.Close()
+
+	decoder := k8sYAML.NewYAMLOrJSONDecoder(file, 4096)
+	for {
+		obj := &unstructured.Unstructured{}
+		if err := decoder.Decode(obj); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("decoding object: %w", err)
+		}
+		if obj.GetKind() == "" {
+			continue
+		}
+
+		// Drop what the API server set on the backed up object: it rejects a create with a resourceVersion.
+		obj.SetResourceVersion("")
+		obj.SetUID("")
+		obj.SetCreationTimestamp(metaV1.Time{})
+		obj.SetManagedFields(nil)
+		obj.SetSelfLink("")
+		obj.SetGeneration(0)
+
+		if err := clusterClient.Delete(ctx, obj); err != nil && !k8sAPIErrors.IsNotFound(err) {
+			return fmt.Errorf("deleting existing resource %s/%s (kind=%s): %w",
+				obj.GetNamespace(), obj.GetName(), obj.GetKind(), err)
+		}
+		if err := clusterClient.Create(ctx, obj); err != nil {
+			return fmt.Errorf("creating resource %s/%s (kind=%s): %w",
+				obj.GetNamespace(), obj.GetName(), obj.GetKind(), err)
+		}
+	}
 }
 
 // reinstallSealedSecretsFn is the test seam for EnsureSealedSecretsHealthy's

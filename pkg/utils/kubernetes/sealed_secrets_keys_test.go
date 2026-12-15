@@ -5,6 +5,8 @@ package kubernetes
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 )
@@ -153,6 +156,64 @@ func TestCopySealedSecretsKeysFromManagement_OnlyActiveLabelMatches(t *testing.T
 		&coreV1.Secret{},
 	)
 	assert.Error(t, err, "unrelated Secret without the sealed-secrets-key=active label must not be copied")
+}
+
+// sealedSecretsKeysBackup is a key backup as the sealed-secrets chart's CronJob writes it, once gunzipped:
+// one compact JSON Secret per line, with the metadata the API server set.
+const sealedSecretsKeysBackup = `{"apiVersion":"v1","data":{"tls.crt":"ZHVtbXktY2VydA==","tls.key":"ZHVtbXkta2V5"},"kind":"Secret","metadata":{"creationTimestamp":"2026-12-01T00:00:00Z","labels":{"sealedsecrets.bitnami.com/sealed-secrets-key":"active"},"name":"sealed-secrets-keyabcde","namespace":"sealed-secrets","resourceVersion":"1001","uid":"00000000-0000-0000-0000-000000000001"},"type":"kubernetes.io/tls"}
+{"apiVersion":"v1","data":{"tls.crt":"ZHVtbXktY2VydA==","tls.key":"ZHVtbXkta2V5"},"kind":"Secret","metadata":{"creationTimestamp":"2026-12-01T00:00:00Z","labels":{"sealedsecrets.bitnami.com/sealed-secrets-key":"active"},"name":"sealed-secrets-keyfghij","namespace":"sealed-secrets","resourceVersion":"1002","uid":"00000000-0000-0000-0000-000000000002"},"type":"kubernetes.io/tls"}
+`
+
+func TestRestoreSealedSecretsKeysFromDir(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		fileName string
+	}{
+		{name: "S3 download: gunzipped, still named .gz", fileName: "20261201.gz"},
+		{name: "Azure download: .gz swapped for .yaml", fileName: "20261201.yaml"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			dirPath := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dirPath, tc.fileName), []byte(sealedSecretsKeysBackup), 0o600))
+
+			scheme := runtime.NewScheme()
+			require.NoError(t, coreV1.AddToScheme(scheme))
+
+			var createdResourceVersions []string
+			clusterClient := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithInterceptorFuncs(interceptor.Funcs{
+					Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+						createdResourceVersions = append(createdResourceVersions, obj.GetResourceVersion())
+						return c.Create(ctx, obj, opts...)
+					},
+				}).
+				Build()
+
+			require.NoError(t, RestoreSealedSecretsKeysFromDir(context.Background(), clusterClient, dirPath))
+
+			assert.Equal(t, []string{"", ""}, createdResourceVersions,
+				"each key should be created once, without the backed up resourceVersion")
+
+			for _, name := range []string{"sealed-secrets-keyabcde", "sealed-secrets-keyfghij"} {
+				key := &coreV1.Secret{}
+				require.NoError(t, clusterClient.Get(context.Background(),
+					types.NamespacedName{Namespace: constants.NamespaceSealedSecrets, Name: name},
+					key,
+				))
+				assert.Equal(t, coreV1.SecretTypeTLS, key.Type)
+				assert.Equal(t, sealedSecretsActiveKeyValue, key.Labels[sealedSecretsActiveKeyLabel])
+				assert.Equal(t, []byte("dummy-cert"), key.Data["tls.crt"])
+				assert.Equal(t, []byte("dummy-key"), key.Data["tls.key"])
+			}
+		})
+	}
 }
 
 // healthyDeployment returns a Deployment manifest matching the
