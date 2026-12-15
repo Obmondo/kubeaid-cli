@@ -106,6 +106,12 @@ type PromptedConfig struct {
 	// Git.
 	UseSSHAgent bool
 	SSHKeyPath  string
+	// AgentPushKey is the SSH agent's key config generate adds to the repo on GitHub, as an
+	// authorized_keys line. Not rendered: the agent holds the key, and git.useSSHAgent says to use it.
+	AgentPushKey string
+	// KeysByHand is set when the operator said the repo is on another server, or GitHub couldn't be
+	// reached in the Git step: config generate then lists the keys instead of adding them. Not rendered.
+	KeysByHand  bool
 	SSHUsername string
 
 	// Forks.

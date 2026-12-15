@@ -135,15 +135,16 @@ func TestKubePrometheusFor(t *testing.T) {
 	assert.Equal(t, "v0.18.0", kubePrometheusFor("not-a-version", "v0.18.0"))
 }
 
-// "(recommended)" follows the option the cursor starts on.
+// A new key is always recommended. An earlier run's key is offered second, by its path.
 func TestKeyOptions(t *testing.T) {
-	fresh := keyOptions(keyCreate, "")
+	fresh := keyOptions("")
 	assert.Equal(t, "Create a new key (recommended)", fresh[0].Key)
+	assert.Equal(t, keyCreate, fresh[0].Value)
 	assert.Equal(t, "Use a key file I already have", fresh[1].Key)
 
-	found := keyOptions(keyExisting, "~/.ssh/kubeaid-test-argocd")
-	assert.Equal(t, "Create a new key", found[0].Key)
-	assert.Equal(t, "Use the key at ~/.ssh/kubeaid-test-argocd (recommended)", found[1].Key)
+	found := keyOptions("~/.ssh/kubeaid-test-argocd")
+	assert.Equal(t, "Create a new key (recommended)", found[0].Key)
+	assert.Equal(t, "Use the key from an earlier run: ~/.ssh/kubeaid-test-argocd", found[1].Key)
 	assert.Equal(t, keyExisting, found[1].Value)
 }
 

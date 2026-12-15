@@ -73,7 +73,10 @@ func printSummary(cfg *PromptedConfig, state *promptState) {
 	}
 
 	pushKey := cfg.SSHKeyPath
-	if cfg.UseSSHAgent {
+	switch {
+	case cfg.UseSSHAgent && cfg.AgentPushKey != "":
+		pushKey = "SSH agent: " + keyLabel(cfg.AgentPushKey)
+	case cfg.UseSSHAgent:
 		pushKey = "SSH agent"
 	}
 	lines = append(lines, "", summarySection("Git"),
