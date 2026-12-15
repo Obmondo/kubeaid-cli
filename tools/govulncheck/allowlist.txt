@@ -2,3 +2,4 @@
 GO-2025-3521  # k8s.io/kubernetes GitRepo volume (kubelet), no fix; only admission type registration is reached
 GO-2025-3547  # k8s.io/kubernetes kube-apiserver race, no fix; only admission type registration is reached
 GO-2026-6253  # moby/go-archive tar extraction; k3d v5.9.0 keeps Docker v28, so go-archive < v0.3.0; only package init runs
+GO-2026-7067  # Moby encrypted Swarm overlay networks, a dockerd bug; no fix for Docker v26+ and k3d v5.9.0 keeps Docker v28; only the Docker client is linked, no daemon runs

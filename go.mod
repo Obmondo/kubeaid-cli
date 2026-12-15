@@ -1,6 +1,6 @@
 module github.com/Obmondo/kubeaid-cli
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/Azure/azure-sdk-for-go/profile/p20200901 v0.1.1
@@ -47,9 +47,9 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/syself/cluster-api-provider-hetzner v1.1.8
 	github.com/vmware-tanzu/velero v1.18.1
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/mod v0.42.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/term v0.48.0
 	google.golang.org/grpc v1.83.2
