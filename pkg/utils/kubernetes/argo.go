@@ -464,7 +464,9 @@ func (m *ArgoCDAppManager) isArgoCDAppHealthy(ctx context.Context, name string) 
 		if ctx.Err() != nil {
 			return false // The caller's deadline passed : its loop reports it.
 		}
-		slog.ErrorContext(ctx,
+		// Expected while ArgoCD restarts, for example when it syncs its own app, so it goes to the log
+		// file only. The caller reports it if the deadline passes.
+		slog.WarnContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
@@ -1153,7 +1155,9 @@ func (m *ArgoCDAppManager) isArgoCDAppSynced(ctx context.Context, name string, r
 		if ctx.Err() != nil {
 			return false // The caller's deadline passed : its loop reports it.
 		}
-		slog.ErrorContext(ctx,
+		// Expected while ArgoCD restarts, for example when it syncs its own app, so it goes to the log
+		// file only. The caller reports it if the deadline passes.
+		slog.WarnContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
