@@ -16,6 +16,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/core"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 )
 
 var CheckCmd = &cobra.Command{
@@ -50,7 +51,8 @@ SSH agent, the push check may need a YubiKey touch.`,
 			return fmt.Errorf("initializing temp dir: %w", err)
 		}
 
-		if config.ParsedGeneralConfig.Git.UseSSHAgent {
+		// UsesSSHAgent, not git.useSSHAgent: a git block with neither key field also pushes with the agent.
+		if gitUtils.UsesSSHAgent(config.ParsedGeneralConfig.Git) {
 			fmt.Fprintln(os.Stderr, "  Pushing with your SSH agent: touch your YubiKey if it blinks.") //nolint:forbidigo
 		}
 
