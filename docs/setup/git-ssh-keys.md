@@ -47,9 +47,11 @@ change the access of a key you already added: delete it and add it again.
 ## When bootstrap stops
 
 Bootstrap checks both keys first, before it creates a cluster or any cloud
-resources. If a check fails, it stops and says why: the key isn't on the
-repository, the URL is wrong, the host key isn't in `git.knownHosts`, or the
-Git server can't be reached.
+resources. `kubeaid-cli config check` runs the same checks on their own, and
+lists every result instead of stopping at the first. If a check fails,
+bootstrap stops and says why: the key isn't on the repository, the URL is
+wrong, the host key isn't in `git.knownHosts`, or the Git server can't be
+reached.
 
 | Message | What to do |
 |---|---|
