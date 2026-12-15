@@ -17,6 +17,8 @@ Every bootstrap, local or cloud, has the same five steps.
    These are two separate SSH keys. See [Git and SSH keys](git-ssh-keys.md).
 3. **Generate the configuration.** `kubeaid-cli config generate` asks a
    series of questions and writes `general.yaml` and `secrets.yaml`.
+   `kubeaid-cli config check` then checks the config, Docker and both keys
+   without creating anything.
 4. **Bootstrap.** `kubeaid-cli cluster bootstrap` pushes a branch to your
    config repository and waits for you to merge it with a merge commit (not
    squash or rebase). It may ask again later in the run. It builds the

@@ -73,6 +73,9 @@ kube-prometheus, Rook-Ceph, Velero, Sealed Secrets and others.
 - AWS, Azure, Hetzner (cloud, bare metal and hybrid) and generic bare metal (deprecated), including managed EKS
   and AKS control planes.
 - GitOps native: works with Argo CD, your `kubeaid-config` repository and Sealed Secrets.
+- `config check` runs bootstrap's checks (config, Docker, both keys) without creating anything, for a first
+  bootstrap and for CI.
+- `cluster status` shows the nodes, Argo CD apps, certificates and kubeconfig path of a cluster.
 - `backup status` shows the health of CNPG and Velero backups; see
   [`docs/operations/backup-status.md`](docs/operations/backup-status.md).
 - `devenv create` starts a local K3D cluster for development.
@@ -147,6 +150,7 @@ To try it on your own machine first, without a cloud account, follow the
 
 3. Add the two public keys the prompt printed to your repository as deploy keys: the `argocd` key with write
    access off, the `push` key with write access on. [Git and SSH keys](docs/setup/git-ssh-keys.md) shows where.
+   Run `kubeaid-cli config check` to check the config, Docker and both keys before you bootstrap.
 
 4. Bootstrap the cluster:
 
@@ -189,10 +193,12 @@ kubeaid-cli [command] [flags]
 | Command | Description |
 |---|---|
 | `config generate` | Ask questions and write `general.yaml` and `secrets.yaml` |
+| `config check` | Check the config, Docker and both kubeaid-config keys like bootstrap does, without creating anything. Exits non-zero when a check fails |
 | `devenv create` | Create the local K3D management cluster |
 | `cluster bootstrap` | Bootstrap a new Kubernetes cluster |
 | `cluster upgrade` | Upgrade a cluster to the Kubernetes version and machine images in `general.yaml` |
 | `cluster recover` | Recover a cluster from a disaster recovery backup |
+| `cluster status` | Show the nodes, Argo CD apps (synced and healthy), certificates and kubeconfig path (`-o json` for JSON) |
 | `cluster test` | Run Cilium connectivity tests against a cluster (needs `cilium-cli`) |
 | `cluster sync` | Bare metal (KubeOne) only: bring a cluster in line with `general.yaml`, without changing the Kubernetes version |
 | `cluster delete main` | Delete a cluster created with Cluster API (asks first; `--yes` skips the question) |
