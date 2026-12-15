@@ -1,0 +1,55 @@
+// Copyright 2026 Obmondo
+// SPDX-License-Identifier: Apache-2.0
+
+package core
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Obmondo/kubeaid-cli/pkg/config"
+)
+
+// TestAWSDisasterRecoveryValues checks that an AWS cluster with disaster recovery
+// renders its backup buckets under the keys KubeAid's Velero and sealed-secrets charts read.
+func TestAWSDisasterRecoveryValues(t *testing.T) {
+	tv := &TemplateValues{
+		ClusterConfig: config.ClusterConfig{Name: "demo-cluster"},
+		AWSConfig:     &config.AWSConfig{Region: "eu-west-1"},
+		AWSAccountID:  "123456789012",
+		DisasterRecoveryConfig: &config.DisasterRecoveryConfig{
+			VeleroBackupsBucketName:        "demo-velero",
+			SealedSecretsBackupsBucketName: "demo-sealed-secrets",
+		},
+	}
+
+	t.Run("velero bucket comes from cloud.disasterRecovery", func(t *testing.T) {
+		values := renderTemplateToMap(t,
+			"templates/argocd-apps/values-velero.yaml.tmpl", tv)
+
+		configuration := subMap(t, subMap(t, values, "velero"), "configuration")
+		locations, ok := configuration["backupStorageLocation"].([]any)
+		require.True(t, ok, "backupStorageLocation must be a list")
+		require.Len(t, locations, 1)
+
+		location, ok := locations[0].(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, "aws", location["provider"])
+		assert.Equal(t, "demo-velero", location["bucket"])
+	})
+
+	t.Run("sealed-secrets bucket sits under backup.s3Bucket", func(t *testing.T) {
+		values := renderTemplateToMap(t,
+			"templates/argocd-apps/values-sealed-secrets.yaml.tmpl", tv)
+
+		backup := subMap(t, values, "backup")
+		assert.Equal(t, "aws", backup["provider"])
+		assert.Equal(t, "demo-sealed-secrets", backup["s3Bucket"])
+		assert.NotContains(t, backup, "backupBucket", "the chart never reads backupBucket")
+		assert.Equal(t,
+			"arn:aws:iam::123456789012:role/demo-cluster/sealed-secrets-backuper-demo-cluster",
+			backup["kube2iamRole"])
+	})
+}
