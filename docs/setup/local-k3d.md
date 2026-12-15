@@ -148,7 +148,13 @@ cat ~/.ssh/kubeaid-demo-argocd.pub ~/.ssh/kubeaid-demo-push.pub
 Argo CD reads the repository with the first key. The CLI pushes with the
 second. Bootstrap checks both before it creates the cluster. It stops with the
 key to add if one is missing or the push key can't push, and warns if the Argo
-CD key can push. See [Git and SSH keys](git-ssh-keys.md) for the details.
+CD key can push. To run those checks now, without creating anything:
+
+```sh
+portlibre config check --configs-directory "$DEMO_DIR"
+```
+
+See [Git and SSH keys](git-ssh-keys.md) for the details.
 
 ## 4. Bootstrap
 
