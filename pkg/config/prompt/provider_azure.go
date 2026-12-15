@@ -315,7 +315,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 	)
 
 	selfManagedGroup := huh.NewGroup(
-		huh.NewConfirm().
+		ui.NewConfirm().
 			Title("Enable high availability for the control plane?").
 			Value(&haChoice),
 		huh.NewInput().

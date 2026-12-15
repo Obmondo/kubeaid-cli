@@ -299,7 +299,7 @@ func confirmClusterSync(ctx context.Context, bar *progress.Bar, currentVersion s
 			huh.NewNote().
 				Title("Sync cluster with general.yaml").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(fmt.Sprintf("Sync cluster %s now?", clusterName)).
 				Affirmative("Yes, sync it").
 				Negative("No, abort").
@@ -346,7 +346,7 @@ func confirmKubeletReconcile(bar *progress.Bar, driftedHosts []kubeletFlagDrift)
 			huh.NewNote().
 				Title("Kubelet flags differ from general.yaml").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Reconcile them now?").
 				Affirmative("Yes, roll the nodes one by one").
 				Negative("No, leave them for the next upgrade").

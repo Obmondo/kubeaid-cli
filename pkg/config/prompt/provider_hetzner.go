@@ -176,7 +176,7 @@ func (p *hetznerPrompter) RunCredentialsForm(cfg *PromptedConfig, detected *auto
 	// rare enough that the prompt doesn't surface it (operator can
 	// edit general.yaml after generation for unusual topologies).
 	haGroup := huh.NewGroup(
-		huh.NewConfirm().
+		ui.NewConfirm().
 			Title("Enable high availability for the control plane?").
 			Description("Yes → 3 CP servers (recommended for production). No → 1 CP server.").
 			Value(&haChoice),

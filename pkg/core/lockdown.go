@@ -288,7 +288,7 @@ func promptLockdownConfirm(accessLine string) error {
 			huh.NewNote().
 				Title("Host Firewall Lockdown Summary").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Proceed with host firewall lockdown?").
 				Affirmative("Yes, apply CCNP and raise the PR").
 				Negative("No, skip").
