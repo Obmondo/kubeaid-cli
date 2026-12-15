@@ -154,12 +154,12 @@ func appStatuses(apps []unstructured.Unstructured) []AppStatus {
 			Health:    orUnknown(health),
 		})
 	}
-	// The ones that need a look first.
+	// The ones that need a look first, then by namespace and name, as certificates are.
 	sort.Slice(statuses, func(i, j int) bool {
 		if statuses[i].OK() != statuses[j].OK() {
 			return !statuses[i].OK()
 		}
-		return statuses[i].Name < statuses[j].Name
+		return statuses[i].Namespace+"/"+statuses[i].Name < statuses[j].Namespace+"/"+statuses[j].Name
 	})
 	return statuses
 }
@@ -272,14 +272,15 @@ func renderClusterStatus(report ClusterStatusReport, now time.Time, colour bool)
 			}
 		}
 		fmt.Fprintf(&w, "\nArgoCD apps: %d of %d Synced and Healthy\n", ok, len(report.Apps))
-		header := []string{columnName, p.paint(cellPlain, "SYNC"), p.paint(cellPlain, "HEALTH")}
+		// Apps come from every namespace, so two can share a name.
+		header := []string{"NAMESPACE", columnName, p.paint(cellPlain, "SYNC"), p.paint(cellPlain, "HEALTH")}
 		writeTable(&w, header, len(report.Apps), func(i int) []string {
 			app := report.Apps[i]
 			health := p.painted(app.Health, app.Health != healthy)
 			if app.Health == inProgress {
 				health = p.paint(cellWarn, app.Health)
 			}
-			return []string{app.Name, p.painted(app.Sync, app.Sync != synced), health}
+			return []string{app.Namespace, app.Name, p.painted(app.Sync, app.Sync != synced), health}
 		})
 	}
 

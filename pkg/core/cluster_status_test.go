@@ -285,3 +285,30 @@ func TestFormatExpiry(t *testing.T) {
 	assert.Equal(t, "2026-12-10 (today)", formatExpiry(at(time.Hour), now))
 	assert.Equal(t, "2027-01-09 (in 30d)", formatExpiry(at(30*24*time.Hour), now))
 }
+
+// Apps come from every namespace, so the table names it: two apps can share a name.
+func TestRenderClusterStatus_AppsShowTheirNamespace(t *testing.T) {
+	statuses := appStatuses([]unstructured.Unstructured{
+		argoCDApp("team-b", "web", "Synced", "Healthy"),
+		argoCDApp("argocd", "web", "Synced", "Healthy"),
+	})
+	require.Len(t, statuses, 2)
+	assert.Equal(t, "argocd", statuses[0].Namespace, "sorted by namespace, then name")
+
+	out := renderClusterStatus(ClusterStatusReport{Kubeconfig: "/k", Apps: statuses}, time.Now(), false)
+	assert.Regexp(t, `NAMESPACE\s+NAME\s+SYNC\s+HEALTH`, out)
+	assert.Regexp(t, `argocd\s+web\s+Synced\s+Healthy`, out)
+	assert.Regexp(t, `team-b\s+web\s+Synced\s+Healthy`, out)
+}
+
+func argoCDApp(namespace, name, sync, health string) unstructured.Unstructured {
+	app := unstructured.Unstructured{Object: map[string]any{
+		"status": map[string]any{
+			"sync":   map[string]any{"status": sync},
+			"health": map[string]any{"status": health},
+		},
+	}}
+	app.SetNamespace(namespace)
+	app.SetName(name)
+	return app
+}
