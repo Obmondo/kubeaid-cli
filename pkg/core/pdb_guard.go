@@ -206,7 +206,7 @@ func confirmPDBRemoval(bar *progress.Bar, blockingPDBs []policyV1.PodDisruptionB
 			huh.NewNote().
 				Title("PodDisruptionBudgets block the single-node drain").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Remove them for the duration of the upgrade?").
 				Affirmative("Yes, remove and restore afterwards").
 				Negative("No, I'll handle them myself").

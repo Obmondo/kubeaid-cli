@@ -84,7 +84,18 @@ var (
 // renderStepHeader colours the "● [1/3] " ahead of description, and bolds description.
 func renderStepHeader(header, description string) string {
 	prefix := strings.TrimSuffix(header, description)
-	return majorStepNumberStyle.Render(prefix) + majorStepHeaderStyle.Render(description)
+	return majorStepNumberStyle.Render(prefix) + majorStepHeaderStyle.Render(description) + "\n" +
+		strings.Repeat("─", utf8.RuneCountInString(header))
+}
+
+// StepHeader is a major step's header and the rule under it, as bootstrap prints them:
+// "● [2/5] <title>", or "● <title>" when total is 0. config generate uses it too, so both look alike.
+func StepHeader(step, total int, title string) string {
+	header := majorStepGlyph + title
+	if total > 0 {
+		header = fmt.Sprintf("%s[%d/%d] %s", majorStepGlyph, step, total, title)
+	}
+	return renderStepHeader(header, title)
 }
 
 // Bar is a section-style progress logger. The transcript reads as:
@@ -284,9 +295,7 @@ func (b *Bar) Describe(description string) {
 	b.currentDesc = description
 	b.lastSubstep = ""
 
-	header := b.nextStepHeader(description)
-	fmt.Fprintln(os.Stderr, renderStepHeader(header, description))
-	fmt.Fprintln(os.Stderr, strings.Repeat("─", utf8.RuneCountInString(header)))
+	fmt.Fprintln(os.Stderr, renderStepHeader(b.nextStepHeader(description), description))
 
 	b.refreshCaption()
 	b.lastProgressAt = time.Now()

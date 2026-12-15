@@ -6,7 +6,6 @@ package prompt
 import (
 	"fmt"
 	"log/slog"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -93,10 +92,13 @@ func pickK8sProfile(detected *autoDetectedConfig, current string) (string, error
 
 	profiles := buildK8sProfiles(currentMinor, latestPerCycle)
 
+	// The docs link sits under the step header, as on every other step.
+	fmt.Println("  " + docsLink("reference/kubernetes-version-support.md"))
 	fmt.Println()
 	fmt.Println(pickK8sProfileTitle(detected.KubeAidVersion))
 	fmt.Println()
-	fmt.Println(renderK8sProfileTable(profiles))
+	// Indented like the step header and the question under it.
+	fmt.Println(lipgloss.NewStyle().MarginLeft(2).Render(renderK8sProfileTable(profiles)))
 	if currentSource == k8sCurrentSourceEOL {
 		fmt.Println()
 		fmt.Printf("  (offline — current minor sourced from embedded EOL data,\n")
@@ -112,7 +114,6 @@ func pickK8sProfile(detected *autoDetectedConfig, current string) (string, error
 
 	if err := ui.NewForm(huh.NewGroup(huh.NewSelect[string]().
 		Title("K8s version profile:").
-		Description(docsLink("reference/kubernetes-version-support.md")).
 		Options(options...).
 		Value(&picked),
 	)).Run(); err != nil {
@@ -126,7 +127,7 @@ func pickK8sProfile(detected *autoDetectedConfig, current string) (string, error
 
 	for _, p := range profiles {
 		if p.Name == picked {
-			fmt.Printf("  Picked: %s — Kubernetes %s\n\n", p.Label, p.Version)
+			fmt.Printf("  Picked: %s — Kubernetes %s\n", p.Label, p.Version)
 			return p.Version, nil
 		}
 	}
@@ -372,63 +373,4 @@ func pickK8sProfileTitle(kubeAidTag string) string {
 		Foreground(lipgloss.Color("241")).
 		Render("  ★  ")
 	return plain + sep + brand + " " + tag
-}
-
-// pickLocalK8sVersionFn is the test seam for the Local version question.
-var pickLocalK8sVersionFn = pickLocalK8sVersion
-
-// pickLocalK8sVersion asks which of the Kubernetes versions built into portlibre Local runs,
-// starting on current's minor. Without the list, current stays as it is.
-func pickLocalK8sVersion(current string) (string, error) {
-	images, err := parser.BuiltInK3sImages()
-	if err != nil || len(images) == 0 {
-		return current, nil //nolint:nilerr // bootstrap says which versions it runs.
-	}
-	options, picked := localK8sVersionOptions(images, current)
-	if err := ui.NewForm(huh.NewGroup(huh.NewSelect[string]().
-		Title("Kubernetes version:").
-		Description("Local runs the K3s images built into portlibre: one per minor version.").
-		Options(options...).
-		Value(&picked),
-	).Description(docsLink("setup/local-k3d.md#which-k3s-image-the-cluster-runs"))).Run(); err != nil {
-		return "", err
-	}
-	return picked, nil
-}
-
-// localK8sVersionOptions lists the built-in versions newest first, marking the newest and the
-// recommended one: the newest minor but one, like the other providers' default. The cursor starts on
-// current's minor, or on the recommended one.
-func localK8sVersionOptions(images map[string]parser.K3sImage, current string) ([]huh.Option[string], string) {
-	versions := make([]string, 0, len(images))
-	for _, image := range images {
-		versions = append(versions, image.K8sVersion)
-	}
-	slices.SortFunc(versions, func(a, b string) int {
-		minorA, _ := parseMinorVersion(a)
-		minorB, _ := parseMinorVersion(b)
-		return minorB - minorA
-	})
-
-	recommended := versions[0]
-	if len(versions) > 1 {
-		recommended = versions[1]
-	}
-	picked := recommended
-	if version := localK8sVersion(current); slices.Contains(versions, version) {
-		picked = version
-	}
-
-	options := make([]huh.Option[string], 0, len(versions))
-	for i, version := range versions {
-		label := version
-		switch {
-		case version == recommended:
-			label += " (recommended)"
-		case i == 0:
-			label += " (newest)"
-		}
-		options = append(options, huh.NewOption(label, version))
-	}
-	return options, picked
 }

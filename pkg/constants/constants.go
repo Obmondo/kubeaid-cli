@@ -136,6 +136,10 @@ const (
 	CloudProviderBYOH      = "byoh"
 	CloudProviderLocal     = "local"
 
+	// CloudProviderLocalLabel is what users see for the Local provider: where they pick it, in the
+	// summary and when bootstrap starts. general.yaml keeps CloudProviderLocal.
+	CloudProviderLocalLabel = "local-k3d"
+
 	// CloudProviderLocalDescription says what the Local provider runs, where
 	// users pick it and when bootstrap starts.
 	CloudProviderLocalDescription = "K3s in Docker, on this machine"

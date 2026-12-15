@@ -15,13 +15,13 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 
 	configpkg "github.com/Obmondo/portlibre/pkg/config"
 	"github.com/Obmondo/portlibre/pkg/config/clusterdir"
 	"github.com/Obmondo/portlibre/pkg/constants"
 	"github.com/Obmondo/portlibre/pkg/utils"
 	"github.com/Obmondo/portlibre/pkg/utils/failure"
+	"github.com/Obmondo/portlibre/pkg/utils/progress"
 	"github.com/Obmondo/portlibre/pkg/utils/ui"
 )
 
@@ -164,10 +164,10 @@ func resolveWriteTarget(configsDirectory, pickedClusterName, finalClusterName st
 //
 // The flow is:
 //   - Auto-detect the K8s version (latest-1), KubeAid version (latest release) and SSH agent.
-//   - Ask, in order: cluster basics (provider, name unless the cluster picker asked it, kind),
-//     the K8s version profile, VPN Keycloak and endpoints (VPN clusters), NetBird (workload clusters),
+//   - Ask, in order: the K8s version profile, cluster basics (provider, name unless the cluster
+//     picker asked it, kind), VPN Keycloak and endpoints (VPN clusters), NetBird (workload clusters),
 //     provider credentials, lockdown, security apps, then the Git repo and keys.
-//     Local picks from its built-in Kubernetes versions and skips NetBird and Obmondo support.
+//     Local skips NetBird, the security apps and Obmondo support.
 //   - Print the summary and ask "Looks good?"; No goes round again with the answers pre-filled.
 //   - Ask about Obmondo support once the summary is accepted.
 //
@@ -323,12 +323,7 @@ func (s *promptSession) pickK8sProfileIfNeeded() error {
 	}
 
 	s.beginStep(stepK8sVersion)
-	// Local runs only the K3s images built into portlibre, so it picks from those, not the profiles.
-	pick := pickK8sProfile
-	if isLocal(s.cfg) {
-		pick = func(_ *autoDetectedConfig, current string) (string, error) { return pickLocalK8sVersionFn(current) }
-	}
-	pickedK8s, err := pick(s.detected, s.cfg.K8sVersion)
+	pickedK8s, err := pickK8sProfile(s.detected, s.cfg.K8sVersion)
 	if err != nil {
 		return fmt.Errorf("picking K8s profile: %w", err)
 	}
@@ -340,6 +335,21 @@ func (s *promptSession) pickK8sProfileIfNeeded() error {
 	s.state.K8sProfile = true
 
 	return nil
+}
+
+// adjustLocalK8sVersion moves Local to the newest version K3s has released up to the one picked, and
+// says so, so general.yaml says what the cluster runs. Other providers keep the version picked.
+func (s *promptSession) adjustLocalK8sVersion() {
+	if !isLocal(s.cfg) {
+		return
+	}
+	version := localK8sVersion(s.cfg.K8sVersion)
+	if version == s.cfg.K8sVersion {
+		return
+	}
+	fmt.Printf("  Local runs Kubernetes %s: K3s has no image for %s yet.\n", version, s.cfg.K8sVersion)
+	s.cfg.K8sVersion = version
+	s.cfg.KubePrometheusVersion = kubePrometheusFor(version, s.cfg.KubePrometheusVersion)
 }
 
 func (s *promptSession) runPromptLoop() error {
@@ -369,15 +379,17 @@ func (s *promptSession) runPromptLoop() error {
 }
 
 func (s *promptSession) runPromptSteps() error {
+	// Every provider runs the same versions, so the version comes before the provider.
+	if err := s.pickK8sProfileIfNeeded(); err != nil {
+		return err
+	}
 	if err := s.collectBasicsIfNeeded(); err != nil {
 		return err
 	}
 	if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
 		return err
 	}
-	if err := s.pickK8sProfileIfNeeded(); err != nil {
-		return err
-	}
+	s.adjustLocalK8sVersion()
 	if err := s.collectClusterAuthIfNeeded(); err != nil {
 		return err
 	}
@@ -420,13 +432,23 @@ func (s *promptSession) collectBasicsIfNeeded() error {
 	}
 
 	s.beginStep(stepBasics)
-	if err := runBasicsForm(s.cfg, s.askClusterName); err != nil {
+	provider := s.cfg.CloudProvider
+	if err := runBasicsFormFn(s.cfg, s.askClusterName); err != nil {
 		return fmt.Errorf("collecting cluster basics: %w", err)
+	}
+	// The security answers' defaults depend on the provider, and Local isn't asked: a new provider
+	// starts from its own defaults, so Local doesn't silently keep what another provider turned on.
+	if provider != "" && s.cfg.CloudProvider != provider {
+		s.cfg.VulnerabilityScanning = nil
+		s.cfg.RuntimeDetection = nil
 	}
 	s.state.Basics = true
 
 	return nil
 }
+
+// runBasicsFormFn is the test seam for the cluster basics form.
+var runBasicsFormFn = runBasicsForm
 
 func (s *promptSession) collectClusterAuthIfNeeded() error {
 	if s.cfg.ClusterType == constants.ClusterTypeVPN {
@@ -620,6 +642,14 @@ func (s *promptSession) collectSecurityIfNeeded() error {
 	if s.state.Security {
 		return nil
 	}
+	// Local doesn't ask: on a laptop both stay off, and general.yaml turns them on.
+	if isLocal(s.cfg) {
+		vulnerabilityScanning, runtimeDetection := securityDefaults(s.cfg)
+		s.cfg.VulnerabilityScanning = &vulnerabilityScanning
+		s.cfg.RuntimeDetection = &runtimeDetection
+		s.state.Security = true
+		return nil
+	}
 	s.beginStep(stepSecurity)
 	if err := runSecurityFormFn(s.cfg); err != nil {
 		return fmt.Errorf("collecting security config: %w", err)
@@ -643,8 +673,8 @@ var runObmondoSupportFormFn = runObmondoSupportForm
 // without TracingPolicy resources, produces an event stream rather than
 // alerts.
 // securityDefaults is where the security questions start: the config's answers when it has them,
-// else on for risk scans and off for Tetragon. Local starts with both off: on a laptop, trivy-operator
-// scanning every image and Tetragon watching every process cost more than most people want.
+// else on for risk scans and off for Tetragon. Local isn't asked and keeps both off: on a laptop,
+// trivy-operator scanning every image and Tetragon watching every process cost more than most people want.
 func securityDefaults(cfg *PromptedConfig) (vulnerabilityScanning, runtimeDetection bool) {
 	vulnerabilityScanning = !isLocal(cfg)
 	if cfg.VulnerabilityScanning != nil {
@@ -658,35 +688,26 @@ func securityDefaults(cfg *PromptedConfig) (vulnerabilityScanning, runtimeDetect
 
 func runSecurityForm(cfg *PromptedConfig) error {
 	vulnerabilityScanning, runtimeDetection := securityDefaults(cfg)
-	scanCost, tetragonCost := "", ""
-	if isLocal(cfg) {
-		scanCost = "\n\nOn Local it scans every image on this machine, which takes CPU for a while."
-		tetragonCost = "\n\nOn Local it watches every process in the cluster's Docker containers."
-	}
 
 	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewNote().
-				Title("Risk exposure monitoring").
+			ui.NewConfirm().
+				Title("Enable risk exposure monitoring?").
 				Description("Deploys trivy-operator and version-checker together.\n"+
 					"Alerts when a running image has fixable Critical/High CVEs\n"+
 					"AND a newer tag exists upstream — so every alert has an\n"+
-					"upgrade you can actually apply."+scanCost),
-			huh.NewConfirm().
-				Title("Enable risk exposure monitoring?").
+					"upgrade you can actually apply.").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&vulnerabilityScanning),
 		).Description(docsLink("reference/config-reference.md#securityconfig")),
 		huh.NewGroup(
-			huh.NewNote().
-				Title("Runtime detection (Tetragon)").
+			ui.NewConfirm().
+				Title("Enable runtime detection (Tetragon)?").
 				Description("eBPF process, network and file events from every node,\n"+
 					"exported to your log stack. Observability-only until you\n"+
 					"apply TracingPolicy resources.\n\n"+
-					"Needs a BTF-enabled kernel (>= 5.4) on every node."+tetragonCost),
-			huh.NewConfirm().
-				Title("Enable runtime detection?").
+					"Needs a BTF-enabled kernel (>= 5.4) on every node.").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&runtimeDetection),
@@ -711,14 +732,12 @@ func runWorkloadLockdownForm(cfg *PromptedConfig) error {
 	lockdown := false
 	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewNote().
-				Title("Host Firewall (CCNP)").
-				Description("Lock this cluster down at the end of bootstrap: a host-firewall\n"+
-					"CiliumClusterwideNetworkPolicy restricts every node's public\n"+
-					"interface, and cluster access goes through the NetBird mesh\n"+
-					"(the netbird-operator clusterProxy)."),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Lock down this cluster with the Host Firewall (CCNP)?").
+				Description("Lock this cluster down at the end of bootstrap: a host-firewall\n" +
+					"CiliumClusterwideNetworkPolicy restricts every node's public\n" +
+					"interface, and cluster access goes through the NetBird mesh\n" +
+					"(the netbird-operator clusterProxy).").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&lockdown),
@@ -780,7 +799,7 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 				huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
 				// BYOH: Bring Your Own Host. portlibre installs Kubernetes on the operator's own machines.
 				huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
-				huh.NewOption(constants.CloudProviderLocal+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
+				huh.NewOption(constants.CloudProviderLocalLabel+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
 				// Last: nobody should pick it for a new cluster.
 				huh.NewOption(constants.CloudProviderBareMetal+" (KubeOne, deprecated)", constants.CloudProviderBareMetal),
 			).
@@ -979,13 +998,11 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 	joining := netBirdJoinDefault(cfg)
 	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewNote().
-				Title("NetBird mesh").
-				Description("Join this cluster to an existing NetBird mesh so the\n"+
-					"netbird-operator can reach and expose it over the VPN.\n"+
-					"Skip this if the cluster isn't on a NetBird mesh."),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Is this cluster joining a NetBird mesh?").
+				Description("Join this cluster to an existing NetBird mesh so the\n" +
+					"netbird-operator can reach and expose it over the VPN.\n" +
+					"Skip this if the cluster isn't on a NetBird mesh.").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&joining),
@@ -1235,7 +1252,7 @@ func runObmondoSupportForm(cfg *PromptedConfig) error {
 	obmondoSupport := obmondoSupportEnabled(cfg)
 	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Do you want Obmondo support?").
 				Affirmative("Yes").
 				Negative("No").
@@ -1284,7 +1301,7 @@ func runConfirm() (bool, error) {
 	confirmed := true
 	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Looks good?").
 				Value(&confirmed),
 		),
@@ -1325,18 +1342,17 @@ const docsBaseURL = "https://github.com/Obmondo/kubeaid-cli/blob/main/docs/"
 var docsPages = map[string]string{
 	"setup/README.md":       "Setup guide",
 	"setup/git-ssh-keys.md": "Git and SSH keys",
-	"setup/local-k3d.md#reach-the-cluster-from-your-lan":  "Reach the cluster from your LAN",
-	"setup/local-k3d.md#which-k3s-image-the-cluster-runs": "Kubernetes versions on Local",
-	"reference/kubernetes-version-support.md":             "Kubernetes versions",
-	"reference/config-reference.md#awsconfig":             "AWS settings",
-	"reference/config-reference.md#azureconfig":           "Azure settings",
-	"reference/config-reference.md#hetznerconfig":         "Hetzner settings",
-	"reference/config-reference.md#securityconfig":        "Security settings",
-	"reference/config-reference.md#clusterconfig":         "Cluster settings",
-	"reference/config-reference.md#generalconfig":         "Config reference",
-	"architecture/keycloak-bootstrap.md":                  "Keycloak setup",
-	"architecture/hetzner-hcloud-vpn-cluster.md":          "VPN cluster on Hetzner",
-	"architecture/netbird-vpn-architecture.md":            "NetBird and VPN clusters",
+	"setup/local-k3d.md#reach-the-cluster-from-your-lan": "Reach the cluster from your LAN",
+	"reference/kubernetes-version-support.md":            "Kubernetes versions",
+	"reference/config-reference.md#awsconfig":            "AWS settings",
+	"reference/config-reference.md#azureconfig":          "Azure settings",
+	"reference/config-reference.md#hetznerconfig":        "Hetzner settings",
+	"reference/config-reference.md#securityconfig":       "Security settings",
+	"reference/config-reference.md#clusterconfig":        "Cluster settings",
+	"reference/config-reference.md#generalconfig":        "Config reference",
+	"architecture/keycloak-bootstrap.md":                 "Keycloak setup",
+	"architecture/hetzner-hcloud-vpn-cluster.md":         "VPN cluster on Hetzner",
+	"architecture/netbird-vpn-architecture.md":           "NetBird and VPN clusters",
 }
 
 // docsLink goes in a question group's description: the page's title, as a link terminals open on
@@ -1380,7 +1396,7 @@ func providerStepTitle(provider string) string {
 
 // promptSteps lists the steps this provider and cluster kind go through, in order.
 func promptSteps(cfg *PromptedConfig) []string {
-	steps := []string{stepBasics, stepK8sVersion}
+	steps := []string{stepK8sVersion, stepBasics}
 	switch {
 	case cfg.ClusterType == constants.ClusterTypeVPN:
 		steps = append(steps, stepVPN)
@@ -1390,28 +1406,25 @@ func promptSteps(cfg *PromptedConfig) []string {
 	if title := providerStepTitle(cfg.CloudProvider); title != "" {
 		steps = append(steps, title)
 	}
-	steps = append(steps, stepSecurity, stepGit)
+	if !isLocal(cfg) {
+		steps = append(steps, stepSecurity)
+	}
+	steps = append(steps, stepGit)
 	if !isLocal(cfg) {
 		steps = append(steps, stepObmondo)
 	}
 	return steps
 }
 
-var stepNumberStyle = lipgloss.NewStyle().Bold(true).Foreground(ui.Accent)
-
-// stepHeader is "Step 3 of 7 · Hetzner settings". The first step has no total: the provider isn't picked yet.
-// A step outside the plan, like NetBird on Local when a mesh is already set, gets no number.
+// stepHeader is "● [3/7] Hetzner settings" and a rule under it, like bootstrap's steps. The first two
+// steps have no count until the provider is picked, and neither does a step outside the plan, like
+// NetBird on Local when a mesh is already set.
 func stepHeader(cfg *PromptedConfig, step string) string {
-	title := lipgloss.NewStyle().Bold(true).Render(step)
 	steps := promptSteps(cfg)
-	switch {
-	case cfg.CloudProvider == "" && step == stepBasics:
-		return "  " + stepNumberStyle.Render("Step 1") + " · " + title
-	case cfg.CloudProvider != "" && slices.Contains(steps, step):
-		number := fmt.Sprintf("Step %d of %d", slices.Index(steps, step)+1, len(steps))
-		return "  " + stepNumberStyle.Render(number) + " · " + title
+	if cfg.CloudProvider == "" || !slices.Contains(steps, step) {
+		return progress.StepHeader(0, 0, step)
 	}
-	return "  " + title
+	return progress.StepHeader(slices.Index(steps, step)+1, len(steps), step)
 }
 
 func (s *promptSession) beginStep(step string) {

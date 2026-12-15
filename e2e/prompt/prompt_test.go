@@ -23,6 +23,10 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	// Cluster basics group: provider + name (same group).
 	// Bare-metal is the last option (index 5) in the provider select.
 	c.expectString("Cloud provider:")
@@ -34,8 +38,6 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 
 	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
@@ -73,12 +75,12 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	c.expectString("Enable risk exposure monitoring?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
 	// Git/SSH form: deploy key + config URL in one group,
 	// then Git SSH key in a second group (no SSH agent).
-	c.expectString("Step 6 of 7")
+	c.expectString("[6/7]")
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
@@ -95,7 +97,7 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
-	c.expectString("Step 7 of 7")
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
 
@@ -132,13 +134,18 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	assert.NotEmpty(t, cluster["k8sVersion"], "k8sVersion should be auto-detected")
 }
 
-// TestLocal_PromptFlow tests the local provider prompt flow: five steps, with the
-// built-in Kubernetes versions and security apps off by default. Local skips NetBird
-// and Obmondo support.
+// TestLocal_PromptFlow tests the local provider prompt flow: four steps, with the same
+// Kubernetes version profiles as the others. Local skips NetBird, the security apps, which stay
+// off, and Obmondo support.
 func TestLocal_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
+
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("● Kubernetes version")
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
 
 	// Local is index 4 in the provider select.
 	c.expectString("Cloud provider:")
@@ -147,21 +154,11 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-local")
 
-	c.expectString("Step 2 of 5")
-	c.expectString("Kubernetes version:")
-	c.acceptDefault()
-
-	c.expectString("Step 3 of 5")
+	c.expectString("[3/4]")
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
 
-	c.expectString("Step 4 of 5")
-	c.expectString("Enable risk exposure monitoring?")
-	c.acceptDefault()
-	c.expectString("Enable runtime detection?")
-	c.acceptDefault()
-
-	c.expectString("Step 5 of 5")
+	c.expectString("[4/4]")
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
@@ -222,13 +219,14 @@ func TestLocal_PromptFlow_ExistingKeys(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	c.expectString("Cloud provider:")
 	c.selectOption(4)
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-local-keys")
-
-	c.expectString("Kubernetes version:")
-	c.acceptDefault()
 
 	// On the LAN. Ctrl+U clears the detected address, and the spaces a paste brings along are dropped.
 	c.expectString("Who should reach the cluster's API?")
@@ -236,11 +234,6 @@ func TestLocal_PromptFlow_ExistingKeys(t *testing.T) {
 	c.expectString("LAN address of this machine:")
 	c.send("\x15")
 	c.sendLine(" kubeaid.lan  ")
-
-	c.expectString("Enable risk exposure monitoring?")
-	c.acceptDefault()
-	c.expectString("Enable runtime detection?")
-	c.acceptDefault()
 
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
@@ -272,14 +265,15 @@ func TestLocal_AbortAtAccessQuestionSavesNoLANAddress(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	c.expectString("Cloud provider:")
 	c.selectOption(4)
 
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-local-abort")
-
-	c.expectString("Kubernetes version:")
-	c.acceptDefault()
 
 	c.expectString("Who should reach the cluster's API?")
 	c.abort()
@@ -301,6 +295,10 @@ func TestAWS_PromptFlow(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	// Cluster basics: AWS is index 0.
 	c.expectString("Cloud provider:")
 	c.selectOption(0)
@@ -310,8 +308,6 @@ func TestAWS_PromptFlow(t *testing.T) {
 
 	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
@@ -362,11 +358,11 @@ func TestAWS_PromptFlow(t *testing.T) {
 	// Security apps form: accept both defaults.
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
 	// Git/SSH.
-	c.expectString("Step 6 of 7")
+	c.expectString("[6/7]")
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
@@ -382,7 +378,7 @@ func TestAWS_PromptFlow(t *testing.T) {
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
-	c.expectString("Step 7 of 7")
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
 
@@ -444,6 +440,10 @@ func TestAzure_PromptFlow(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	// Cluster basics: Azure is index 1.
 	c.expectString("Cloud provider:")
 	c.selectOption(1)
@@ -453,8 +453,6 @@ func TestAzure_PromptFlow(t *testing.T) {
 
 	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
@@ -499,11 +497,11 @@ func TestAzure_PromptFlow(t *testing.T) {
 	c.expectString("Enable risk exposure monitoring?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
 	// Git/SSH.
-	c.expectString("Step 6 of 7")
+	c.expectString("[6/7]")
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
@@ -524,7 +522,7 @@ func TestAzure_PromptFlow(t *testing.T) {
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
-	c.expectString("Step 7 of 7")
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
 
@@ -588,6 +586,10 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	// Cluster basics: Hetzner is index 2.
 	c.expectString("Cloud provider:")
 	c.selectOption(2)
@@ -601,10 +603,8 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 
 	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 
-	c.expectString("Step 3 of 7")
+	c.expectString("[3/7]")
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
 	c.expectString("NetBird Management URL")
@@ -631,11 +631,11 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	c.expectString("Enable risk exposure monitoring?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
 	// Git/SSH.
-	c.expectString("Step 6 of 7")
+	c.expectString("[6/7]")
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
@@ -651,7 +651,7 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
-	c.expectString("Step 7 of 7")
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.send("y\r")
 	c.expectString("Obmondo mTLS cert path:")
@@ -733,15 +733,16 @@ func TestBYOH_PromptFlow(t *testing.T) {
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	// Cluster basics. BYOH is index 3 in the provider select.
 	c.expectString("Cloud provider:")
 	c.selectOption(3)
 
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-byoh")
-
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 
 	c.expectString("joining a NetBird mesh")
 	c.send("n\r")
@@ -791,10 +792,10 @@ func TestBYOH_PromptFlow(t *testing.T) {
 	c.expectString("Enable risk exposure monitoring?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
-	c.expectString("Step 6 of 7")
+	c.expectString("[6/7]")
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
@@ -810,7 +811,7 @@ func TestBYOH_PromptFlow(t *testing.T) {
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
-	c.expectString("Step 7 of 7")
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
 

@@ -32,9 +32,15 @@ func overrideBuiltInK3sImages(t *testing.T, images map[string]parser.K3sImage, e
 }
 
 var testBuiltInImages = map[string]parser.K3sImage{
-	"1.35": {K8sVersion: "v1.35.11", Tag: "v1.35.11-k3s1"},
-	"1.36": {K8sVersion: "v1.36.7", Tag: "v1.36.7-k3s1"},
-	"1.37": {K8sVersion: "v1.37.3", Tag: "v1.37.3-k3s2"},
+	"1.35": {K8sVersion: "v1.35.11", Tag: "v1.35.11-k3s1", Tags: map[string]string{
+		"v1.35.0": "v1.35.0-k3s3", "v1.35.11": "v1.35.11-k3s1",
+	}},
+	"1.36": {K8sVersion: "v1.36.7", Tag: "v1.36.7-k3s1", Tags: map[string]string{
+		"v1.36.6": "v1.36.6-k3s1", "v1.36.7": "v1.36.7-k3s1",
+	}},
+	"1.37": {K8sVersion: "v1.37.3", Tag: "v1.37.3-k3s2", Tags: map[string]string{
+		"v1.37.1": "v1.37.1-k3s1", "v1.37.3": "v1.37.3-k3s2",
+	}},
 }
 
 const testMissingMinor = "this portlibre runs Kubernetes v1.35.11, v1.36.7 or v1.37.3 on Local; " +
@@ -471,12 +477,41 @@ func TestGetK3sImage(t *testing.T) {
 			wantTag:    "v1.36.7-k3s1",
 		},
 		{
-			name:       "runs the built-in image for another patch",
+			name:       "runs an older patch as it is",
 			provider:   constants.CloudProviderLocal,
-			k8sVersion: "v1.36.5",
+			k8sVersion: "v1.37.1",
+			images:     testBuiltInImages,
+			wantTag:    "v1.37.1-k3s1",
+		},
+		{
+			name:       "runs a re-released patch's newest tag",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.35.0",
+			images:     testBuiltInImages,
+			wantTag:    "v1.35.0-k3s3",
+		},
+		{
+			name:       "runs the newest built-in tag when it's a re-release",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.37.3",
+			images:     testBuiltInImages,
+			wantTag:    "v1.37.3-k3s2",
+		},
+		{
+			name:       "runs the newest built-in patch for one K3s hasn't released",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.36.8",
 			images:     testBuiltInImages,
 			wantTag:    "v1.36.7-k3s1",
-			wantNote:   "Running Kubernetes v1.36.7, the v1.36 patch built into portlibre (general.yaml says v1.36.5)",
+			wantNote:   "Running Kubernetes v1.36.7, the newest v1.36 patch built into portlibre: K3s has no image for v1.36.8",
+		},
+		{
+			name:       "runs the newest built-in patch for one K3s skipped",
+			provider:   constants.CloudProviderLocal,
+			k8sVersion: "v1.37.2",
+			images:     testBuiltInImages,
+			wantTag:    "v1.37.3-k3s2",
+			wantNote:   "Running Kubernetes v1.37.3, the newest v1.37 patch built into portlibre: K3s has no image for v1.37.2",
 		},
 		{
 			name:       "stops for a minor that isn't built in",

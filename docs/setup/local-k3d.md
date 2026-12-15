@@ -60,12 +60,10 @@ The prompt asks these questions, in this order:
 
 | Question | Answer for this guide |
 |---|---|
-| Cloud provider | `local (K3s in Docker, on this machine)` |
+| K8s version profile | Keep the default, **Balanced**. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
+| Cloud provider | `local-k3d (K3s in Docker, on this machine)` |
 | Cluster name | Any name, for example `kubeaid-demo` |
-| Kubernetes version | Keep the default, marked **recommended**. See [Which K3s image the cluster runs](#which-k3s-image-the-cluster-runs) |
 | Who should reach the cluster's API? | **Only this machine**. See [Reach the cluster from your LAN](#reach-the-cluster-from-your-lan) |
-| Enable risk exposure monitoring? | No: it scans every image, which takes CPU for a while |
-| Enable runtime detection? | No |
 | Your kubeaid-config repo (SSH URL) | `git@github.com:YOUR_GITHUB_USER/kubeaid-config.git` |
 | ArgoCD deploy key | **Create a new key** |
 | Push key | **Create a new key** |
@@ -73,9 +71,11 @@ The prompt asks these questions, in this order:
 | Save the new push key as | Keep the default, `~/.ssh/kubeaid-demo-push` |
 | Looks good? | Yes |
 
-The `local` provider doesn't ask about a NetBird mesh or Obmondo support, and
-leaves both out. To join a mesh, set `cluster.netbird` in `general.yaml` before
-you bootstrap. Running `config generate` again then asks about the mesh, with
+The `local` provider doesn't ask about a NetBird mesh, the security apps or
+Obmondo support, and leaves them out. To join a mesh, set `cluster.netbird` in
+`general.yaml` before you bootstrap. To run the security apps, set
+`cluster.security.vulnerabilityScanning` or `cluster.security.runtimeDetection`
+to `true`. Running `config generate` again then asks about the mesh, with
 your settings filled in.
 
 After the last answer, the prompt writes `general.yaml` and `secrets.yaml` to
@@ -105,17 +105,29 @@ cluster:
 
 ### Which K3s image the cluster runs
 
-The `local` provider runs [K3s](https://k3s.io/). portlibre carries one
-`rancher/k3s` image for each Kubernetes minor version it supports, and the
-Kubernetes version question lists those. The default is the newest minor
-version but one. Bootstrap runs the built-in image for the minor version in
-`cluster.k8sVersion`, without looking anything up.
+The `local` provider runs [K3s](https://k3s.io/), and the cluster runs the
+Kubernetes version in `cluster.k8sVersion`, as the `rancher/k3s` image of that
+version. portlibre carries the image tag of every patch K3s has released, so
+it never looks one up, and runs the newest tag of a patch K3s re-released, like
+`v1.35.0-k3s3`.
 
-If `cluster.k8sVersion` names another patch of that minor version, the cluster
-runs the built-in patch, and bootstrap says so when it creates the cluster. If
-the minor version isn't built in, bootstrap stops before it creates the
-cluster and lists the versions this portlibre runs. A cluster that already
-exists is reused as it is. Newer images come with newer portlibre releases.
+The first question, the K8s version profile, is the same for every provider and
+offers the newest upstream patches. Upstream ships a patch, or a new minor
+version, a few days before K3s does, and K3s skips one now and then, like
+`v1.34.0`. When K3s has no image for the version you picked, `config generate`
+says so after you pick `local-k3d`, and writes the newest version K3s has before
+it instead:
+
+```text
+  Local runs Kubernetes v1.36.7: K3s has no image for v1.36.8 yet.
+```
+
+If `cluster.k8sVersion` is edited to a patch K3s has no image for, the cluster
+runs the newest built-in patch of that minor version, and bootstrap says so when
+it creates the cluster. If the minor version isn't built in, bootstrap stops
+before it creates the cluster and lists the versions this portlibre runs. A
+cluster that already exists is reused as it is. Newer images come with newer
+portlibre releases.
 
 ## 3. Add the deploy keys
 

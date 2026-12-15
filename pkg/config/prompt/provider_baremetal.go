@@ -216,7 +216,7 @@ func promptAddBareMetalHost(cfg *PromptedConfig, r role) (bool, error) {
 	var addAnother bool
 	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(title).
 				Description(fmt.Sprintf("So far: %d %s host(s).", count, r.label())).
 				Affirmative(fmt.Sprintf("Yes, add %s #%d", r.label(), count+1)).

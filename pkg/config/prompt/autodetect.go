@@ -137,21 +137,39 @@ func kubePrometheusFor(k8sVersion, current string) string {
 	return compatible[len(compatible)-1]
 }
 
-// localK8sVersion is the version Local's built-in K3s image runs for version's minor, or version
-// when portlibre has no image for it (bootstrap then says which versions it runs).
+// builtInK3sImagesFn returns the K3s images built into portlibre. Tests replace it.
+var builtInK3sImagesFn = parser.BuiltInK3sImages
+
+// localK8sVersion is the version Local runs for version: version itself when K3s has released it,
+// else the newest one K3s has released before it. Upstream ships a patch, or a minor version, days
+// before K3s does, and K3s skips some, like v1.34.0. The K3s versions are the images built into
+// portlibre. Without one before version, version is left alone and bootstrap says what it runs.
 func localK8sVersion(version string) string {
-	minor, err := parseMinorVersion(version)
+	wanted, err := semver.NewVersion(version)
 	if err != nil {
 		return version
 	}
-	images, err := parser.BuiltInK3sImages()
+	images, err := builtInK3sImagesFn()
 	if err != nil {
 		return version
 	}
-	if image, ok := images[fmt.Sprintf("1.%d", minor)]; ok {
-		return image.K8sVersion
+
+	local, localVersion := version, (*semver.Version)(nil)
+	for _, image := range images {
+		for released := range image.Tags {
+			v, err := semver.NewVersion(released)
+			if err != nil || v.GreaterThan(wanted) {
+				continue
+			}
+			if v.Equal(wanted) {
+				return version
+			}
+			if localVersion == nil || v.GreaterThan(localVersion) {
+				local, localVersion = released, v
+			}
+		}
 	}
-	return version
+	return local
 }
 
 // parseMinorVersion extracts the minor version number from a semver string like "v1.35.1".

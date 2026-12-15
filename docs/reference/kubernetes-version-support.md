@@ -12,9 +12,11 @@ Every `cluster` command validates the Kubernetes version in `general.yaml`. It m
 | `v0.34.x` | `v1.35` – `v1.37` | `v1.35` – `v1.36` |
 | `v0.31.11` – `v0.33.x` | `v1.32` – `v1.36` | `v1.34` – `v1.36` |
 
-**New clusters.** `config generate` preselects the second-newest Kubernetes minor (latest − 1): `v1.36`
-while `v1.37` is the newest. `cluster bootstrap` accepts anything from `v1.35` up, except a version past its
-end-of-life date: `v1.35` reaches it on 2027-02-28.
+**New clusters.** `config generate` asks for a Kubernetes version profile first, the same for every provider,
+and preselects the second-newest minor (latest − 1): `v1.36` while `v1.37` is the newest. It offers the newest
+upstream patches. A `local` cluster runs on K3s, which ships a few days after upstream: when K3s has no image for
+the version picked, `config generate` writes the newest version K3s has before it, and says so. `cluster bootstrap`
+accepts anything from `v1.35` up, except a version past its end-of-life date: `v1.35` reaches it on 2027-02-28.
 
 **End-of-life versions.** The other commands (`upgrade`, `sync`, `recover`, `delete`, `test` and
 `devenv create`) only warn, so a cluster that has fallen behind can still be recovered, deleted, or upgraded

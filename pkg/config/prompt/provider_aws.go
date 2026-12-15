@@ -524,7 +524,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 	).WithHide(!promptForKeys)
 
 	haGroup := huh.NewGroup(
-		huh.NewConfirm().
+		ui.NewConfirm().
 			Title("Enable high availability for the control plane?").
 			Value(&haChoice),
 		huh.NewInput().
