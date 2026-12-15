@@ -27,7 +27,7 @@ import (
 func printSummary(cfg *PromptedConfig, state *promptState) {
 	provider := cfg.CloudProvider
 	if isLocal(cfg) {
-		provider += " (" + constants.CloudProviderLocalDescription + ")"
+		provider = constants.CloudProviderLocalLabel + " (" + constants.CloudProviderLocalDescription + ")"
 	}
 	name := cfg.ClusterName
 	if cfg.ClusterType == constants.ClusterTypeVPN {
