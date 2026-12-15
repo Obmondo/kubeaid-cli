@@ -36,6 +36,7 @@ The documentation is grouped by what you are trying to do.
 - [How ClusterAid uses Cluster API](architecture/why-clusteraid-builds-on-cluster-api.md): what ClusterAid owns and what it leaves to Cluster API and `clusterctl`
 - [NetBird VPN architecture](architecture/netbird-vpn-architecture.md)
 - [Keycloak bootstrap](architecture/keycloak-bootstrap.md)
+- [GitHub App login](architecture/github-app-login.md)
 - [Hetzner HCloud VPN cluster](architecture/hetzner-hcloud-vpn-cluster.md)
 - [Bare-metal provisioning](architecture/bare-metal-provisioning.md)
 - [Hetzner bare-metal network surface](architecture/hetzner-bare-metal-network-surface.md)
