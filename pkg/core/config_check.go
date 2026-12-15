@@ -17,6 +17,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils"
 	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
 )
 
 // ConfigCheck is one line of `config check`.
@@ -125,10 +126,11 @@ func gitLoginAdvice(err error) string {
 	return "kubeaid-cli can't load its push key (" + err.Error() + ")."
 }
 
+// The same colours as the rest of kubeaid-cli, for light and dark terminals alike.
 var (
-	checkPassStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#02BF87"))
-	checkFailStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("9"))
-	checkWarnStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	checkPassStyle = lipgloss.NewStyle().Foreground(ui.Success)
+	checkFailStyle = lipgloss.NewStyle().Foreground(ui.ErrorColour)
+	checkWarnStyle = lipgloss.NewStyle().Foreground(ui.WarningColour)
 	checkSkipStyle = lipgloss.NewStyle().Faint(true)
 )
 
