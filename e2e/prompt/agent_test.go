@@ -116,7 +116,9 @@ func TestHetznerHCloud_PromptFlow_AgentAndPushKey(t *testing.T) {
 	c.acceptDefault()
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
-	c.expectString("-t kubeaid-e2e-hetzner-push --allow-write")
+	// The push key file is listed with write access on.
+	c.expectString("kubeaid-e2e-hetzner-push")
+	c.expectString("Allow write access: yes")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
@@ -155,7 +157,8 @@ func TestLocal_PromptFlow_PushWithAgent(t *testing.T) {
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
-	c.expectString("-t kubeaid-e2e-local-argocd\r")
+	c.expectString("kubeaid-e2e-local-argocd")
+	c.expectString("Allow write access: no")
 	c.expectString("The push key is in your SSH agent")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
@@ -197,7 +200,8 @@ func TestLocal_PromptFlow_PushWithTwoAgentKeys(t *testing.T) {
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
-	c.expectString("-t kubeaid-e2e-local-argocd\r")
+	c.expectString("kubeaid-e2e-local-argocd")
+	c.expectString("Allow write access: no")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 

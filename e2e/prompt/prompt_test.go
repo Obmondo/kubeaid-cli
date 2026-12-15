@@ -4,6 +4,7 @@
 package prompt_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -158,9 +159,10 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
 
+	// The address copied from the browser: general.yaml gets the SSH URL.
 	c.expectString("[4/4]")
 	c.expectString("Your kubeaid-config repo")
-	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+	c.sendLine("https://github.com/e2e/kubeaid-config")
 
 	// Create both keys, under the scratch HOME.
 	c.expectString("ArgoCD deploy key:")
@@ -180,9 +182,10 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// The keys come last, after the config is written.
+	c.expectString("Add the deploy keys to e2e/kubeaid-config")
 	c.expectString("https://github.com/e2e/kubeaid-config/settings/keys/new")
-	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-argocd.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-argocd")
-	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-push.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-push --allow-write")
+	c.expectString("kubeaid-e2e-local-argocd")
+	c.expectString("kubeaid-e2e-local-push")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
@@ -257,6 +260,57 @@ func TestLocal_PromptFlow_ExistingKeys(t *testing.T) {
 	assert.Contains(t, general, "local:\n    lanAddress: \"kubeaid.lan\"")
 	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
 	assert.Contains(t, general, "privateKeyFilePath: "+pushKeyPath)
+}
+
+// A second run for the same cluster finds the first run's keys. It still recommends new ones, which go
+// to -2 paths, and offers the earlier keys second.
+func TestLocal_PromptFlow_EarlierRunKeys(t *testing.T) {
+	binary := buildTestBinary(t)
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	require.NoError(t, os.MkdirAll(sshDir, 0o700))
+	for _, name := range []string{"kubeaid-e2e-again-argocd", "kubeaid-e2e-again-push"} {
+		earlier, err := os.ReadFile(setupPushKey(t))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(sshDir, name), earlier, 0o600)) //nolint:gosec // sshDir is under t.TempDir().
+	}
+	outputDir := t.TempDir()
+	c, cmd := newConsole(t, binary, outputDir, "HOME="+home)
+
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+	c.expectString("Cloud provider:")
+	c.selectOption(4)
+	c.expectString("Cluster name:")
+	c.sendLine("e2e-again")
+	c.expectString("Who should reach the cluster's API?")
+	c.acceptDefault()
+
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+	c.expectString("ArgoCD deploy key:")
+	c.expectString("Use the key from an earlier run: ~/.ssh/kubeaid-e2e-again-argocd")
+	c.acceptDefault()
+	c.expectString("Push key:")
+	c.acceptDefault()
+	c.expectString("Save the new ArgoCD deploy key as:")
+	c.acceptDefault()
+	c.expectString("Save the new push key as:")
+	c.acceptDefault()
+	c.expectString("Looks good?")
+	c.acceptDefault()
+	c.expectString("kubeaid-e2e-again-argocd-2")
+
+	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
+
+	output := c.output()
+	assert.Contains(t, output, "Create a new key (recommended)")
+	assert.NotContains(t, output, "earlier run: ~/.ssh/kubeaid-e2e-again-argocd (recommended)")
+
+	general := readGeneratedFile(t, outputDir, "general.yaml")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-again-argocd-2\n")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-again-push-2\n")
+	assert.FileExists(t, filepath.Join(sshDir, "kubeaid-e2e-again-argocd-2.pub"))
 }
 
 // The detected address only prefills the question: Ctrl+C before it's answered saves no lanAddress.
