@@ -166,7 +166,7 @@ func promptPhaseTransition(title, continueLabel, backLabel string) (bool, error)
 	cont := true
 	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(title).
 				Affirmative(continueLabel).
 				Negative(backLabel).
@@ -815,7 +815,7 @@ func promptLookupFailureAction(id string, lookupErr error) (lookupAction, error)
 			huh.NewNote().
 				Title(fmt.Sprintf("Robot rejected server %s", id)).
 				Description(lookupErr.Error()),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("What now?").
 				Affirmative("Edit and retry").
 				Negative("Cancel bare-metal setup").
@@ -856,7 +856,7 @@ func promptStatusGuard(id string, info *robotServerInfo) (lookupAction, error) {
 			huh.NewNote().
 				Title("Heads-up — Robot status check").
 				Description(reason+"\nUse it anyway only if you know this is the right box (e.g. it just rebooted)."),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Use this server?").
 				Affirmative("No, pick a different one").
 				Negative("Yes, use it anyway").
@@ -892,7 +892,7 @@ func confirmAcceptedServer(
 			huh.NewNote().
 				Title(fmt.Sprintf("Server %s confirmed by Robot", id)).
 				Description(desc),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(fmt.Sprintf("Add this server to the %s set?", r.label())).
 				Affirmative("Yes, add it").
 				Negative("No, retype").
@@ -911,7 +911,7 @@ func promptAddAnother(cfg *PromptedConfig, r role) (bool, error) {
 
 	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(fmt.Sprintf("Add another %s server?", r.label())).
 				Description(fmt.Sprintf("So far: %d %s server(s).", count, r.label())).
 				Affirmative(fmt.Sprintf("Yes, add %s #%d", r.label(), count+1)).
@@ -994,7 +994,7 @@ func promptBareMetalEndpoint(cfg *PromptedConfig) error {
 
 	return ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Is the kube-apiserver endpoint a Hetzner Failover IP?").
 				Description("Recommended for HA — kubeaid-cli switches it to the active control-plane node during bootstrap.").
 				Affirmative("Yes — Failover IP").

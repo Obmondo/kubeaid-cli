@@ -536,10 +536,12 @@ var builtInK3sImagesFn = parser.BuiltInK3sImages
 // k8sVersionPattern matches K8s versions like v1.36.7, capturing the minor version, 1.36.
 var k8sVersionPattern = regexp.MustCompile(`^v(\d+\.\d+)\.\d+$`)
 
-// getK3sImage returns the rancher/k3s tag the K3D cluster runs. On Local, that's the image built
-// into kubeaid-cli for cluster.k8sVersion's minor version, with a note to show when it runs
-// another patch. A minor version without one is an error listing the versions this kubeaid-cli
-// runs. Elsewhere the K3D cluster is the temporary management cluster, with its pinned image.
+// getK3sImage returns the rancher/k3s tag the K3D cluster runs. On Local, that's the image of
+// cluster.k8sVersion itself, so the cluster runs the version the prompt showed. A patch K3s has no
+// image for, because it's newer than kubeaid-cli knows or K3s skipped it, runs the newest built-in
+// patch of its minor version, with a note saying so. A minor version without built-in images is an
+// error listing the versions this kubeaid-cli runs. Elsewhere the K3D cluster is the temporary
+// management cluster, with its pinned image.
 func getK3sImage(ctx context.Context) (tag, note string, err error) {
 	if globals.CloudProviderName != constants.CloudProviderLocal {
 		return constants.ManagementClusterK3sVersion, "", nil
@@ -560,13 +562,14 @@ func getK3sImage(ctx context.Context) (tag, note string, err error) {
 		return "", "", fmt.Errorf("this kubeaid-cli runs Kubernetes %s on Local; "+
 			"set cluster.k8sVersion to one of them, or update kubeaid-cli", joinK8sVersions(images))
 	}
-
-	if image.K8sVersion != k8sVersion {
-		note = fmt.Sprintf("Running Kubernetes %s, the %s patch built into kubeaid-cli (general.yaml says %s)",
-			image.K8sVersion, "v"+minorVersion, k8sVersion)
-		slog.InfoContext(ctx, "Running another patch of the K8s minor version general.yaml asks for",
-			slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", image.Tag))
+	if tag, ok := image.Tags[k8sVersion]; ok {
+		return tag, "", nil
 	}
+
+	note = fmt.Sprintf("Running Kubernetes %s, the newest %s patch built into kubeaid-cli: K3s has no image for %s",
+		image.K8sVersion, "v"+minorVersion, k8sVersion)
+	slog.InfoContext(ctx, "K3s has no image for the K8s version general.yaml asks for, running the newest built-in patch",
+		slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", image.Tag))
 	return image.Tag, note, nil
 }
 

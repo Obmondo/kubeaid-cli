@@ -22,6 +22,10 @@ func TestLocal_StopsAfterProviderWithoutDocker(t *testing.T) {
 	binary := buildTestBinary(t)
 	c, cmd := newConsole(t, binary, t.TempDir())
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	c.expectString("Cloud provider:")
 	c.selectOption(4) // local
 	c.expectString("Cluster name:")
@@ -45,13 +49,14 @@ func TestBareMetal_ContinuesWithoutDocker(t *testing.T) {
 		_ = cmd.Wait()
 	})
 
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
 	c.expectString("Cloud provider:")
 	c.selectOption(5) // bare-metal
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-no-docker")
-
-	c.expectString("K8s version profile:")
-	c.acceptDefault()
 
 	c.expectString("joining a NetBird mesh")
 }

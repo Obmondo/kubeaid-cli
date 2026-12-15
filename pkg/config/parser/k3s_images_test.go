@@ -18,22 +18,38 @@ func TestParseK3sImages(t *testing.T) {
 		want                map[string]K3sImage
 	}{
 		{
-			name: "reads one image per cycle",
-			data: `{"1.36": "v1.36.7-k3s1", "1.37": "v1.37.3-k3s2"}`,
+			name: "reads every patch's tag, the newest patch first in line",
+			data: `{"1.35": ["v1.35.0-k3s3", "v1.35.1-k3s1"], "1.37": ["v1.37.3-k3s2"]}`,
 			want: map[string]K3sImage{
-				"1.36": {K8sVersion: "v1.36.7", Tag: "v1.36.7-k3s1"},
-				"1.37": {K8sVersion: "v1.37.3", Tag: "v1.37.3-k3s2"},
+				"1.35": {K8sVersion: "v1.35.1", Tag: "v1.35.1-k3s1", Tags: map[string]string{
+					"v1.35.0": "v1.35.0-k3s3", "v1.35.1": "v1.35.1-k3s1",
+				}},
+				"1.37": {K8sVersion: "v1.37.3", Tag: "v1.37.3-k3s2", Tags: map[string]string{"v1.37.3": "v1.37.3-k3s2"}},
+			},
+		},
+		{
+			name: "the newest patch by number, not by position",
+			data: `{"1.36": ["v1.36.10-k3s1", "v1.36.9-k3s2"]}`,
+			want: map[string]K3sImage{
+				"1.36": {K8sVersion: "v1.36.10", Tag: "v1.36.10-k3s1", Tags: map[string]string{
+					"v1.36.9": "v1.36.9-k3s2", "v1.36.10": "v1.36.10-k3s1",
+				}},
 			},
 		},
 		{
 			name:    "rejects a tag of another cycle",
-			data:    `{"1.36": "v1.37.3-k3s1"}`,
+			data:    `{"1.36": ["v1.37.3-k3s1"]}`,
 			wantErr: `"1.36"`,
 		},
 		{
 			name:    "rejects a tag that isn't a K3s release",
-			data:    `{"1.36": "v1.36.7-rc1-k3s1"}`,
+			data:    `{"1.36": ["v1.36.7-rc1-k3s1"]}`,
 			wantErr: `"1.36"`,
+		},
+		{
+			name:    "rejects a cycle without tags",
+			data:    `{"1.36": []}`,
+			wantErr: "are empty",
 		},
 		{
 			name:    "rejects invalid JSON",

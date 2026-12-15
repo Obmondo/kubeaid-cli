@@ -242,7 +242,7 @@ func confirmBYOHSync(ctx context.Context, bar *progress.Bar, currentVersion stri
 			huh.NewNote().
 				Title("Sync cluster with general.yaml").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(fmt.Sprintf("Sync cluster %s now?", clusterName)).
 				Affirmative("Yes, sync it").
 				Negative("No, abort").

@@ -16,28 +16,29 @@ import (
 
 func TestPromptSteps(t *testing.T) {
 	local := &PromptedConfig{CloudProvider: constants.CloudProviderLocal, ClusterType: constants.ClusterTypeWorkload}
-	assert.Equal(t, []string{stepBasics, stepK8sVersion, "Local cluster access", stepSecurity, stepGit}, promptSteps(local))
+	assert.Equal(t, []string{stepK8sVersion, stepBasics, "Local cluster access", stepGit}, promptSteps(local))
 
 	aws := &PromptedConfig{CloudProvider: constants.CloudProviderAWS, ClusterType: constants.ClusterTypeWorkload}
 	assert.Equal(t, []string{
-		stepBasics, stepK8sVersion, stepNetBird, "AWS settings", stepSecurity, stepGit, stepObmondo,
+		stepK8sVersion, stepBasics, stepNetBird, "AWS settings", stepSecurity, stepGit, stepObmondo,
 	}, promptSteps(aws))
 
 	vpn := &PromptedConfig{CloudProvider: constants.CloudProviderHetzner, ClusterType: constants.ClusterTypeVPN}
 	assert.Equal(t, []string{
-		stepBasics, stepK8sVersion, stepVPN, "Hetzner settings", stepSecurity, stepGit, stepObmondo,
+		stepK8sVersion, stepBasics, stepVPN, "Hetzner settings", stepSecurity, stepGit, stepObmondo,
 	}, promptSteps(vpn))
 }
 
 func TestStepHeader(t *testing.T) {
 	// The provider isn't picked yet, so there's no total.
-	assert.Contains(t, stepHeader(&PromptedConfig{}, stepBasics), "Step 1 ·")
+	assert.Contains(t, stepHeader(&PromptedConfig{}, stepK8sVersion), "● Kubernetes version")
+	assert.NotContains(t, stepHeader(&PromptedConfig{}, stepBasics), "[")
 
 	local := &PromptedConfig{CloudProvider: constants.CloudProviderLocal}
-	assert.Contains(t, stepHeader(local, stepGit), "Step 5 of 5")
+	assert.Contains(t, stepHeader(local, stepGit), "● [4/4] Git repo and keys")
 
 	hetzner := &PromptedConfig{CloudProvider: constants.CloudProviderHetzner, ClusterType: constants.ClusterTypeWorkload}
-	assert.Contains(t, stepHeader(hetzner, "Hetzner settings"), "Step 4 of 7")
+	assert.Contains(t, stepHeader(hetzner, "Hetzner settings"), "● [4/7] Hetzner settings")
 }
 
 // A step the plan doesn't have, like NetBird on Local, gets no number rather than a wrong one.
@@ -45,7 +46,7 @@ func TestStepHeaderOutsideThePlan(t *testing.T) {
 	local := &PromptedConfig{CloudProvider: constants.CloudProviderLocal}
 	header := stepHeader(local, stepNetBird)
 	assert.Contains(t, header, stepNetBird)
-	assert.NotContains(t, header, "Step")
+	assert.NotContains(t, header, "[")
 }
 
 // Local only skips the NetBird and Obmondo questions when there's nothing to keep: a mesh or support
@@ -111,27 +112,6 @@ func TestSecurityDefaults(t *testing.T) {
 	assert.True(t, tetragon)
 }
 
-// Local lists its built-in versions newest first, with the newest minor but one recommended.
-func TestLocalK8sVersionOptions(t *testing.T) {
-	images := map[string]parser.K3sImage{
-		"1.35": {K8sVersion: "v1.35.11"}, "1.36": {K8sVersion: "v1.36.7"}, "1.37": {K8sVersion: "v1.37.3"},
-	}
-
-	options, picked := localK8sVersionOptions(images, "v1.36.8")
-	labels := make([]string, len(options))
-	for i, option := range options {
-		labels[i] = option.Key
-	}
-	assert.Equal(t, []string{"v1.37.3 (newest)", "v1.36.7 (recommended)", "v1.35.11"}, labels)
-	assert.Equal(t, "v1.36.7", picked, "the detected minor, at the built-in patch")
-
-	_, picked = localK8sVersionOptions(images, "v1.35.2")
-	assert.Equal(t, "v1.35.11", picked, "a version picked earlier keeps its minor")
-
-	_, picked = localK8sVersionOptions(images, "")
-	assert.Equal(t, "v1.36.7", picked, "nothing detected: the recommended one")
-}
-
 func TestProfileForVersion(t *testing.T) {
 	profiles := []K8sProfile{
 		{Name: "first", Version: "v1.37.1"},
@@ -192,13 +172,48 @@ func TestKubeAidSummary(t *testing.T) {
 		"set forkURLs.kubeaid.version")
 }
 
-// Local writes the version its built-in K3s image runs, so bootstrap has no other patch to explain.
-func TestLocalK8sVersion(t *testing.T) {
-	images, err := parser.BuiltInK3sImages()
-	require.NoError(t, err)
-	image, ok := images["1.36"]
-	require.True(t, ok)
+func overrideBuiltInK3sImages(t *testing.T, images map[string]parser.K3sImage) {
+	t.Helper()
+	original := builtInK3sImagesFn
+	builtInK3sImagesFn = func() (map[string]parser.K3sImage, error) { return images, nil }
+	t.Cleanup(func() { builtInK3sImagesFn = original })
+}
 
-	assert.Equal(t, image.K8sVersion, localK8sVersion("v1.36.99"))
-	assert.Equal(t, "v1.20.1", localK8sVersion("v1.20.1"), "no built-in image: left alone")
+// v1.34.0 was skipped and v1.35.0 re-released, like K3s did; v1.36.1–6 are left out and v1.36.8
+// isn't out yet.
+var testK3sImages = map[string]parser.K3sImage{
+	"1.34": {K8sVersion: "v1.34.2", Tag: "v1.34.2-k3s1", Tags: map[string]string{
+		"v1.34.1": "v1.34.1-k3s1", "v1.34.2": "v1.34.2-k3s1",
+	}},
+	"1.35": {K8sVersion: "v1.35.1", Tag: "v1.35.1-k3s1", Tags: map[string]string{
+		"v1.35.0": "v1.35.0-k3s3", "v1.35.1": "v1.35.1-k3s1",
+	}},
+	"1.36": {K8sVersion: "v1.36.7", Tag: "v1.36.7-k3s1", Tags: map[string]string{
+		"v1.36.0": "v1.36.0-k3s1", "v1.36.7": "v1.36.7-k3s1",
+	}},
+}
+
+// Local runs the newest version K3s has released up to the one picked.
+func TestLocalK8sVersion(t *testing.T) {
+	overrideBuiltInK3sImages(t, testK3sImages)
+
+	assert.Equal(t, "v1.36.7", localK8sVersion("v1.36.8"), "not released yet: the one before")
+	assert.Equal(t, "v1.36.0", localK8sVersion("v1.36.0"), "released: kept")
+	assert.Equal(t, "v1.35.0", localK8sVersion("v1.35.0"), "re-released: kept")
+	assert.Equal(t, "v1.36.0", localK8sVersion("v1.36.3"), "skipped: the one before")
+	assert.Equal(t, "v1.36.7", localK8sVersion("v1.38.1"), "a minor K3s hasn't released: its newest")
+	assert.Equal(t, "v1.20.1", localK8sVersion("v1.20.1"), "nothing before it: left alone")
+}
+
+// Only Local moves to a version K3s has; other providers keep the newest upstream patch.
+func TestAdjustLocalK8sVersion(t *testing.T) {
+	overrideBuiltInK3sImages(t, testK3sImages)
+
+	local := &promptSession{cfg: &PromptedConfig{CloudProvider: constants.CloudProviderLocal, K8sVersion: "v1.36.8"}}
+	local.adjustLocalK8sVersion()
+	assert.Equal(t, "v1.36.7", local.cfg.K8sVersion)
+
+	aws := &promptSession{cfg: &PromptedConfig{CloudProvider: constants.CloudProviderAWS, K8sVersion: "v1.36.8"}}
+	aws.adjustLocalK8sVersion()
+	assert.Equal(t, "v1.36.8", aws.cfg.K8sVersion)
 }

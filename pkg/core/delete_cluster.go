@@ -582,7 +582,7 @@ func askToDelete(prompt deletionPrompt) (bool, error) {
 			huh.NewNote().
 				Title(prompt.title).
 				Description(prompt.description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(prompt.question).
 				Affirmative(prompt.affirmative).
 				Negative("No, keep it").

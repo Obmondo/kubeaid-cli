@@ -380,7 +380,7 @@ func printBootstrapIntro() {
 	cluster := config.ParsedGeneralConfig.Cluster.Name
 	provider := globals.CloudProviderName
 	if provider == constants.CloudProviderLocal {
-		provider += ": " + constants.CloudProviderLocalDescription
+		provider = constants.CloudProviderLocalLabel + ": " + constants.CloudProviderLocalDescription
 	}
 
 	fmt.Fprintf(os.Stderr, "%s %s\n\n",

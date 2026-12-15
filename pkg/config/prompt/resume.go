@@ -93,7 +93,7 @@ func promptLoadExistingConfig(configsDirectory string) (bool, error) {
 	loadExisting := true
 	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Existing config found. Load it and continue the prompt?").
 				Description(configsDirectory + "\nFiles are rewritten only after the final confirm.").
 				Affirmative("Load existing").
