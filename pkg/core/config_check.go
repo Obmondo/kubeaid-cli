@@ -5,6 +5,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -43,6 +44,7 @@ var (
 	gitAuthMethodFn         = gitUtils.GitAuthMethod
 	argoCDDeployKeyAccessFn = argoCDDeployKeyAccess
 	pushKeyAccessFn         = pushKeyAccess
+	byohHostsCheckFn        = byohHostsCheck
 )
 
 // CheckConfig runs what bootstrap checks before it creates anything. The config
@@ -53,7 +55,25 @@ func CheckConfig(ctx context.Context, args CheckConfigArgs) []ConfigCheck {
 			config.ParsedGeneralConfig.Cluster.K8sVersion),
 	}}
 	checks = append(checks, dockerChecks(ctx, globals.CloudProviderName, args.SkipMonitoringSetup)...)
-	return append(checks, gitAccessChecks(ctx)...)
+	checks = append(checks, gitAccessChecks(ctx)...)
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		checks = append(checks, ConfigCheck{Name: "The BYOH hosts are ready", Err: byohHostsCheckFn(ctx)})
+	}
+	return checks
+}
+
+// byohHostsCheck is bootstrap's BYOH preflight, without stopping: every host is reachable and ready,
+// and the control-plane virtual IP is free unless a host runs a node already.
+func byohHostsCheck(ctx context.Context) error {
+	provider := byohProvider()
+	if provider == nil {
+		return errors.New("the BYOH cloud provider isn't set up")
+	}
+	clusterExists, err := provider.NodeRunningOnAnyHost(ctx)
+	if err != nil {
+		return err
+	}
+	return provider.CheckHosts(ctx, "", !clusterExists)
 }
 
 // needsDocker matches bootstrap: the K3D management cluster and the KubePrometheus

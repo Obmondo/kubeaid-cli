@@ -29,6 +29,7 @@ var CheckCmd = &cobra.Command{
   - Docker is reachable and can run the K3D cluster, when the provider needs it
   - ArgoCD's deploy key can read kubeaid-config (and warns when it can push)
   - kubeaid-cli's push key, or SSH agent, can push to kubeaid-config (nothing is pushed)
+  - with BYOH, every host is reachable and ready, as bootstrap checks it
 
 It exits non-zero when a check fails, so it can run in CI. It writes only its
 log and the known_hosts file under the cluster's outputs directory. With the

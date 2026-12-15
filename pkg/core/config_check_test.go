@@ -15,6 +15,7 @@ import (
 
 	"github.com/Obmondo/kubeaid-cli/pkg/config"
 	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/kubeaid-cli/pkg/globals"
 )
 
 func stubDocker(t *testing.T, reachable, canRunK3s error) *[]string {
@@ -217,4 +218,26 @@ func TestNeedsDocker(t *testing.T) {
 	assert.False(t, needsDocker(constants.CloudProviderBareMetal, true))
 	assert.True(t, needsK3s(constants.CloudProviderAzure))
 	assert.False(t, needsK3s(constants.CloudProviderBareMetal))
+}
+
+// BYOH bootstraps check every host before creating anything, so config check does too.
+func TestCheckConfig_BYOHHosts(t *testing.T) {
+	stubDocker(t, nil, nil)
+	stubGitAccess(t, false, nil, nil)
+	origProvider, origHosts := globals.CloudProviderName, byohHostsCheckFn
+	t.Cleanup(func() { globals.CloudProviderName, byohHostsCheckFn = origProvider, origHosts })
+	byohHostsCheckFn = func(context.Context) error {
+		return errors.New("10.0.0.5: the control-plane virtual IP answers already")
+	}
+
+	globals.CloudProviderName = constants.CloudProviderBYOH
+	checks := CheckConfig(t.Context(), CheckConfigArgs{})
+	last := checks[len(checks)-1]
+	assert.Equal(t, "The BYOH hosts are ready", last.Name)
+	assert.EqualError(t, last.Err, "10.0.0.5: the control-plane virtual IP answers already")
+
+	globals.CloudProviderName = constants.CloudProviderLocal
+	for _, check := range CheckConfig(t.Context(), CheckConfigArgs{}) {
+		assert.NotEqual(t, "The BYOH hosts are ready", check.Name)
+	}
 }
