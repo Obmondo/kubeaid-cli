@@ -88,3 +88,5 @@ jobs:
           args: release --clean --parallelism 1 -f .goreleaser-github.yaml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KUBEAID_GITHUB_APP_CLIENT_ID: ${{ vars.KUBEAID_GITHUB_APP_CLIENT_ID }}
+          KUBEAID_GITHUB_APP_CLIENT_SECRET: ${{ secrets.KUBEAID_GITHUB_APP_CLIENT_SECRET }}
