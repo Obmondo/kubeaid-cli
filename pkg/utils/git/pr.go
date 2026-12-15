@@ -22,7 +22,9 @@ import (
 
 	"github.com/Obmondo/clusteraid/pkg/config"
 	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/githubapp"
 	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // defaultBranchName is the fork's default branch (e.g. "main") — passed
@@ -144,19 +146,18 @@ func commitWithGPGRetry(ctx context.Context,
 		slog.WarnContext(ctx, "GPG signing failed; prompting operator to retry",
 			slog.String("error", err.Error()))
 
-		// Same Pause / save-cursor / Resume / restore-cursor dance as
-		// WaitUntilPRMerged so the spinner can't clobber the prompt
-		// and the whole block disappears cleanly on retry success.
+		// Same Pause / erase / Resume as WaitUntilPRMerged, so the spinner can't clobber the
+		// prompt and the whole block disappears on retry success.
 		bar.PauseForInput()
-		fmt.Fprint(os.Stderr, "\033[s")
-		fmt.Fprintln(os.Stderr, renderGPGRetryBox(err))
-		fmt.Fprint(os.Stderr, "> ")
+		block := renderGPGRetryBox(err) + "\n> "
+		fmt.Fprint(os.Stderr, block)
 
 		if readErr := readLineCtx(ctx, stdin); readErr != nil {
 			return plumbing.ZeroHash, readErr
 		}
 
-		fmt.Fprint(os.Stderr, "\033[u\033[J")
+		// The ENTER moved the cursor down a line.
+		progress.EraseBlock(block + "\n")
 		bar.Resume()
 	}
 }
@@ -193,25 +194,14 @@ func renderGPGRetryBox(err error) string {
 		Render(content)
 }
 
-// WaitUntilPRMerged blocks until the operator confirms via stdin that
-// they've merged the feature branch into the default branch.
+// WaitUntilPRMerged returns once commitHash is on the default branch.
 //
-// The operator sees the PR URL (printed by AddCommitAndPushChanges
-// before this is called), goes to their forge, merges, comes back, and
-// presses ENTER. We then do ONE fetch + ONE merge check to
-// verify the merge actually happened — if it didn't (operator pressed
-// ENTER too early, or merged the wrong branch), we say so and prompt
-// again.
+// On github.com, with a clusteraid build that has the GitHub App, it opens the PR and merges it
+// through the API. When that's not possible, or GitHub won't merge yet (branch protection wants a
+// review), the operator gets the PR link, merges it, and presses ENTER. Each ENTER does one fetch and
+// one commit check, so a YubiKey asks for one touch per press instead of one every few seconds.
 //
-// Earlier this function polled via a 10-second fetch loop. That meant
-// one YubiKey touch every 10 seconds for as long as the PR sat
-// unmerged — easily 30+ touches if the operator took a few minutes.
-// One touch per ENTER press is far better, and the operator is in
-// control of when it fires.
-//
-// SkipPRWorkflow callers never reach this function — they push directly
-// to the default branch. So this function always runs in interactive
-// mode; no headless variant is needed.
+// SkipPRWorkflow callers never reach this function: they push straight to the default branch.
 func WaitUntilPRMerged(ctx context.Context,
 	repo *goGit.Repository,
 	defaultBranchName string,
@@ -228,68 +218,41 @@ func WaitUntilPRMerged(ctx context.Context,
 		slog.String("to-branch", defaultBranchName),
 	)
 
+	header := "Open this link, create the pull request, then merge it:"
+	openedURL, merged, mergeErr := openAndMergeOnGitHub(ctx, repo, defaultBranchName, branchToBeMerged, commitHash)
+	switch {
+	// Only a merge commit puts clusteraid's own commit on the default branch, which is what it looks
+	// for. A squash or rebase merge never ends the wait.
+	case mergeErr != nil && strings.Contains(strings.ToLower(mergeErr.Error()), "merge commits are not allowed"):
+		prURL = openedURL
+		header = "Turn on Allow merge commits in the repo's settings, then merge this pull request with a merge commit:"
+	case openedURL != "":
+		prURL = openedURL
+		header = "Merge this pull request with a merge commit:"
+	}
+	if merged && isMerged(ctx, repo, defaultBranchName, commitHash, auth) {
+		slog.InfoContext(ctx, "Merged the PR on GitHub", slog.String("pr", prURL))
+		return
+	}
+
 	for {
 		// Pause the bar so its 100ms auto-render goroutine can't
-		// overwrite the prompt via `\r`. Save cursor at the cleared
-		// spinner line; on success we restore-and-clear there to make
-		// the whole prompt block disappear (auto-hide, same shape as
-		// the YubiKey-touch erase).
+		// overwrite the prompt via `\r`.
 		bar.PauseForInput()
-		fmt.Fprint(os.Stderr, "\033[s")
-		fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL))
-		fmt.Fprint(os.Stderr, "> ")
+		block := renderPRMergeBox(header, prURL) + "\n> "
+		fmt.Fprint(os.Stderr, block)
 
 		if err := readLineCtx(ctx, stdin); err != nil {
 			assert.AssertErrNil(ctx, err, "Stopped waiting for PR merge")
 		}
 
-		// Erase the prompt block (restore cursor + clear to end of
-		// screen) before the spinner resumes — keeps the transcript
-		// clean if verify succeeds; if it fails we'll print an error
-		// below and re-prompt.
-		fmt.Fprint(os.Stderr, "\033[u\033[J")
+		// Erase the prompt block before the spinner resumes, by the rows it took: the ENTER moved the
+		// cursor down a line. That keeps the transcript clean if verify succeeds; if it fails we print
+		// an error below and prompt again.
+		progress.EraseBlock(block + "\n")
 		bar.Resume()
 
-		releaseFetchTouch := requestTouchIfAuth(ctx,
-			"verify PR merge on "+originShortName(repo), auth,
-		)
-		// Targeted refspec: only fetch the default branch, force-update
-		// it locally. The previous "refs/*:refs/*" form tried to update
-		// every local ref — including refs/heads/<feature-branch>, which
-		// gets auto-deleted on the remote when the operator merges with
-		// "delete branch after merge" enabled. With no '+' prefix, the
-		// can't-update on the now-stale feature-branch ref made go-git
-		// flag the WHOLE fetch as failed with "some refs were not
-		// updated", even though refs/heads/<defaultBranch> updated fine.
-		// Net effect: the operator merges the PR, clusteraid kills
-		// itself one second later. The targeted refspec sidesteps this:
-		// we only need the default branch ref to check commit presence,
-		// not anything else.
-		err := retryGitOperation(ctx, "fetch refs to verify PR merge", func() error {
-			return repo.FetchContext(ctx, &goGit.FetchOptions{
-				Auth: auth,
-				RefSpecs: []goGitConfig.RefSpec{
-					goGitConfig.RefSpec(
-						"+refs/heads/" + defaultBranchName + ":refs/heads/" + defaultBranchName,
-					),
-				},
-				CABundle: config.ParsedGeneralConfig.Git.CABundle,
-			})
-		})
-		releaseFetchTouch()
-		if err != nil && !errors.Is(err, goGit.NoErrAlreadyUpToDate) {
-			assert.AssertErrNil(ctx, err, "Failed determining whether branch is merged or not")
-		}
-
-		defaultBranchRef, err := repo.Reference(
-			plumbing.ReferenceName("refs/heads/"+defaultBranchName),
-			true,
-		)
-		assert.AssertErrNil(ctx, err, "Failed to get default branch ref")
-
-		merged, err := isCommitMergedIntoBranch(repo, commitHash, defaultBranchRef.Hash())
-		assert.AssertErrNil(ctx, err, "Failed checking whether the PR is merged")
-		if merged {
+		if isMerged(ctx, repo, defaultBranchName, commitHash, auth) {
 			slog.InfoContext(ctx, "Confirmed PR merged")
 			return
 		}
@@ -299,6 +262,111 @@ func WaitUntilPRMerged(ctx context.Context,
 			commitHash.String()[:8], defaultBranchName,
 		)
 	}
+}
+
+// openAndMergeOnGitHub returns the pull request's URL once it's open, whether GitHub merged it, and
+// why not. When it can't do either, it says why above the manual prompt. A repo off GitHub, a build
+// without the app, or a run where the GitHub login was skipped just gets the manual prompt.
+func openAndMergeOnGitHub(ctx context.Context,
+	repo *goGit.Repository,
+	defaultBranchName, branch string,
+	commitHash plumbing.Hash,
+) (string, bool, error) {
+	remote, err := repo.Remote(goGit.DefaultRemoteName)
+	if err != nil || len(remote.Config().URLs) == 0 {
+		return "", false, nil
+	}
+	title := "kubeaid-config changes"
+	if commit, err := repo.CommitObject(commitHash); err == nil {
+		title, _, _ = strings.Cut(commit.Message, "\n")
+	}
+
+	prURL, err := githubapp.OpenAndMergePR(ctx, remote.Config().URLs[0], defaultBranchName, branch, title)
+	switch {
+	case err == nil:
+		return prURL, true, nil
+	case errors.Is(err, githubapp.ErrNotGitHub), errors.Is(err, githubapp.ErrNotConfigured), errors.Is(err, githubapp.ErrNoLogin):
+		return prURL, false, nil
+	default:
+		slog.WarnContext(ctx, "Pull request not merged on GitHub", slog.Any("error", err))
+		bar := progress.FromCtx(ctx)
+		bar.Pause()
+		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+err.Error()))
+		bar.Resume()
+	}
+	return prURL, false, err
+}
+
+// OpenPR opens a pull request on GitHub and returns its link. Off GitHub, without the app, or when
+// GitHub refuses, it's the compare link the operator opens the pull request from.
+func OpenPR(ctx context.Context, repo *goGit.Repository, defaultBranchName, branch, title string) string {
+	compareURL := BuildPRCompareURL(repo, defaultBranchName, branch)
+	remote, err := repo.Remote(goGit.DefaultRemoteName)
+	if err != nil || len(remote.Config().URLs) == 0 {
+		return compareURL
+	}
+	prURL, err := githubapp.OpenPR(ctx, remote.Config().URLs[0], defaultBranchName, branch, title)
+	switch {
+	case err == nil:
+		return prURL
+	case errors.Is(err, githubapp.ErrNotGitHub), errors.Is(err, githubapp.ErrNotConfigured), errors.Is(err, githubapp.ErrNoLogin):
+	default:
+		slog.WarnContext(ctx, "Pull request not opened on GitHub", slog.Any("error", err))
+		bar := progress.FromCtx(ctx)
+		bar.Pause()
+		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+err.Error()))
+		bar.Resume()
+	}
+	return compareURL
+}
+
+// isMerged fetches only the default branch and checks commitHash is on it.
+func isMerged(ctx context.Context,
+	repo *goGit.Repository,
+	defaultBranchName string,
+	commitHash plumbing.Hash,
+	auth transport.AuthMethod,
+) bool {
+	releaseFetchTouch := requestTouchIfAuth(ctx,
+		"verify PR merge on "+originShortName(repo), auth,
+	)
+	// Targeted refspec: only fetch the default branch, force-update
+	// it locally. The previous "refs/*:refs/*" form tried to update
+	// every local ref — including refs/heads/<feature-branch>, which
+	// gets auto-deleted on the remote when the operator merges with
+	// "delete branch after merge" enabled. With no '+' prefix, the
+	// can't-update on the now-stale feature-branch ref made go-git
+	// flag the WHOLE fetch as failed with "some refs were not
+	// updated", even though refs/heads/<defaultBranch> updated fine.
+	// Net effect: the operator merges the PR, clusteraid kills
+	// itself one second later. The targeted refspec sidesteps this:
+	// we only need the default branch ref to check commit presence,
+	// not anything else.
+	err := retryGitOperation(ctx, "fetch refs to verify PR merge", func() error {
+		return repo.FetchContext(ctx, &goGit.FetchOptions{
+			Auth: auth,
+			RefSpecs: []goGitConfig.RefSpec{
+				goGitConfig.RefSpec(
+					"+refs/heads/" + defaultBranchName + ":refs/heads/" + defaultBranchName,
+				),
+			},
+			CABundle: config.ParsedGeneralConfig.Git.CABundle,
+		})
+	})
+	releaseFetchTouch()
+	if err != nil && !errors.Is(err, goGit.NoErrAlreadyUpToDate) {
+		assert.AssertErrNil(ctx, err, "Failed determining whether branch is merged or not")
+	}
+
+	defaultBranchRef, err := repo.Reference(
+		plumbing.ReferenceName("refs/heads/"+defaultBranchName),
+		true,
+	)
+	assert.AssertErrNil(ctx, err, "Failed to get default branch ref")
+
+	merged, err := isCommitMergedIntoBranch(repo, commitHash, defaultBranchRef.Hash())
+	assert.AssertErrNil(ctx, err, "Failed checking whether the PR is merged")
+	return merged
 }
 
 // readLineCtx reads one line from r, but cancels and returns ctx.Err()
@@ -428,9 +496,8 @@ func isCommitMergedIntoBranch(repo *goGit.Repository, commitHash, branchHash plu
 //
 // The caller prints '> ' below the rendered box; that's where the
 // operator's ENTER lands. On success the whole block (box + prompt
-// row + typed input) is erased via the existing \033[u\033[J
-// auto-hide.
-func renderPRMergeBox(prURL string) string {
+// row) is erased with progress.EraseBlock.
+func renderPRMergeBox(header, prURL string) string {
 	headerStyle := lipgloss.NewStyle().Bold(true)
 	urlStyle := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("39")). // bright blue
@@ -439,7 +506,7 @@ func renderPRMergeBox(prURL string) string {
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
-		headerStyle.Render("Open this link, create the pull request, then merge it:"),
+		headerStyle.Render(header),
 		urlStyle.Render(prURL),
 		"",
 		hintStyle.Render("Press ENTER once merged  •  Ctrl+C to abort"),
