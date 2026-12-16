@@ -23,6 +23,7 @@ import (
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
 )
 
 type (
@@ -181,6 +182,12 @@ func updateCapiClusterValuesFile(ctx context.Context, args *UpgradeClusterArgs) 
 		commitMessage,
 		defaultBranchName,
 	)
+
+	// A rerun finds the change already on the default branch : nothing was pushed, no PR to wait for.
+	if commitHash.IsZero() {
+		progress.FromCtx(ctx).Substep("values-capi-cluster.yaml already up to date")
+		return
+	}
 
 	if !args.SkipPRWorkflow {
 		/*
