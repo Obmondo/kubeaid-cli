@@ -11,8 +11,8 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 // Target is the cluster that runs Cluster API for the workload cluster, as the BYOH agents see

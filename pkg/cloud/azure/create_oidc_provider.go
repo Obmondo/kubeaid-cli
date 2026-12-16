@@ -19,10 +19,10 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/Azure/azure-workload-identity/pkg/cmd/jwks"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	templateUtils "github.com/Obmondo/clusteraid/pkg/utils/templates"
 )
 
 //go:embed templates/*

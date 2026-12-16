@@ -27,9 +27,9 @@ import (
 	crFake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 const (
@@ -485,7 +485,7 @@ func TestSummarizeCAPIStatus(t *testing.T) {
 		},
 		{
 			// Full happy path with workers — one CP Running, one worker
-			// Running, both with NodeRef. ready=true, kubeaid-cli can
+			// Running, both with NodeRef. ready=true, clusteraid can
 			// proceed to install Cilium on the workload cluster.
 			name: "ready — 1 CP + 1 worker Machine Running with NodeRef + v1beta2 Ready=True",
 			//nolint:dupl // explicit, self-contained CAPI fixture; the shape overlap with the wait happy-path case is intentional.

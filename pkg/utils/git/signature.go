@@ -11,7 +11,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
-// obmondoIdentity{Name,Email} is the kubeaid-cli script's git
+// obmondoIdentity{Name,Email} is the clusteraid script's git
 // identity — used as the Co-Authored-By trailer when the operator
 // authors, or as the Author of last resort when the operator has
 // no global git user.* configured.
@@ -21,20 +21,20 @@ const (
 )
 
 // OperatorAttribution returns the Author signature and post-
-// processed commit message kubeaid-cli should use when committing
+// processed commit message clusteraid should use when committing
 // on the operator's behalf.
 //
 // When the operator has user.name + user.email set in their global
 // git config (~/.gitconfig), the Author is the operator and a
 // `Co-Authored-By: Obmondo <info@obmondo.com>` trailer credits the
-// kubeaid-cli script — same pattern Git uses elsewhere for
+// clusteraid script — same pattern Git uses elsewhere for
 // human-attributed-but-tool-driven commits (and what forges like
 // Gitea/GitHub render as a co-author on the PR page). When global
 // config is missing the script authors directly as Obmondo with no
 // trailer; the trailer would just duplicate the Author line in that
 // case.
 //
-// We read GlobalScope only — not Local. kubeaid-cli's commits land
+// We read GlobalScope only — not Local. clusteraid's commits land
 // in the kubeaid-config repo, which the operator only ever interacts
 // with via this script; there's no plausible reason for them to set
 // a per-repo identity there. Reading Global also gives consistent

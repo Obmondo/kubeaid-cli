@@ -9,11 +9,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
-// Recover restores from the disaster-recovery backups kubeaid-cli sets up only on AWS and
+// Recover restores from the disaster-recovery backups clusteraid sets up only on AWS and
 // Azure. Every other provider stops with a report naming it, before anything is downloaded or
 // bootstrapped; AWS and Azure get past that, to the check for the backups' config.
 func TestRecoverClusterStopsWithoutDisasterRecoveryBackups(t *testing.T) {

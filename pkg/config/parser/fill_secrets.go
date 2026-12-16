@@ -12,10 +12,10 @@ import (
 	"github.com/google/renameio"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/randval"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/randval"
 )
 
 // FillMissingSecrets auto-generates and persists random secret
@@ -23,7 +23,7 @@ import (
 // cluster's mode but currently empty. Re-runs read the persisted
 // values and the SealedSecret render produces byte-identical
 // plaintext, so kubeseal doesn't re-encrypt and the operator
-// doesn't get noise PRs every time they re-run kubeaid-cli.
+// doesn't get noise PRs every time they re-run clusteraid.
 //
 // Runs after both general.yaml and secrets.yaml are parsed —
 // general.yaml tells us which fields are required (cluster type +
@@ -139,7 +139,7 @@ func fillNetBirdSecrets(ctx context.Context, docMap *yaml.Node) (bool, error) {
 // Returns whether anything was written.
 //
 // adminPassword: required for managed Keycloak.
-// netBirdBackendClientSecret: in managed mode kubeaid-cli creates the
+// netBirdBackendClientSecret: in managed mode clusteraid creates the
 // netbird-backend OIDC client itself; persisting the secret here means
 // the realm reconciler and the netbird SealedSecret read the same
 // source-of-truth value, so they can never drift.

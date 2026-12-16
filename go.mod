@@ -1,4 +1,4 @@
-module github.com/Obmondo/kubeaid-cli
+module github.com/Obmondo/clusteraid
 
 go 1.26.12
 

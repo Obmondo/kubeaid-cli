@@ -16,13 +16,13 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	configpkg "github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 var (
@@ -131,7 +131,7 @@ type PromptResult struct {
 	DeployKeysToAdd int
 	// NetBirdStep lets the operator's laptop through NetBird before bootstrap, nil when it isn't needed.
 	NetBirdStep *ui.Step
-	// PushWithAgent is set when kubeaid-cli pushes with the SSH agent, so bootstrap waits for ENTER after the merge.
+	// PushWithAgent is set when clusteraid pushes with the SSH agent, so bootstrap waits for ENTER after the merge.
 	PushWithAgent bool
 }
 
@@ -797,7 +797,7 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 				huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
 				huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
 				huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
-				// BYOH: Bring Your Own Host. kubeaid-cli installs Kubernetes on the operator's own machines.
+				// BYOH: Bring Your Own Host. clusteraid installs Kubernetes on the operator's own machines.
 				huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
 				huh.NewOption(constants.CloudProviderLocalLabel+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
 				// Last: nobody should pick it for a new cluster.
@@ -857,7 +857,7 @@ func applyVPNDefaults(cfg *PromptedConfig) {
 // runVPNKeycloakForm asks for the Keycloak mode and DNS.
 func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	const (
-		optManaged  = "managed (kubeaid-cli installs Keycloak on this cluster)"
+		optManaged  = "managed (clusteraid installs Keycloak on this cluster)"
 		optExternal = "external (use my existing Keycloak elsewhere)"
 	)
 
@@ -1015,7 +1015,7 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 	}
 
 	steps := fmt.Sprintf(
-		"kubeaid-cli needs your NetBird Management endpoint and a service-user\n"+
+		"clusteraid needs your NetBird Management endpoint and a service-user\n"+
 			"API token so the netbird-operator can join this cluster to the mesh.\n\n"+
 			"Create the token in the NetBird dashboard:\n"+
 			"  https://<netbird-mgmt-dns>/  →  Team  →  Service Users  →  + Create Service User\n"+
@@ -1119,7 +1119,7 @@ func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitl
 		huh.NewGroup(
 			huh.NewInput().
 				Title(newTitle).
-				Description("Any folder works, /root/.ssh too when you run as root. Keep the file: kubeaid-cli reads it at bootstrap and later.").
+				Description("Any folder works, /root/.ssh too when you run as root. Keep the file: clusteraid reads it at bootstrap and later.").
 				Value(newPath).
 				Validate(validateNew),
 		).WithHideFunc(func() bool { return *choice != keyCreate }),
@@ -1176,7 +1176,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	fields := []huh.Field{
 		huh.NewInput().
 			Title("Your kubeaid-config repo (SSH URL):").
-			Description("A repo you own: a new, empty one, or one you already use. kubeaid-cli only changes k8s/<cluster>/ in it.").
+			Description("A repo you own: a new, empty one, or one you already use. clusteraid only changes k8s/<cluster>/ in it.").
 			Placeholder("git@github.com:YOUR_USER/kubeaid-config.git").
 			Value(&cfg.KubeaidConfigForkURL).
 			Validate(validateKubeaidConfigRepoURL),
@@ -1195,7 +1195,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 		}
 		fields = append(fields, huh.NewSelect[string]().
 			Title("Push key:").
-			Description("kubeaid-cli pushes with a deploy key that can write to this repo only, not with your account's key.").
+			Description("clusteraid pushes with a deploy key that can write to this repo only, not with your account's key.").
 			Options(options...).
 			Value(&pushKeyChoice))
 	}

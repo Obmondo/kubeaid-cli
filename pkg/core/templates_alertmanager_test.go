@@ -16,10 +16,10 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/templates"
 )
 
 // alertmanagerMainPath is where the file lives in the cluster's kubeaid-config
@@ -53,7 +53,7 @@ spec:
           - name: default
 `
 
-// sealedAlertmanagerMain is an alertmanager-main an older kubeaid-cli sealed,
+// sealedAlertmanagerMain is an alertmanager-main an older clusteraid sealed,
 // cache header included. The hash and the ciphertext are dummies.
 const sealedAlertmanagerMain = `# kubeaid-sha256: 0000000000000000000000000000000000000000000000000000000000000000
 ---
@@ -160,7 +160,7 @@ func TestAlertmanagerMainTemplate(t *testing.T) {
 	assert.True(t, obmondoReceiverFound, "the obmondo receiver must be configured")
 }
 
-// TestAlertmanagerMainNotSealed pins what kubeaid-cli seals for an Obmondo
+// TestAlertmanagerMainNotSealed pins what clusteraid seals for an Obmondo
 // customer: the client cert, in both namespaces, but not alertmanager-main,
 // which it writes once in plain text.
 func TestAlertmanagerMainNotSealed(t *testing.T) {
@@ -207,7 +207,7 @@ func TestCreateAlertmanagerMainFileIfMissing(t *testing.T) {
 			want:     handEditedAlertmanagerMain,
 		},
 		{
-			name:     "file sealed by an older kubeaid-cli: left byte-identical",
+			name:     "file sealed by an older clusteraid: left byte-identical",
 			obmondo:  true,
 			existing: sealedAlertmanagerMain,
 			want:     sealedAlertmanagerMain,

@@ -13,15 +13,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/backup"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/cluster"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/config"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/devenv"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/backup"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/cluster"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/config"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/devenv"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 var RootCmd = &cobra.Command{
@@ -157,7 +157,7 @@ func init() {
 	// the flag before any hook runs, so it doesn't create a log file.
 	RootCmd.Version = version.Version
 	RootCmd.SetVersionTemplate(version.String())
-	RootCmd.Flags().BoolP("version", "v", false, "Print the kubeaid-cli version")
+	RootCmd.Flags().BoolP("version", "v", false, "Print the clusteraid version")
 
 	// Flags.
 
@@ -170,7 +170,7 @@ func init() {
 			constants.FlagNameConfigsDirectoryDefaultValue,
 			"Directory holding the general and secrets config files; every output of the run"+
 				" (kubeconfigs, logs, k3d config) lands in it too."+
-				" Default: the cluster's own directory under ~/.config/kubeaid-cli, picked via --"+
+				" Default: the cluster's own directory under ~/.config/clusteraid, picked via --"+
 				constants.FlagNameClusterName,
 		)
 	RootCmd.MarkPersistentFlagDirname(constants.FlagNameConfigsDirectory)
@@ -179,7 +179,7 @@ func init() {
 		StringVar(&globals.ClusterName,
 			constants.FlagNameClusterName,
 			"",
-			"Name of the cluster whose config to use, from ~/.config/kubeaid-cli/<name>/configs."+
+			"Name of the cluster whose config to use, from ~/.config/clusteraid/<name>/configs."+
 				" Needed only when several clusters have a saved config — with exactly one, it is"+
 				" used automatically (ignored when --"+constants.FlagNameConfigsDirectory+" is given)",
 		)

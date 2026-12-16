@@ -9,12 +9,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/cluster/delete"
-	clusterSync "github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/cluster/sync"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/cluster/upgrade"
-	configSetup "github.com/Obmondo/kubeaid-cli/pkg/config/setup"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/cluster/delete"
+	clusterSync "github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/cluster/sync"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/cluster/upgrade"
+	configSetup "github.com/Obmondo/clusteraid/pkg/config/setup"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
 )
 
 var ClusterCmd = &cobra.Command{

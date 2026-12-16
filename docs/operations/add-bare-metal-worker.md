@@ -1,4 +1,4 @@
-# Adding a bare-metal worker node (via kubeaid-cli)
+# Adding a bare-metal worker node (via clusteraid)
 
 > The recommended way to grow a Hetzner bare-metal cluster's worker pool.
 > For the emergency / no-CLI path, see
@@ -67,7 +67,7 @@ These live outside the cluster config and must be done first:
 2. Re-run the same bootstrap command you provisioned the cluster with:
 
    ```bash
-   kubeaid-cli cluster bootstrap ...
+   clusteraid cluster bootstrap ...
    ```
 
    The run is idempotent. For an existing cluster it re-renders the
@@ -78,7 +78,7 @@ These live outside the cluster config and must be done first:
      `bareMetalHosts[]` entry (per-host CAPI resources).
    - `argocd-apps/values-kubelet-csr-approver.yaml` — the approver's
      `providerIpPrefixes` gains the new server's public `/32`.
-     kubeaid-cli queries the Robot API for every host's public IP at
+     clusteraid queries the Robot API for every host's public IP at
      render time; this is why the CLI flow is preferred over hand-editing
      — miss this file and the new kubelet's serving-certificate CSR is
      denied, which surfaces as `Unauthorized` on logs / exec /

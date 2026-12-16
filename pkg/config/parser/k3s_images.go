@@ -19,7 +19,7 @@ var k3sImagesData []byte
 // minor version, and patch.
 var k3sReleaseTagPattern = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)-k3s\d+$`)
 
-// K3sImage is the rancher/k3s images kubeaid-cli knows for one Kubernetes minor version.
+// K3sImage is the rancher/k3s image clusteraid runs for one Kubernetes minor version.
 type K3sImage struct {
 	// K8sVersion is the newest patch K3s has released, e.g. "v1.36.7".
 	K8sVersion string
@@ -30,7 +30,7 @@ type K3sImage struct {
 	Tags map[string]string
 }
 
-// BuiltInK3sImages returns the K3s images built into kubeaid-cli, keyed by Kubernetes minor version
+// BuiltInK3sImages returns the K3s images built into clusteraid, keyed by Kubernetes minor version
 // ("1.36"). `make fetch-k8s-eol` refreshes them.
 func BuiltInK3sImages() (map[string]K3sImage, error) {
 	return parseK3sImages(k3sImagesData)

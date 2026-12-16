@@ -14,10 +14,10 @@ import (
 	"github.com/charmbracelet/huh"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 const promptStateFileName = ".kubeaid-prompt-state.yaml"

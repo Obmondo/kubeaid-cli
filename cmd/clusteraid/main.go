@@ -8,16 +8,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	kubeaidCoreRoot "github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root"
-	_ "github.com/Obmondo/kubeaid-cli/internal/termsetup"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
+	kubeaidCoreRoot "github.com/Obmondo/clusteraid/cmd/kubeaid-core/root"
+	_ "github.com/Obmondo/clusteraid/internal/termsetup"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
 )
 
-// buildRootCmd assembles the kubeaid-cli command tree: the shared
-// kubeaid-core root plus any kubeaid-cli-only subcommands.
+// buildRootCmd assembles the clusteraid command tree: the shared
+// kubeaid-core root plus any clusteraid-only subcommands.
 func buildRootCmd() *cobra.Command {
 	rootCmd := kubeaidCoreRoot.RootCmd
-	rootCmd.Use = "kubeaid-cli"
+	rootCmd.Use = "clusteraid"
 
 	return rootCmd
 }

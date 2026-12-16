@@ -36,12 +36,12 @@ which the existing composition already models.
 | # | Decision | Rationale |
 |---|---|---|
 | 1 | **Reuse and parameterize the existing Crossplane composition** — no CLI/SDK identity plumbing | The `workload-identity-infrastructure` XRD gains an optional `issuerURL` input. When set (AKS), the issuer-hosting resources (storage Account, `oidc-provider` Container, the storage-blob RoleAssignment) are skipped and the FederatedIdentityCredentials point at the given issuer. When unset (self-managed), behavior is unchanged. One declarative owner for Azure IAM across both flavours. |
-| 2 | The issuer is **AKS's managed one** | kubeaid-cli reads `AzureManagedControlPlane.status.oidcIssuerProfile.issuerURL` after the control plane is ready and feeds it to the XR. No storage account, no key ceremony, no operator-supplied keypair — `cloud.azure.workloadIdentity` (the keypair block) stays **rejected** for AKS. |
+| 2 | The issuer is **AKS's managed one** | clusteraid reads `AzureManagedControlPlane.status.oidcIssuerProfile.issuerURL` after the control plane is ready and feeds it to the XR. No storage account, no key ceremony, no operator-supplied keypair — `cloud.azure.workloadIdentity` (the keypair block) stays **rejected** for AKS. |
 | 3 | The webhook is the **AKS-managed add-on**: `securityProfile.workloadIdentity.enabled: true` on the `AzureManagedControlPlane` | One line in the capi-cluster azure chart's AKS branch; the azure-workload-identity-webhook chart is never deployed on AKS. |
 | 4 | Timing: **day-2, in-cluster, post-pivot** | Bootstrap is untouched — CAPZ authenticates with the ServicePrincipal secret as shipped. On self-managed clusters the issuer must exist *before* CAPZ can authenticate (hence the K3D-phase Crossplane run); on AKS that chicken-and-egg doesn't exist, so Crossplane installs on the provisioned cluster itself, GitOps-managed, after the pivot. |
 | 5 | Consumers migrate in dependency order: **(a) Velero, (b) CAPZ, (c) documented pattern for customer workloads** | (a) A `velero` UAMI + federated credential (mirroring the `disaster-recovery-infrastructure` composition) unblocks DR on AKS — the validation rejection is lifted in the same change. (b) The chart's `AzureClusterIdentity` flips `ServicePrincipal` → `WorkloadIdentity` for AKS once the `capi` UAMI's federated credentials exist, and the client secret can be rotated out. (c) Customer workloads follow the standard label + federated-credential pattern against the same issuer. |
 
-## Flow changes (kubeaid-cli)
+## Flow changes (clusteraid)
 
 The azure AKS branch of `SetupCluster` (which today skips the whole
 Crossplane block) gains a **post-pivot** phase on the main cluster:

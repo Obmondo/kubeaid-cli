@@ -6,14 +6,14 @@ package upgrade
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/core"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/cloud/aws"
+	"github.com/Obmondo/clusteraid/pkg/cloud/azure"
+	"github.com/Obmondo/clusteraid/pkg/cloud/hetzner"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/core"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
 )
 
 var UpgradeCmd = &cobra.Command{

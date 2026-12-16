@@ -18,10 +18,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 func overrideBuiltInK3sImages(t *testing.T, images map[string]parser.K3sImage, err error) {
@@ -43,8 +43,8 @@ var testBuiltInImages = map[string]parser.K3sImage{
 	}},
 }
 
-const testMissingMinor = "this kubeaid-cli runs Kubernetes v1.35.11, v1.36.7 or v1.37.3 on Local; " +
-	"set cluster.k8sVersion to one of them, or update kubeaid-cli"
+const testMissingMinor = "this clusteraid runs Kubernetes v1.35.11, v1.36.7 or v1.37.3 on Local; " +
+	"set cluster.k8sVersion to one of them, or update clusteraid"
 
 func readFileContent(t *testing.T, path string) string {
 	t.Helper()
@@ -503,7 +503,7 @@ func TestGetK3sImage(t *testing.T) {
 			k8sVersion: "v1.36.8",
 			images:     testBuiltInImages,
 			wantTag:    "v1.36.7-k3s1",
-			wantNote:   "Running Kubernetes v1.36.7, the newest v1.36 patch built into kubeaid-cli: K3s has no image for v1.36.8",
+			wantNote:   "Running Kubernetes v1.36.7, the newest v1.36 patch built into clusteraid: K3s has no image for v1.36.8",
 		},
 		{
 			name:       "runs the newest built-in patch for one K3s skipped",
@@ -511,7 +511,7 @@ func TestGetK3sImage(t *testing.T) {
 			k8sVersion: "v1.37.2",
 			images:     testBuiltInImages,
 			wantTag:    "v1.37.3-k3s2",
-			wantNote:   "Running Kubernetes v1.37.3, the newest v1.37 patch built into kubeaid-cli: K3s has no image for v1.37.2",
+			wantNote:   "Running Kubernetes v1.37.3, the newest v1.37 patch built into clusteraid: K3s has no image for v1.37.2",
 		},
 		{
 			name:       "stops for a minor that isn't built in",

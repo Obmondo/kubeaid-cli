@@ -22,7 +22,7 @@ var (
 var VersionCommand = &cobra.Command{
 	Use: "version",
 
-	Short: "Print the kubeaid-cli version",
+	Short: "Print the clusteraid version",
 
 	Run: func(cmd *cobra.Command, args []string) {
 		fmt.Print(String())

@@ -1,4 +1,4 @@
-{{- /* $preCreatedLB: kubeaid-cli pre-created the control-plane LB (vpn /
+{{- /* $preCreatedLB: clusteraid pre-created the control-plane LB (vpn /
      workload behind a VPN) and CAPH consumes it instead of creating one.
      The single public CP node is excluded — it has no control-plane LB at
      all. Nil-safe for non-Hetzner renders. */ -}}
@@ -14,7 +14,7 @@ global:
     repo: {{ .KubeaidFork.URL }}
     # Pinned for the in-node `git clone` in postKubeadmCommands. Keeps
     # Cilium / CCM installs on the control-plane on the same chart
-    # snapshot kubeaid-cli rendered locally, instead of letting them
+    # snapshot clusteraid rendered locally, instead of letting them
     # drift to whatever the fork's default branch happens to be at
     # node bootstrap time.
     version: {{ .KubeaidFork.Version }}
@@ -24,7 +24,7 @@ global:
        values file doesn't carry config the chart never reads. */ -}}
   {{- if and .HetznerConfig (or (eq .HetznerConfig.Mode "bare-metal") (eq .HetznerConfig.Mode "hybrid")) }}
   # Pinned so each bare-metal node downloads the kubeaid-storagectl binary
-  # that matches the kubeaid-cli release that bootstrapped it. Empty on
+  # that matches the clusteraid release that bootstrapped it. Empty on
   # dev builds, which makes the chart fall back to `latest`.
   kubeaidStoragectl:
     version: {{ .KubeaidStoragectlVersion }}
@@ -32,7 +32,7 @@ global:
   kubeaidConfig:
     repo: {{ .KubeaidConfigFork.URL }}
   {{- if .BYOHConfig }}
-  # BYOH controller version : must match the agent kubeaid-cli installs on the hosts, and be
+  # BYOH controller version : must match the agent clusteraid installs on the hosts, and be
   # vendored in KubeAid's capi-cluster chart (files/byoh/<version>).
   byoh:
     version: {{ .BYOHVersion }}
@@ -234,7 +234,7 @@ hetzner:
       host: {{ .ControlPlaneEndpoint | quote }}
     {{- end }}
 
-    {{- /* apiserver endpoint, rendered whenever kubeaid-cli knows it up
+    {{- /* apiserver endpoint, rendered whenever clusteraid knows it up
          front: the lone public CP node's api DNS name, or the pre-created
          control-plane LB (vpn / workload behind a VPN — CAPH consumes that
          LB instead of creating one; privateIP / bootstrapPublicIP surface
@@ -267,7 +267,7 @@ hetzner:
          region; the endpoint hostname goes at
          controlPlane.endpoint.host above).
 
-         For VPN-cluster bootstraps where kubeaid-cli pre-created
+         For VPN-cluster bootstraps where clusteraid pre-created
          the LB itself, force loadBalancer.enabled=false here so
          CAPH doesn't ALSO try to create a load-balancer; the
          operator's pre-created LB + endpoint.host above are what
@@ -285,7 +285,7 @@ hetzner:
       loadBalancer:
         {{- /* enabled toggles CAPH creating its own control-plane LB. Forced
              off for the single public node (no LB exists at all) and when
-             kubeaid-cli pre-created the LB (CAPH consumes that one via
+             clusteraid pre-created the LB (CAPH consumes that one via
              endpoint.host above). */}}
         {{- if (or .HCloudSingleNodePublic $preCreatedLB) }}
         enabled: false

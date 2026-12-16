@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 // Mutates globals.LogFilePath; not parallel.
@@ -120,7 +120,7 @@ func TestUseOutputsHome(t *testing.T) {
 		}
 	})
 
-	home := "/home/operator/.config/kubeaid-cli/prod"
+	home := "/home/operator/.config/clusteraid/prod"
 	constants.UseOutputsHome(home)
 
 	tests := []struct {
@@ -197,8 +197,8 @@ func TestOutputsHome(t *testing.T) {
 		{
 			name:             "per-cluster configs directory means the cluster home",
 			parsedName:       "prod",
-			configsDirectory: filepath.Join(configHome, "kubeaid-cli", "prod", "configs"),
-			wantHome:         filepath.Join(configHome, "kubeaid-cli", "prod"),
+			configsDirectory: filepath.Join(configHome, "clusteraid", "prod", "configs"),
+			wantHome:         filepath.Join(configHome, "clusteraid", "prod"),
 		},
 		{
 			name: "general.yaml disagreeing with its directory follows the directory",
@@ -207,16 +207,16 @@ func TestOutputsHome(t *testing.T) {
 			// inside it does not redirect the outputs. The disagreement is
 			// reported at ERROR.
 			parsedName:       "bar",
-			configsDirectory: filepath.Join(configHome, "kubeaid-cli", "foo", "configs"),
-			wantHome:         filepath.Join(configHome, "kubeaid-cli", "foo"),
+			configsDirectory: filepath.Join(configHome, "clusteraid", "foo", "configs"),
+			wantHome:         filepath.Join(configHome, "clusteraid", "foo"),
 		},
 		{
 			name: "case-insensitive name agreement is not a mismatch",
 			// EqualFold: on macOS/Windows "PROD" and "prod" are one
 			// directory; the home follows the directory's spelling.
 			parsedName:       "PROD",
-			configsDirectory: filepath.Join(configHome, "kubeaid-cli", "prod", "configs"),
-			wantHome:         filepath.Join(configHome, "kubeaid-cli", "prod"),
+			configsDirectory: filepath.Join(configHome, "clusteraid", "prod", "configs"),
+			wantHome:         filepath.Join(configHome, "clusteraid", "prod"),
 		},
 		{
 			name: "operator's own directory is the home, per-user root not involved",

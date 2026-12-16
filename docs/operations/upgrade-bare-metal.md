@@ -2,7 +2,7 @@
 
 > Kubernetes version upgrades for clusters provisioned with the generic
 > `bare-metal` provider. No flags, no hand-run `kubeone` binary:
-> `general.yaml` is the source of truth, and kubeaid-cli drives the
+> `general.yaml` is the source of truth, and clusteraid drives the
 > embedded KubeOne.
 
 Supported Kubernetes range: **v1.35 – v1.36** (KubeOne v1.14). The
@@ -25,7 +25,7 @@ won't move.
 2. Run the upgrade:
 
    ```bash
-   kubeaid-cli cluster upgrade
+   clusteraid cluster upgrade
    ```
 
    The provider is auto-detected from `general.yaml`, so there's no
@@ -63,7 +63,7 @@ For changes that don't bump the Kubernetes version — the bundled helm
 releases (e.g. Cilium), addons, a new host in a node-group — run:
 
 ```bash
-kubeaid-cli cluster sync
+clusteraid cluster sync
 ```
 
 Sync first shows what it's about to do and asks for one confirmation —
@@ -94,7 +94,7 @@ the kubelet changes stay pending and the plain apply still runs.
 
 ## If a run fails
 
-Rerun `kubeaid-cli cluster upgrade`. The flow is idempotent:
+Rerun `clusteraid cluster upgrade`. The flow is idempotent:
 
 - kubeaid-config may be ahead of the cluster (manifest pushed, apply
   failed) — the rerun detects the unchanged manifest and goes straight
@@ -112,7 +112,7 @@ PodDisruptionBudget selecting running pods deadlocks the drain — even
 replacement stays Pending on the cordoned node, and every further
 eviction is forbidden).
 
-`kubeaid-cli cluster upgrade` — and `cluster sync`, when a consented
+`clusteraid cluster upgrade` — and `cluster sync`, when a consented
 kubelet reconcile forces the upgrade procedure — detects this: when the cluster has
 exactly one node, every pod-selecting PDB is listed and the run asks
 for consent before touching anything. On approval, the PDBs are
@@ -126,8 +126,8 @@ commands to run by hand before retrying.
 ## Caveats
 
 - **Clusters still on v1.33 or older**: KubeOne v1.14 (embedded since
-  this kubeaid-cli version) can't manage them. Do one manual hop to
-  v1.34 with a KubeOne v1.13 binary first, then use `kubeaid-cli
+  this clusteraid version) can't manage them. Do one manual hop to
+  v1.34 with a KubeOne v1.13 binary first, then use `clusteraid
   cluster upgrade` from there on.
 - **containerd 1.7 → 2.x**: KubeOne v1.14 moves nodes to containerd 2.x
   as part of node upgrades. This is handled per-node during the rolling

@@ -4,13 +4,13 @@
 package prompt
 
 import (
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/render"
 )
 
 // PromptedConfig and Render moved to pkg/render, which is a leaf: stdlib
 // plus pkg/constants and pkg/urlprotocol. The Obmondo API renders the same
 // two files server-side, and importing this package to do it would have
-// pulled ~2200 transitive packages and required copying kubeaid-cli's
+// pulled ~2200 transitive packages and required copying clusteraid's
 // replace directives into its go.mod. Re-exported here so the CLI's own
 // call sites — which are many — are unchanged.
 //

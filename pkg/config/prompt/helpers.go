@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/net/publicsuffix"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/render"
 )
 
 // deriveRealmFromDNS returns the first dot-separated segment of the

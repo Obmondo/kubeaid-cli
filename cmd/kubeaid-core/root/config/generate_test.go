@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 const (
@@ -107,7 +107,7 @@ func TestResolveTargetClusterUsesTheClusterNameFlag(t *testing.T) {
 
 	assert.Equal(t, flagClusterName, clusterName)
 	assert.Equal(t,
-		filepath.Join(home, "kubeaid-cli", flagClusterName, "configs"),
+		filepath.Join(home, "clusteraid", flagClusterName, "configs"),
 		globals.ConfigsDirectory,
 	)
 	assert.Zero(t, recorder.asks)
@@ -123,7 +123,7 @@ func TestResolveTargetClusterAsksThePickerWithNoFlags(t *testing.T) {
 	assert.Equal(t, 1, recorder.asks)
 	assert.Equal(t, pickedClusterName, clusterName)
 	assert.Equal(t,
-		filepath.Join(home, "kubeaid-cli", pickedClusterName, "configs"),
+		filepath.Join(home, "clusteraid", pickedClusterName, "configs"),
 		globals.ConfigsDirectory,
 	)
 }
@@ -149,7 +149,7 @@ func TestResolveTargetClusterIgnoresAWorkingDirectoryConfig(t *testing.T) {
 	assert.Equal(t, 1, recorder.asks)
 	assert.Equal(t, pickedClusterName, clusterName)
 	assert.Equal(t,
-		filepath.Join(home, "kubeaid-cli", pickedClusterName, "configs"),
+		filepath.Join(home, "clusteraid", pickedClusterName, "configs"),
 		globals.ConfigsDirectory,
 	)
 }
@@ -160,10 +160,10 @@ func TestCommandPointsAtAChosenDirectory(t *testing.T) {
 	freshFlagState(t)
 
 	assert.Equal(t,
-		"kubeaid-cli cluster bootstrap --configs-directory /home/acme/kubeaid-demo",
+		"clusteraid cluster bootstrap --configs-directory /home/acme/kubeaid-demo",
 		clusterdir.Command("cluster bootstrap", "/home/acme/kubeaid-demo", ""))
 	assert.Equal(t,
-		"kubeaid-cli cluster bootstrap --configs-directory '/home/acme/kubeaid demo'",
+		"clusteraid cluster bootstrap --configs-directory '/home/acme/kubeaid demo'",
 		clusterdir.Command("cluster bootstrap", "/home/acme/kubeaid demo", ""))
 }
 
@@ -173,17 +173,17 @@ func TestCommandNamesTheClusterOnlyWhenThereAreSeveral(t *testing.T) {
 	home, _ := freshFlagState(t)
 	saveConfig := func(clusterName string) string {
 		t.Helper()
-		directory := filepath.Join(home, "kubeaid-cli", clusterName, "configs")
+		directory := filepath.Join(home, "clusteraid", clusterName, "configs")
 		require.NoError(t, os.MkdirAll(directory, 0o700))
 		require.NoError(t, os.WriteFile(filepath.Join(directory, "general.yaml"), nil, 0o600))
 		return directory
 	}
 
 	directory := saveConfig(flagClusterName)
-	assert.Equal(t, "kubeaid-cli cluster bootstrap", clusterdir.Command("cluster bootstrap", directory, flagClusterName))
+	assert.Equal(t, "clusteraid cluster bootstrap", clusterdir.Command("cluster bootstrap", directory, flagClusterName))
 
 	saveConfig(pickedClusterName)
 	assert.Equal(t,
-		"kubeaid-cli cluster bootstrap --cluster-name "+flagClusterName,
+		"clusteraid cluster bootstrap --cluster-name "+flagClusterName,
 		clusterdir.Command("cluster bootstrap", directory, flagClusterName))
 }

@@ -7,8 +7,8 @@ the cluster or in Git.
 ## Usage
 
 ```
-kubeaid-cli backup status          # human-readable report
-kubeaid-cli backup status -o json  # the exporter's response, verbatim
+clusteraid backup status          # human-readable report
+clusteraid backup status -o json  # the exporter's response, verbatim
 ```
 
 - Uses your current kubeconfig, like kubectl. If `kubectl get svc -n obmondo` works, so does

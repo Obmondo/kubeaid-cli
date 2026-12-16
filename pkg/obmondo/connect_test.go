@@ -406,7 +406,7 @@ func TestRenderSecretsNoticeProseFitsAnEightyColumnTerminal(t *testing.T) {
 // across two lines cannot be copy-pasted, which is the whole point of
 // printing it.
 func TestRenderSecretsNoticeNeverWrapsALongPath(t *testing.T) {
-	base := "/home/a-long-user-name/.config/kubeaid-cli/production-cluster-01/configs"
+	base := "/home/a-long-user-name/.config/clusteraid/production-cluster-01/configs"
 
 	got := renderSecretsNotice(&WrittenPaths{
 		Secrets: base + "/secrets.yaml",

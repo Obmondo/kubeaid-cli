@@ -497,7 +497,7 @@ func TestRenderNilConfig(t *testing.T) {
 // block always carries a privateKeyFilePath line, even with no value.
 //
 // The portal ships that value empty on purpose — it cannot know where the key
-// will land, because that depends on --configs-directory — and kubeaid-cli
+// will land, because that depends on --configs-directory — and clusteraid
 // fills it in after writing the key. Omitting the line when the value is empty
 // left nothing to fill, and the operator was asked for a key that had already
 // been delivered.
@@ -540,7 +540,7 @@ func TestRenderAlwaysEmitsGitKeyPathWithoutAgent(t *testing.T) {
 	})
 }
 
-// kubeaid-cli can push with a deploy key file while Hetzner's servers still take the agent's key.
+// clusteraid can push with a deploy key file while Hetzner's servers still take the agent's key.
 func TestRenderGitKeyFileWithHetznerAgent(t *testing.T) {
 	var cfg PromptedConfig
 	for _, c := range goldenCases() {

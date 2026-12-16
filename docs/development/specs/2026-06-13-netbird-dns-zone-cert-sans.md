@@ -55,7 +55,7 @@ reaching the apiserver under a NetBird-mesh hostname hits an x509 name mismatch
 
 ## Repos
 
-- **kubeaid-cli** (this branch): config field + computed default + prompt +
+- **clusteraid** (this branch): config field + computed default + prompt +
   `templates.go` SAN list + `values-*.yaml.tmpl` (capi-cluster emission, netbird
   `--dns-domain` DRY).
 - **kubeaid** (chart, companion PR): `KubeadmControlPlane.yaml` `certSANs` de-gate.
@@ -71,7 +71,7 @@ reaching the apiserver under a NetBird-mesh hostname hits an x509 name mismatch
 
 The `<cluster-name>.local` **computed default was dropped**. The DNS zone is
 now **operator-supplied only**, collected via the prompt as a **required**
-field with no pre-filled value (each NetBird mesh has its own zone; kubeaid-cli
+field with no pre-filled value (each NetBird mesh has its own zone; clusteraid
 shouldn't invent one). Consequences:
 
 - `parser/netbird.go` no longer defaults `dnsZone` (the `DefaultNetBirdDNSZone`

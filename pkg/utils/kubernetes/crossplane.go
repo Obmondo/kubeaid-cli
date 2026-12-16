@@ -8,7 +8,7 @@ import (
 
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 // InstallAndSetupCrossplane syncs the crossplane and crossplane-provider ArgoCD Apps, in that

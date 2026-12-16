@@ -1,15 +1,15 @@
-# KubeAid CLI - Architecture
+# ClusterAid - Architecture
 
 > A GitOps-native, multi-cloud Kubernetes provisioning tool.
 > Go • ClusterAPI • ArgoCD • AWS / Azure / Hetzner / KubeOne
 
-**License:** Apache-2.0 &nbsp;•&nbsp; **Runtime:** single `kubeaid-cli` binary (+ Docker for K3D) &nbsp;•&nbsp; **Source:** [Obmondo/kubeaid-cli](https://github.com/Obmondo/kubeaid-cli)
+**License:** Apache-2.0 &nbsp;•&nbsp; **Runtime:** single `clusteraid` binary (+ Docker for K3D) &nbsp;•&nbsp; **Source:** [Obmondo/kubeaid-cli](https://github.com/Obmondo/kubeaid-cli)
 
 ---
 
 ## Who should read this
 
-This document is the single entry point for understanding how KubeAid CLI is put together. It is written for three audiences:
+This document is the single entry point for understanding how ClusterAid is put together. It is written for three audiences:
 
 - **Operators** who want to know what the tool does before trusting it with a production cluster.
 - **Contributors** who need to find the right file to edit for a given feature.
@@ -36,7 +36,7 @@ If you only want to *use* the CLI, start at the [README](../../README.md). This 
 
 ## 1. Introduction
 
-KubeAid CLI provisions, upgrades, tests, and recovers production Kubernetes clusters across multiple clouds, from a single YAML config. Everything it does eventually lands as commits in a Git repository called **KubeAid Config**, and [ArgoCD](https://argo-cd.readthedocs.io/) reconciles that repository onto the target cluster.
+ClusterAid provisions, upgrades, tests, and recovers production Kubernetes clusters across multiple clouds, from a single YAML config. Everything it does eventually lands as commits in a Git repository called **KubeAid Config**, and [ArgoCD](https://argo-cd.readthedocs.io/) reconciles that repository onto the target cluster.
 
 **What makes it different:**
 
@@ -72,7 +72,7 @@ Five diagrams. Each zooms in on one concern; together they cover the whole syste
 flowchart LR
   subgraph U["User workstation"]
     CFG["general.yaml + secrets.yaml"]
-    CLI["kubeaid-cli (single binary, engine built in)"]
+    CLI["clusteraid (single binary, engine built in)"]
   end
 
   subgraph DK["Docker"]
@@ -115,7 +115,7 @@ flowchart LR
 sequenceDiagram
   autonumber
   participant Op as Operator
-  participant Cli as kubeaid-cli
+  participant Cli as clusteraid
   participant Core as kubeaid-core
   participant CP as CloudProvider
   participant Mgmt as K3D mgmt cluster
@@ -187,12 +187,12 @@ flowchart LR
 
 ## 3. Binary model
 
-`kubeaid-cli` is a **single self-contained binary**. `cmd/kubeaid-cli` embeds the `cmd/kubeaid-core` command tree and runs it in-process, so Cluster API, ArgoCD, templating, and the cloud SDKs are all compiled in — there is no separate engine process or container to pull. A second small binary, `kubeaid-storagectl`, runs on bare-metal hosts to apply storage plans.
+`clusteraid` is a **single self-contained binary**. `cmd/clusteraid` embeds the `cmd/kubeaid-core` command tree and runs it in-process, so Cluster API, ArgoCD, templating, and the cloud SDKs are all compiled in — there is no separate engine process or container to pull. A second small binary, `kubeaid-storagectl`, runs on bare-metal hosts to apply storage plans.
 
 ```mermaid
 %%{init: {'flowchart': {'htmlLabels': false}}}%%
 flowchart TB
-  user(["Operator"]) --> cli["kubeaid-cli (single binary)"]
+  user(["Operator"]) --> cli["clusteraid (single binary)"]
   cli -- "embeds" --> core["cmd/kubeaid-core (engine)"]
   core --> pkgs{{"pkg/core · pkg/cloud · pkg/kubernetes · pkg/templates"}}
   cli -. "runs a local K3D cluster (CAPI clouds)" .-> docker["Docker"]
@@ -208,10 +208,10 @@ flowchart TB
 
 | Binary               | Role                                                                                          | Where it runs           |
 | -------------------- | --------------------------------------------------------------------------------------------- | ----------------------- |
-| `kubeaid-cli`        | The whole tool — parses config, renders manifests, drives Cluster API / KubeOne and ArgoCD. The `kubeaid-core` engine is compiled in. | Operator workstation    |
+| `clusteraid`        | The whole tool — parses config, renders manifests, drives Cluster API / KubeOne and ArgoCD. The `kubeaid-core` engine is compiled in. | Operator workstation    |
 | `kubeaid-storagectl` | Applies storage plans (disk partition, ZFS pool, Ceph prep).                                  | On each bare-metal host |
 
-Operators install only `kubeaid-cli`. Go, the CAPI providers, `kubectl`, `clusterctl`, and `helm` are vendored into the binary; **Docker** is required only to run a local [K3D](https://k3d.io/) cluster (Kubernetes-in-Docker) — and only for the Cluster API clouds, since the bare-metal (KubeOne) path installs directly onto the hosts.
+Operators install only `clusteraid`. Go, the CAPI providers, `kubectl`, `clusterctl`, and `helm` are vendored into the binary; **Docker** is required only to run a local [K3D](https://k3d.io/) cluster (Kubernetes-in-Docker) — and only for the Cluster API clouds, since the bare-metal (KubeOne) path installs directly onto the hosts.
 
 ---
 
@@ -510,7 +510,7 @@ flowchart TD
 
 ## 9. Secrets & identity flow
 
-One of the most important architectural properties of KubeAid CLI is that **no long-lived secret is ever committed to Git**. There are two parallel flows: user-provided secrets (API tokens, SSH keys, registry creds) go through Sealed Secrets; cloud access for in-cluster controllers goes through provider-native identity (Workload Identity on Azure, kube2iam-brokered IAM roles on AWS, Basic Auth on Hetzner Robot). Both flows converge at the target cluster without leaving plaintext material in the KubeAid Config repo.
+One of the most important architectural properties of ClusterAid is that **no long-lived secret is ever committed to Git**. There are two parallel flows: user-provided secrets (API tokens, SSH keys, registry creds) go through Sealed Secrets; cloud access for in-cluster controllers goes through provider-native identity (Workload Identity on Azure, kube2iam-brokered IAM roles on AWS, Basic Auth on Hetzner Robot). Both flows converge at the target cluster without leaving plaintext material in the KubeAid Config repo.
 
 ```mermaid
 %%{init: {'flowchart': {'htmlLabels': false}}}%%
@@ -587,10 +587,10 @@ The shared primitives - create dev env, setup cluster, setup KubeAid Config - li
 ## 11. Codebase map
 
 ```text
-kubeaid-cli/
+clusteraid/
 ├── cmd/
-│   ├── kubeaid-cli/         # Binary entry point (embeds kubeaid-core root)
-│   ├── kubeaid-core/        # Engine: Cobra command tree, compiled into kubeaid-cli
+│   ├── clusteraid/         # Binary entry point (embeds kubeaid-core root)
+│   ├── kubeaid-core/        # Engine: Cobra command tree, compiled into clusteraid
 │   └── kubeaid-storagectl/  # Bare-metal storage plan executor
 ├── pkg/
 │   ├── core/                # Lifecycle orchestration (bootstrap, upgrade, delete…)
@@ -633,7 +633,7 @@ All build targets live in the [Makefile](../../Makefile). Version, commit, and b
 
 | Target                     | Output                                                   |
 | -------------------------- | -------------------------------------------------------- |
-| `make build`               | `./build/kubeaid-cli` (CGO-off, ready to ship)           |
+| `make build`               | `./build/clusteraid` (CGO-off, ready to ship)           |
 | `make build-storagectl`    | `./build/kubeaid-storagectl`                             |
 | `make lint`                | `golangci-lint run ./...`                                |
 | `make format`              | `golangci-lint fmt` - imports, golines, etc.             |
@@ -652,8 +652,8 @@ make build
 
 # 2. Generate a config, then bootstrap against it. The kubeaid-core engine
 #    is compiled into the binary and runs in-process - no image to pull.
-./build/kubeaid-cli config generate --configs-directory ./outputs/configs/<cluster>/
-./build/kubeaid-cli cluster bootstrap --configs-directory ./outputs/configs/<cluster>/
+./build/clusteraid config generate --configs-directory ./outputs/configs/<cluster>/
+./build/clusteraid cluster bootstrap --configs-directory ./outputs/configs/<cluster>/
 
 # 3. Tear down the local management cluster when done.
 make management-cluster-delete

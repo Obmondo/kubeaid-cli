@@ -6,8 +6,8 @@ package aws
 import (
 	"fmt"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/cloud/aws/services"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 func getIAMTrustPolicy(accountID string) services.PolicyDocument {

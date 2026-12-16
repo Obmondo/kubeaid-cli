@@ -12,12 +12,12 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/prompt"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/setup"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/config/prompt"
+	"github.com/Obmondo/clusteraid/pkg/config/setup"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // SampleConfigFileGeneral / SampleConfigFileSecrets stay embedded — they
@@ -154,7 +154,7 @@ func promptTargetCluster() (string, error) {
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Which cluster is this config for?").
-				Description("Configs live under ~/.config/kubeaid-cli/<cluster>/configs.").
+				Description("Configs live under ~/.config/clusteraid/<cluster>/configs.").
 				// Value before Options, which is what fixes the first frame:
 				// Options() is where the cursor and the scroll offset are both
 				// derived from the accessor, so the starting value has to be

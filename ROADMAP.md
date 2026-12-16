@@ -1,6 +1,6 @@
 # Roadmap
 
-High-level direction for KubeAid CLI. For the detailed, engineering-level
+High-level direction for ClusterAid. For the detailed, engineering-level
 write-up behind each item — problem statement, options considered, and the
 chosen plan — see [`docs/development/TODO.md`](docs/development/TODO.md).
 
@@ -19,7 +19,7 @@ its users grow; it isn't a committed release schedule.
   `values-capi-cluster.yaml` against the target chart's schema
   (`helm template --validate` / `kubeconform`) before pushing a config PR,
   so a schema violation surfaces as a clean, field-level error from
-  kubeaid-cli instead of a failed ArgoCD sync discovered later.
+  clusteraid instead of a failed ArgoCD sync discovered later.
 
 ## Multi-cloud and bare metal robustness
 
@@ -30,7 +30,7 @@ its users grow; it isn't a committed release schedule.
 
 ## NetBird mesh networking
 
-KubeAid CLI provisions and wires up NetBird-based mesh networking for
+ClusterAid provisions and wires up NetBird-based mesh networking for
 cluster access. Remaining automation work:
 
 - Automatic DNS zone creation via the NetBird Management API, removing the

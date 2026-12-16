@@ -101,7 +101,7 @@ cluster.acmeDNS01 is set.</p>
 
 <p>ACMEDNS01Config selects and scopes the ClusterIssuer's DNS-01
 solver. Only Cloudflare is wired today (the chart's solver list
-also knows route53; extend Provider's oneof when kubeaid-cli
+also knows route53; extend Provider's oneof when clusteraid
 grows the matching credential plumbing).</p>
 
 | Field | Type | Default | Description |
@@ -125,7 +125,7 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
        source types linked below. There are some configuration options which appear in the
        corresponding GoLang source type, but not in the CRD. If you set those fields, then
        they get removed by the Kubeadm control-plane provider. This causes the capi-cluster
-       ArgoCD App to always be in an OutOfSync state, resulting to KubeAid CLI not making any
+       ArgoCD App to always be in an OutOfSync state, resulting to ClusterAid not making any
        progress!</p>
 
 | Field | Type | Default | Description |
@@ -290,7 +290,7 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| address | `string` |  | Address kubeaid-cli SSHes to.<br> |
+| address | `string` |  | Address clusteraid SSHes to.<br> |
 | privateAddress | `string` |  | The host's IP on the network the cluster's nodes talk to each other over, for hosts with<br>more than one network (like a public and a private one). The node registers with it as<br>its InternalIP. Defaults to the address of the host's default route.<br> |
 | ssh | [`BareMetalSSHConfig`](#baremetalsshconfig) |  | Overrides the top-level SSH settings for this host.<br> |
 
@@ -300,7 +300,7 @@ NOTE : Generally, refer to the KubeadmControlPlane CRD instead of the correspond
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| apiServerHost | `string` |  | Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).<br>When it's an IPv4 address of this machine, the API listens only there; otherwise (a<br>DNS name, or an address NAT maps to this machine) it listens on every address.<br> |
+| apiServerHost | `string` |  | Address of the machine running clusteraid, as the hosts see it (an IP or a DNS name).<br>When it's an IPv4 address of this machine, the API listens only there; otherwise (a<br>DNS name, or an address NAT maps to this machine) it listens on every address.<br> |
 | apiServerPort | `uint` | 6550 | Port the K3D management cluster's Kubernetes API is published on.<br> |
 
 ## BYOHNodeGroup
@@ -394,7 +394,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | port | `uint` | 22 |  |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>clusteraid reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## CanonicalUbuntuImage
@@ -435,7 +435,7 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 | apiServer | [`APIServerConfig`](#apiserverconfig) |  | Configuration options for the Kubernetes API server.<br> |
 | lockdown | `bool` |  | Lockdown pre-answers the end-of-bootstrap Host Firewall (CCNP)<br>step. nil = ask interactively (legacy behavior); true = apply<br>without prompting (CI-safe); false = skip the step.<br> |
 | security | [`SecurityConfig`](#securityconfig) |  | Security selects the optional security ArgoCD Apps. Omitting the<br>block leaves every one of them off, so existing clusters keep<br>their current app set across an upgrade.<br> |
-| keycloak | [`KeycloakConfig`](#keycloakconfig) |  | Keycloak declares the Keycloak instance a VPN cluster hosts as<br>NetBird's SSO IdP. Required on cluster.type=vpn (mode=managed →<br>kubeaid-cli installs it; mode=external → operator runs it<br>elsewhere). Not supported on workload clusters — access there is<br>via the NetBird mesh (cluster.netbird.dns), so a keycloak block<br>on a workload cluster is rejected.<br> |
+| keycloak | [`KeycloakConfig`](#keycloakconfig) |  | Keycloak declares the Keycloak instance a VPN cluster hosts as<br>NetBird's SSO IdP. Required on cluster.type=vpn (mode=managed →<br>clusteraid installs it; mode=external → operator runs it<br>elsewhere). Not supported on workload clusters — access there is<br>via the NetBird mesh (cluster.netbird.dns), so a keycloak block<br>on a workload cluster is rejected.<br> |
 | netbird | [`NetBirdConfig`](#netbirdconfig) |  | NetBird declares the NetBird Management instance this VPN<br>cluster hosts. Only meaningful when cluster.type=vpn AND<br>cluster.keycloak.mode=managed. NetBird Mgmt's OIDC client<br>is created in the same Keycloak realm; its public DNS is<br>used for the redirect URI and audience claim.<br> |
 | additionalUsers | [][`UserConfig`](#userconfig) |  | Other than the root user, addtional users that you would like to be created in each node.<br>NOTE : Currently, we can't register additional SSH key-pairs against the root user.<br> |
 | argoCD | [`ArgoCDConfig`](#argocdconfig) |  | ArgoCD specific details.<br> |
@@ -469,14 +469,14 @@ REFER : https://docs.kubermatic.com/kubeone/v1.13/references/kubeone-cluster-v1b
 
 ## FirewallConfig
 
-<p>FirewallConfig drives the Cilium host-firewall policy rendered by kubeaid-cli
+<p>FirewallConfig drives the Cilium host-firewall policy rendered by clusteraid
 for Hetzner bare-metal clusters. The resulting CiliumClusterwideNetworkPolicy
 selects every node and locks down the public NIC via eBPF host-endpoint rules.
 See docs/architecture/hetzner-bare-metal-network-surface.md.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| enabled | `bool` |  | Enabled gates whether kubeaid-cli renders the Cilium host-firewall<br>CiliumClusterwideNetworkPolicy at all. Defaults to true; set false to<br>opt out — e.g. a separate upstream L3 firewall appliance already fronts<br>the cluster. A pointer so an explicit "enabled: false" is distinguishable<br>from unset and honoured.<br> |
+| enabled | `bool` |  | Enabled gates whether clusteraid renders the Cilium host-firewall<br>CiliumClusterwideNetworkPolicy at all. Defaults to true; set false to<br>opt out — e.g. a separate upstream L3 firewall appliance already fronts<br>the cluster. A pointer so an explicit "enabled: false" is distinguishable<br>from unset and honoured.<br> |
 | allowSshFrom | []`string` |  | AllowSSHFrom restricts inbound SSH (22/tcp) on every bare-metal node to<br>these sources. Rendered as a fromCIDR rule in the CCNP. Empty (the<br>default) allows SSH from anywhere — matching the bare-metal posture where<br>nodes are not NetBird peers and have no mesh fallback path. Each entry is<br>an IPv4 address or CIDR (e.g. "203.0.113.4" or "203.0.113.0/24"); a bare<br>address is treated as /32.<br> |
 | allowPublic | [][`FirewallPort`](#firewallport) |  | AllowPublic is a legacy field from the (removed) Hetzner Robot firewall.<br>It is parsed and validated but NOT rendered into the Cilium host-firewall<br>policy — parser.validateHetznerConfig only logs a warning when it is set.<br>The policy's world-facing ports come from hostNetworkPolicy.publicPorts<br>(chart default [80, 443]); 6443 is never world-public — it is a separate<br>rule restricted to hostNetworkPolicy.apiserverSourceCIDRs (the node IPs).<br>To open extra ports to the world, add them to hostNetworkPolicy.publicPorts<br>in the cilium chart values overlay, not here.<br> |
 
@@ -491,12 +491,12 @@ See docs/architecture/hetzner-bare-metal-network-surface.md.</p>
 
 ## ForksConfig
 
-<p>The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.</p>
+<p>The KubeAid repo clusteraid installs from, and your kubeaid-config repo.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | kubeaid | [`KubeAidForkConfig`](#kubeaidforkconfig) |  | The KubeAid repo: Obmondo's, or a copy of it.<br> |
-| kubeaidConfig | [`KubeaidConfigForkConfig`](#kubeaidconfigforkconfig) |  | Your kubeaid-config repo, which kubeaid-cli pushes the cluster's config to.<br> |
+| kubeaidConfig | [`KubeaidConfigForkConfig`](#kubeaidconfigforkconfig) |  | Your kubeaid-config repo, which clusteraid pushes the cluster's config to.<br> |
 
 ## GeneralConfig
 
@@ -505,16 +505,16 @@ See docs/architecture/hetzner-bare-metal-network-surface.md.</p>
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | git | [`GitConfig`](#gitconfig) |  | Git server specific details.<br> |
-| forkURLs | [`ForksConfig`](#forksconfig) |  | The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.<br> |
+| forkURLs | [`ForksConfig`](#forksconfig) |  | The KubeAid repo clusteraid installs from, and your kubeaid-config repo.<br> |
 | cluster | [`ClusterConfig`](#clusterconfig) |  | Kubernetes specific details.<br> |
 | cloud | [`CloudConfig`](#cloudconfig) |  | Cloud provider specific details.<br> |
 | kubePrometheus | [`KubePrometheusConfig`](#kubeprometheusconfig) |  | Kube Prometheus installation specific details.<br> |
-| kubeaidStoragectl | [`KubeaidStoragectlConfig`](#kubeaidstoragectlconfig) |  | KubeaidStoragectl pins the kubeaid-storagectl release tag<br>used by the bare-metal preKubeadm script when carving the<br>ZFS pool and Ceph partition. Leave nil (block omitted) to<br>fall back to the kubeaid-cli binary's own release version,<br>which is the right default for most operators — every node<br>downloads the storagectl that ships with the kubeaid-cli<br>release that bootstrapped it. Set explicitly to override:<br><br>  - to pin against a tag newer/older than kubeaid-cli for<br>    testing a fix or rolling back, or<br>  - to point at an unreleased dev build when running a<br>    `go run ./cmd/kubeaid-cli` development bootstrap (the<br>    CLI's KubeaidCLIVersion is empty there and the chart<br>    would otherwise fall through to `latest`, which 404s if<br>    no release has been published yet).<br> |
+| kubeaidStoragectl | [`KubeaidStoragectlConfig`](#kubeaidstoragectlconfig) |  | KubeaidStoragectl pins the kubeaid-storagectl release tag<br>used by the bare-metal preKubeadm script when carving the<br>ZFS pool and Ceph partition. Leave nil (block omitted) to<br>fall back to the clusteraid binary's own release version,<br>which is the right default for most operators — every node<br>downloads the storagectl that ships with the clusteraid<br>release that bootstrapped it. Set explicitly to override:<br><br>  - to pin against a tag newer/older than clusteraid for<br>    testing a fix or rolling back, or<br>  - to point at an unreleased dev build when running a<br>    `go run ./cmd/clusteraid` development bootstrap (the<br>    CLI's KubeaidCLIVersion is empty there and the chart<br>    would otherwise fall through to `latest`, which 404s if<br>    no release has been published yet).<br> |
 | obmondo | `ObmondoConfig` |  | Obmondo customer specific details.<br> |
 
 ## GitConfig
 
-<p>Git specific details, used by KubeAid CLI,
+<p>Git specific details, used by ClusterAid,
 to clone repositories from and push changes to the Git server.
 We enforce the user to use SSH, for authenticating to the Git server.</p>
 
@@ -523,7 +523,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | caBundlePath | `string` |  |  |
 | sshUsername | `string` | git | SSH username.<br> |
 | knownHosts | []`string` |  | Additional SSH known hosts.<br>Merged with known hosts of common Git repo hosting providers (like Azure DevOps, GitLab etc.)<br> |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>clusteraid reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## HCloudAutoScalableNodeGroup
@@ -569,7 +569,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 |-------|------|---------|-------------|
 | enabled | `bool` |  |  |
 | region | `string` |  |  |
-| endpoint | `string` |  | Endpoint is the FQDN clients use to reach kube-apiserver<br>(CAPI's controlPlaneEndpoint.host, kubeadm cert SAN,<br>kubeconfig server URL). Optional: when omitted, the LB<br>private IP is used as the control-plane endpoint directly<br>(no public interface, no DNS wait). When set, the LB gets<br>a public interface during bootstrap and kubeaid-cli waits<br>for the operator's DNS A-record to land before continuing.<br>DNS resolution is the operator's responsibility.<br> |
+| endpoint | `string` |  | Endpoint is the FQDN clients use to reach kube-apiserver<br>(CAPI's controlPlaneEndpoint.host, kubeadm cert SAN,<br>kubeconfig server URL). Optional: when omitted, the LB<br>private IP is used as the control-plane endpoint directly<br>(no public interface, no DNS wait). When set, the LB gets<br>a public interface during bootstrap and clusteraid waits<br>for the operator's DNS A-record to land before continuing.<br>DNS resolution is the operator's responsibility.<br> |
 
 ## HCloudVPNClusterConfig
 
@@ -587,7 +587,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 |-------|------|---------|-------------|
 | wipeDisks | `bool` | false |  |
 | installImage | [`InstallImageConfig`](#installimageconfig) |  |  |
-| firewall | [`FirewallConfig`](#firewallconfig) |  | Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)<br>that locks down each bare-metal node's public NIC. Enabled controls whether<br>kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress<br>rule. See docs/architecture/hetzner-bare-metal-network-surface.md.<br> |
+| firewall | [`FirewallConfig`](#firewallconfig) |  | Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)<br>that locks down each bare-metal node's public NIC. Enabled controls whether<br>clusteraid renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress<br>rule. See docs/architecture/hetzner-bare-metal-network-surface.md.<br> |
 | zfs | [`ZFSConfig`](#zfsconfig) |  | ZFS specific configuration.<br>Every node runs a ZFS pool, named primary. We carve out storage for container images, pod<br>logs and pod ephemeral volumes from that ZFS pool, as required.<br>The ZFS pool is a 2-disk mirror, which means it can survive single disk failure.<br>Its size is the default for control-plane / node-group entries that don't set their own.<br> |
 | vSwitch | [`VSwitchConfig`](#vswitchconfig) |  | Details about the VSwitch which'll be used to connect the Hetzner Bare Metal servers with<br>the Hetzner Network.<br> |
 
@@ -639,7 +639,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 |-------|------|---------|-------------|
 | mode | `string` | hcloud | 			The Hetzner mode to use :<br><br>			  (1) hcloud : Both the control-plane and the nodegroups will be in HCloud.<br><br>			  (2) bare-metal : Both the control-plane and the nodegroups will be in Hetzner Bare Metal.<br><br>			  (3) hybrid : The control-plane will be in HCloud, and each node-group can be either in<br>			               HCloud or Hetzner Bare Metal.<br> |
 | hcloudVPNCluster | [`HCloudVPNClusterConfig`](#hcloudvpnclusterconfig) |  | Details about the VPN cluster you have in HCloud.<br> |
-| sshKeyPair | [`HetznerSSHKeyPair`](#hetznersshkeypair) |  | Details about the SSH keypair which will be used to SSH into the HCloud or / and Hetzner<br>Bare Metal server.<br>KubeAid CLI will create the corresponding HCloud or / and Hetzner Bare Metal SSH keypairs,<br>if it / they doesn't already exist.<br> |
+| sshKeyPair | [`HetznerSSHKeyPair`](#hetznersshkeypair) |  | Details about the SSH keypair which will be used to SSH into the HCloud or / and Hetzner<br>Bare Metal server.<br>ClusterAid will create the corresponding HCloud or / and Hetzner Bare Metal SSH keypairs,<br>if it / they doesn't already exist.<br> |
 | hcloud | [`HCloudConfig`](#hcloudconfig) |  | HCloud specific details.<br> |
 | bareMetal | [`HetznerBareMetalConfig`](#hetznerbaremetalconfig) |  | Hetzner bare-metal specific details.<br> |
 | controlPlane | [`HetznerControlPlane`](#hetznercontrolplane) |  | Control-plane specific details.<br> |
@@ -699,7 +699,7 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | name | `string` |  |  |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>clusteraid reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## HostPathMountConfig
@@ -728,20 +728,20 @@ We enforce the user to use SSH, for authenticating to the Git server.</p>
 <p>KeycloakConfig declares the Keycloak instance a VPN cluster hosts as
 NetBird's SSO IdP. The parser derives the Realm from DNS when unset
 and validates the combination against cluster.type. The admin
-password is generated by kubeaid-cli at bootstrap and never lives in
+password is generated by clusteraid at bootstrap and never lives in
 this struct or in secrets.yaml; only Mode/DNS/Realm are user-facing.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| mode | `string` |  | Mode is "managed" (kubeaid-cli installs Keycloak via the<br>keycloakx Helm chart on this cluster — VPN clusters only)<br>or "external" (Keycloak is already running elsewhere;<br>supply DNS only). Workload clusters must use external.<br> |
+| mode | `string` |  | Mode is "managed" (clusteraid installs Keycloak via the<br>keycloakx Helm chart on this cluster — VPN clusters only)<br>or "external" (Keycloak is already running elsewhere;<br>supply DNS only). Workload clusters must use external.<br> |
 | dns | `string` |  | DNS is the public hostname Keycloak is reachable at, e.g.<br>"keycloak.vpn.acme.com". Required. Used to derive the OIDC<br>issuer URL the apiserver and kubelogin trust, and (when<br>Realm is unset) to default the realm name.<br> |
-| realm | `string` |  | Realm is the Keycloak realm name. Optional — when empty,<br>kubeaid-cli derives it from DNS via<br>`golang.org/x/net/publicsuffix.EffectiveTLDPlusOne` and the<br>first dot-separated segment of the result. Examples:<br>  keycloak.vpn.acme.com  → "acme"<br>  keycloak.foo.co.uk     → "foo"<br>Set this explicitly to override the derivation.<br> |
+| realm | `string` |  | Realm is the Keycloak realm name. Optional — when empty,<br>clusteraid derives it from DNS via<br>`golang.org/x/net/publicsuffix.EffectiveTLDPlusOne` and the<br>first dot-separated segment of the result. Examples:<br>  keycloak.vpn.acme.com  → "acme"<br>  keycloak.foo.co.uk     → "foo"<br>Set this explicitly to override the derivation.<br> |
 
 ## KeycloakCredentials
 
 <p>KeycloakCredentials carries Keycloak-related secrets — admin
 credentials and OIDC client secrets the operator either
-supplies (external mode) or kubeaid-cli auto-generates and
+supplies (external mode) or clusteraid auto-generates and
 persists into secrets.yaml (managed mode, via FillMissingSecrets).
 
 All fields are persisted in secrets.yaml so SealedSecret
@@ -760,7 +760,7 @@ re-encryption noise that produced spurious PRs on every run.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| url | `string` |  | KubeAid repo URL. kubeaid-cli only reads it, so a public HTTPS URL works.<br> |
+| url | `string` |  | KubeAid repo URL. clusteraid only reads it, so a public HTTPS URL works.<br> |
 | version | `string` |  | KubeAid tag or branch.<br> |
 
 ## KubePrometheusConfig
@@ -778,7 +778,7 @@ re-encryption noise that produced spurious PRs on every run.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| url | `string` |  | kubeaid-config repo SSH URL. kubeaid-cli pushes to it, over SSH only.<br> |
+| url | `string` |  | kubeaid-config repo SSH URL. clusteraid pushes to it, over SSH only.<br> |
 | directory | `string` |  | Name of the directory inside your KubeAid Config repository's k8s folder, where the KubeAid<br>Config files for this cluster will be contained.<br><br>When not specified, the directory name will default to the cluster name.<br><br>So, suppose your cluster name is 'staging'. Then, the directory name will default to<br>'staging'. Or you can customize it to something like 'staging.qa'.<br> |
 
 ## KubeaidStoragectlConfig
@@ -788,7 +788,7 @@ See GeneralConfig.KubeaidStoragectl for when to set it.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| version | `string` |  | Version is the GitHub release tag of kubeaid-storagectl —<br>rendered into the chart as `global.kubeaidStoragectl.version`<br>and used to build the `releases/download/<version>/` URL the<br>node's preKubeadm wget hits. Empty string is treated as "not<br>set" and falls back to kubeaid-cli's own version, same as<br>omitting the parent block.<br> |
+| version | `string` |  | Version is the GitHub release tag of kubeaid-storagectl —<br>rendered into the chart as `global.kubeaidStoragectl.version`<br>and used to build the `releases/download/<version>/` URL the<br>node's preKubeadm wget hits. Empty string is treated as "not<br>set" and falls back to clusteraid's own version, same as<br>omitting the parent block.<br> |
 
 ## LocalConfig
 
@@ -832,7 +832,7 @@ applies to any cluster on the mesh. cluster.type is the gate.</p>
 |-------|------|---------|-------------|
 | dns | `string` |  | DNS is the public hostname NetBird Management is reachable at,<br>e.g. "netbird.vpn.acme.com". Required only for cluster.type=vpn<br>(enforced in parser/keycloak.go); unused on workload clusters.<br> |
 | dnsZone | `string` |  | DNSZone is the mesh DNS domain peers resolve under — NetBird<br>Mgmt's --dns-domain, e.g. "mesh.acme.com". Operator-supplied, no<br>default. Required for cluster.type=vpn and for workload clusters<br>that join a mesh; absent on workload clusters that don't. Used to<br>create the DNS zone on NetBird, to drive --dns-domain on VPN<br>clusters, and to add the kubernetes.<dnsZone> apiserver cert SAN.<br> |
-| stunDNS | `string` |  | StunDNS is the public hostname Coturn answers STUN queries<br>on, e.g. "stun.vpn.acme.com". Optional: kubeaid-cli derives<br>it as "stun.<base>" where base is DNS with the leading<br>"netbird." stripped (so netbird.vpn.acme.com → stun.vpn.acme.com).<br>Override only when STUN is exposed on a non-standard FQDN.<br> |
+| stunDNS | `string` |  | StunDNS is the public hostname Coturn answers STUN queries<br>on, e.g. "stun.vpn.acme.com". Optional: clusteraid derives<br>it as "stun.<base>" where base is DNS with the leading<br>"netbird." stripped (so netbird.vpn.acme.com → stun.vpn.acme.com).<br>Override only when STUN is exposed on a non-standard FQDN.<br> |
 | turnDNS | `string` |  | TurnDNS is the public hostname Coturn answers TURN queries<br>on, e.g. "turn.vpn.acme.com". Optional: derived as<br>"turn.<base>" by the same logic as StunDNS.<br> |
 | turnUser | `string` | netbird | TurnUser is the static username Coturn / NetBird Mgmt agree<br>on for TURN authentication. The matching password is<br>generated and persisted in the Secret. Optional, defaults<br>to "netbird".<br> |
 | clusterProxy | [`NetBirdClusterProxyConfig`](#netbirdclusterproxyconfig) |  | ClusterProxy configures the netbird-operator's kube-apiserver<br>proxy (operator >= 0.7.0): a mesh peer that proxies kubectl to<br>the in-cluster apiserver, impersonating the caller's NetBird<br>identity. Omit the block to leave it disabled.<br> |
@@ -870,7 +870,7 @@ KeycloakCredentials.</p>
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | publicKeyFilePath | `string` |  |  |
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>clusteraid reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## SSHKeyPairConfig
@@ -879,7 +879,7 @@ KeycloakCredentials.</p>
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>kubeaid-cli reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
+| privateKeyFilePath | `string` |  | PrivateKeyFilePath is the on-disk SSH private key<br>clusteraid reads to derive PublicKey + Fingerprint and<br>(for cloud-side SSH connections like the Hetzner NAT<br>gateway setup) to authenticate the SSH session. Required<br>when UseSSHAgent is false, and asked for on a terminal if<br>empty; ignored when UseSSHAgent is true (the agent owns<br>the private key — yubikey case — so there's nothing on<br>disk to point at).<br> |
 | useSSHAgent | `bool` |  | UseSSHAgent flips the SSH key sourcing from "read a file<br>from PrivateKeyFilePath" to "dial $SSH_AUTH_SOCK and ask<br>the agent for its loaded identities". The first identity<br>supplies PublicKey + Fingerprint; the SSH client (kubeone)<br>signs through the agent socket so yubikey-resident<br>private keys never need to be exported.<br> |
 
 ## SecretsConfig

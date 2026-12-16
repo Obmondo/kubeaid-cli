@@ -12,7 +12,7 @@ import (
 
 	"github.com/hetznercloud/hcloud-go/hcloud"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // CreateHCloudSSHKey creates the given SSH key in HCloud, if it doesn't already exist.

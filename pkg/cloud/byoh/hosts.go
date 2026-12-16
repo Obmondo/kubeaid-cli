@@ -14,8 +14,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 // host is one machine from general.yaml, with the pool it belongs to.
@@ -153,7 +153,7 @@ func PoolMoves(ctx context.Context, target Target, inventory Inventory) ([]PoolM
 	}
 	if len(attached) > 0 {
 		return nil, fmt.Errorf("these hosts run a node in the pool general.yaml moved them out of: %s. "+
-			"Take them out of general.yaml and run 'kubeaid-cli cluster sync' to free them, then add them "+
+			"Take them out of general.yaml and run 'clusteraid cluster sync' to free them, then add them "+
 			"to their new pool", strings.Join(attached, ", "))
 	}
 	return moves, nil

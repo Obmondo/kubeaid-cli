@@ -1,4 +1,4 @@
-# KubeAid CLI documentation
+# ClusterAid documentation
 
 The documentation is grouped by what you are trying to do.
 

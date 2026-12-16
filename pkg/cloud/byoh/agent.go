@@ -11,8 +11,8 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 //go:embed templates/upgrade-agent.sh.tmpl
@@ -37,7 +37,7 @@ func agentVersion(sess session) (string, error) {
 }
 
 // EnsureAgentVersions upgrades the BYOH agent on every host that runs a different version than the
-// one kubeaid-cli pins, so it matches the BYOH controller. `byohctl rehome` refuses to run when
+// one clusteraid pins, so it matches the BYOH controller. `byohctl rehome` refuses to run when
 // they differ, and an older agent would ignore the host's saved identity. Hosts without the agent
 // are skipped : onboarding installs the right version.
 func (b *BYOH) EnsureAgentVersions(ctx context.Context) error {

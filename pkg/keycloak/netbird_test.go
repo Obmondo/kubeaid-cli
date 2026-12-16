@@ -77,7 +77,7 @@ func TestReconcileNetBird_HappyPathAndIdempotent(t *testing.T) {
 	spec := NetBirdSpec{
 		Realm:                "acme",
 		NetBirdMgmtURL:       "https://nb.acme.com",
-		NetBirdBackendSecret: "pre-generated-secret-from-kubeaid-cli",
+		NetBirdBackendSecret: "pre-generated-secret-from-clusteraid",
 	}
 
 	require.NoError(t, r.ReconcileNetBird(context.Background(), spec))
@@ -130,7 +130,7 @@ func TestReconcileNetBird_PKCERedirectURI(t *testing.T) {
 //     full.path = false, on for ID/access/userinfo tokens)
 //   - the scope attached as a default on netbird-client
 //
-// Per NetBird's self-hosted Keycloak guide (Steps 1–3); kubeaid-cli
+// Per NetBird's self-hosted Keycloak guide (Steps 1–3); clusteraid
 // owns these so the operator only has to flip the Dashboard toggle.
 func TestReconcileNetBird_GroupsScopeAndMapper(t *testing.T) {
 	t.Parallel()
@@ -347,7 +347,7 @@ func findMapperByName(t *testing.T, scope *gocloak.ClientScope, name string) *go
 func TestReconcileNetBird_BackendSecretIsHonored(t *testing.T) {
 	t.Parallel()
 
-	const preSet = "pre-generated-secret-from-kubeaid-cli"
+	const preSet = "pre-generated-secret-from-clusteraid"
 
 	r, fake := newTestReconciler(t)
 	require.NoError(t, r.ReconcileRealm(context.Background(), "acme"))

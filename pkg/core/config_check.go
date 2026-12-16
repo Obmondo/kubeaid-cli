@@ -12,13 +12,13 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // ConfigCheck is one line of `config check`.
@@ -121,7 +121,7 @@ func gitAccessChecks(ctx context.Context) []ConfigCheck {
 		argoCD.Warning = argoCDKeyCanPushWarning()
 	}
 
-	push := ConfigCheck{Name: "kubeaid-cli can push to kubeaid-config"}
+	push := ConfigCheck{Name: "clusteraid can push to kubeaid-config"}
 	if authErr != nil {
 		// Without a Git login there's nothing to push with, but the other checks still run.
 		push.Err = &accessError{message: gitLoginAdvice(authErr), err: authErr}
@@ -137,16 +137,16 @@ func gitAccessChecks(ctx context.Context) []ConfigCheck {
 	return []ConfigCheck{argoCD, push}
 }
 
-// gitLoginAdvice says how to fix a Git login kubeaid-cli couldn't set up.
+// gitLoginAdvice says how to fix a Git login clusteraid couldn't set up.
 func gitLoginAdvice(err error) string {
 	if gitUtils.UsesSSHAgent(config.ParsedGeneralConfig.Git) {
-		return "kubeaid-cli can't use your SSH agent (" + err.Error() + "). " +
+		return "clusteraid can't use your SSH agent (" + err.Error() + "). " +
 			"Start it and load your key, or set git.privateKeyFilePath to a push key file in general.yaml."
 	}
-	return "kubeaid-cli can't load its push key (" + err.Error() + ")."
+	return "clusteraid can't load its push key (" + err.Error() + ")."
 }
 
-// The same colours as the rest of kubeaid-cli, for light and dark terminals alike.
+// The same colours as the rest of clusteraid, for light and dark terminals alike.
 var (
 	checkPassStyle = lipgloss.NewStyle().Foreground(ui.Success)
 	checkFailStyle = lipgloss.NewStyle().Foreground(ui.ErrorColour)

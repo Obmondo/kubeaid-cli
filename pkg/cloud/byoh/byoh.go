@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package byoh implements the experimental Platform9 BYOH (Cluster API Provider Bring Your Own
-// Host) cloud provider. The hosts already exist: kubeaid-cli installs the BYOH agent on each of
+// Host) cloud provider. The hosts already exist: clusteraid installs the BYOH agent on each of
 // them over SSH, and Cluster API takes it from there.
 package byoh
 
@@ -12,7 +12,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
+	"github.com/Obmondo/clusteraid/pkg/cloud"
 )
 
 var errNoBYOHConfig = errors.New("cloud.byoh is not set in general.yaml")

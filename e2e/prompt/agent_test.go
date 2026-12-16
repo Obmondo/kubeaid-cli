@@ -69,7 +69,7 @@ func authorizedKeyOf(t *testing.T, key agent.AddedKey) string {
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
 }
 
-// With an agent, Hetzner's servers take the agent's key while kubeaid-cli pushes with a new deploy key.
+// With an agent, Hetzner's servers take the agent's key while clusteraid pushes with a new deploy key.
 func TestHetznerHCloud_PromptFlow_AgentAndPushKey(t *testing.T) {
 	binary := buildTestBinary(t)
 	outputDir := t.TempDir()

@@ -20,9 +20,9 @@ import (
 	gitconfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/storage/memory"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
 )
 
 // autoDetectedConfig holds values resolved automatically without user interaction.
@@ -42,7 +42,7 @@ type autoDetectedConfig struct {
 // picker (the auto-detected row is starred); the KubeAid tag
 // surfaces in the configuration-summary box; the SSH agent state
 // drives whether the Git step offers the agent. Nothing needs to be
-// drawn to the TTY between `kubeaid-cli cluster bootstrap` and the
+// drawn to the TTY between `clusteraid cluster bootstrap` and the
 // first interactive prompt — earlier revisions opened four empty
 // progress-bar step panels here that printed `● Detecting X` /
 // `────` headers with no bodies and clashed with the spinner.
@@ -137,13 +137,13 @@ func kubePrometheusFor(k8sVersion, current string) string {
 	return compatible[len(compatible)-1]
 }
 
-// builtInK3sImagesFn returns the K3s images built into kubeaid-cli. Tests replace it.
+// builtInK3sImagesFn returns the K3s images built into clusteraid. Tests replace it.
 var builtInK3sImagesFn = parser.BuiltInK3sImages
 
 // localK8sVersion is the version Local runs for version: version itself when K3s has released it,
 // else the newest one K3s has released before it. Upstream ships a patch, or a minor version, days
 // before K3s does, and K3s skips some, like v1.34.0. The K3s versions are the images built into
-// kubeaid-cli. Without one before version, version is left alone and bootstrap says what it runs.
+// clusteraid. Without one before version, version is left alone and bootstrap says what it runs.
 func localK8sVersion(version string) string {
 	wanted, err := semver.NewVersion(version)
 	if err != nil {

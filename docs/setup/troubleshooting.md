@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Recovery paths for recurring `kubeaid-cli` bootstrap failures, so you don't
+Recovery paths for recurring `clusteraid` bootstrap failures, so you don't
 have to re-discover them from chat logs. Grouped by where the failure surfaces.
 
 ## Hetzner
@@ -22,7 +22,7 @@ node-pool equivalents) and re-run.
 CAPH treats machine-template specs as immutable, so editing a template in place is
 rejected on sync.
 
-- **Post-bootstrap** — don't hand-edit the template; use `kubeaid-cli cluster upgrade`,
+- **Post-bootstrap** — don't hand-edit the template; use `clusteraid cluster upgrade`,
   which rolls a new one.
 - **Pre-bootstrap recovery** (the cluster isn't live yet) — delete the machines and the
   template, then re-run:
@@ -59,8 +59,8 @@ Common causes: a stalled image pull, an etcd port-bind failure, or a cert SAN mi
 
 ### NAT gateway deleted manually from the HCloud console
 
-`kubeaid-cli` recreates it on the next run. Note that Hetzner's deletion-protection
-toggle must set `delete` and `rebuild` together — if your `kubeaid-cli` predates that
+`clusteraid` recreates it on the next run. Note that Hetzner's deletion-protection
+toggle must set `delete` and `rebuild` together — if your `clusteraid` predates that
 fix, toggle protection off manually before deleting.
 
 ## Sealed Secrets

@@ -18,7 +18,7 @@ import (
 	clusterctlV1 "sigs.k8s.io/cluster-api/cmd/clusterctl/api/v1alpha3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // PivotState says which cluster's Cluster API manages the main cluster. 'clusterctl move' (the
@@ -159,13 +159,13 @@ func unreadableSide(err error) ClusterSide {
 	return ClusterSide{Missing: false, Err: err, HasCluster: false, Paused: false}
 }
 
-// ErrClusterAPIVersionNotServed: kubeaid-cli can't tell whether such a cluster has the Cluster.
-var ErrClusterAPIVersionNotServed = fmt.Errorf("its Cluster API doesn't serve %s, which this kubeaid-cli reads",
+// ErrClusterAPIVersionNotServed: clusteraid can't tell whether such a cluster has the Cluster.
+var ErrClusterAPIVersionNotServed = fmt.Errorf("its Cluster API doesn't serve %s, which this clusteraid reads",
 	clusterAPIV1Beta1.GroupVersion)
 
 const clusterCRDName = "clusters.cluster.x-k8s.io"
 
-// Called when the API server has no Cluster kind at the version kubeaid-cli reads. That means no
+// Called when the API server has no Cluster kind at the version clusteraid reads. That means no
 // Cluster only when Cluster API isn't installed, or its CRD isn't established yet: one that no
 // longer serves that version may well have Clusters.
 func checkNoClusterKind(ctx context.Context, clusterClient client.Client) error {
