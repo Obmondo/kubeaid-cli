@@ -169,7 +169,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 		 Because of which, doing kubectl apply for the second time errors out, thus hindering
 		 the script's idempotency.
 		*/
-		err := kubernetes.ReplaceForceFromDir(ctx, args.ClusterClient, sealedSecretsKeysDirPath)
+		err := kubernetes.RestoreSealedSecretsKeysFromDir(ctx, args.ClusterClient, sealedSecretsKeysDirPath)
 		assert.AssertErrNil(ctx, err, "Failed restoring sealed secrets private keys")
 
 		slog.InfoContext(
