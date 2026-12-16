@@ -1,5 +1,5 @@
 {
-  description = "KubeAid CLI development environment";
+  description = "ClusterAid development environment";
 
   inputs = {
     nixpkgs.url = "github:cachix/devenv-nixpkgs/rolling";
@@ -118,13 +118,13 @@
         };
 
         packages.default = buildGoModule {
-          pname = "kubeaid-cli";
+          pname = "clusteraid";
           version = "0.33.1";
 
           meta = {
-            mainProgram = "kubeaid-cli";
+            mainProgram = "clusteraid";
 
-            description = "KubeAid CLI helps you operate KubeAid managed Kubernetes cluster lifecycle in a GitOps native way";
+            description = "ClusterAid helps you operate KubeAid managed Kubernetes cluster lifecycle in a GitOps native way";
             homepage = "https://github.com/Obmondo/kubeaid-cli";
             license = lib.licenses.asl20;
 
@@ -148,7 +148,7 @@
           vendorHash = "sha256-oFffvxzbF7B0s5xUZAzGD1ZUHTKLShklprzRctUOlgA=";
 
           src = self;
-          subPackages = [ "cmd/kubeaid-cli" ];
+          subPackages = [ "cmd/clusteraid" ];
           goSum = ./go.sum;
           ldflags = [
             # Disable symbol table generation.

@@ -14,19 +14,19 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 // CloneRepoOptions controls CloneRepo's re-run-path fetch scope. The
 // default behavior (no options, or PinnedRef empty) is for repos
-// where kubeaid-cli walks history on the default branch — kubeaid-
+// where clusteraid walks history on the default branch — kubeaid-
 // config, where isCommitPresentInBranch in WaitUntilPRMerged needs
 // the default branch's commit history. Set PinnedRef for repos
-// where kubeaid-cli only ever HardResetRepoToRef to a fixed tag/
+// where clusteraid only ever HardResetRepoToRef to a fixed tag/
 // branch (kubeaid-fork): the re-run path skips the default-branch
 // dance and fetches only the pinned ref, saving network on every
 // re-run.
@@ -174,7 +174,7 @@ func CloneRepo(ctx context.Context, url string, authMethod transport.AuthMethod,
 // up the partial clone directory and retries as a branch.
 //
 // Depth: 1 + Tags: NoTags + SingleBranch keeps the on-disk repo
-// minimal — kubeaid-cli only HardResetRepoToRef against pinnedRef and
+// minimal — clusteraid only HardResetRepoToRef against pinnedRef and
 // never walks the broader history, so there's nothing extra to gain
 // from a fuller clone.
 func clonePinnedRef(ctx context.Context,
@@ -223,7 +223,7 @@ func tryShallowClone(ctx context.Context,
 // refreshPinnedRef brings an already-cloned repo's pinned ref up to
 // date with origin, without touching the default branch. Used by
 // CloneRepo's re-run path for repos like kubeaid-fork where
-// kubeaid-cli only ever HardResetRepoToRef to a fixed tag/branch and
+// clusteraid only ever HardResetRepoToRef to a fixed tag/branch and
 // never walks the default branch's history. The caller is expected
 // to invoke HardResetRepoToRef immediately after.
 //

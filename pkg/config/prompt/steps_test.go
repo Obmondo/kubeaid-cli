@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/render"
 )
 
 func TestPromptSteps(t *testing.T) {

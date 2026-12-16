@@ -13,16 +13,16 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 // Removes any unstaged changes in the current branch. Then checks out to the default branch and
 // fetches updates for that branch.
 //
-// Used by CloneRepo's re-run path for repos where kubeaid-cli walks
+// Used by CloneRepo's re-run path for repos where clusteraid walks
 // history on the default branch (kubeaid-config — WaitUntilPRMerged's
 // isCommitPresentInBranch needs the default branch's commit graph).
 // Repos that are read-only-at-a-pinned-ref (kubeaid-fork) take the

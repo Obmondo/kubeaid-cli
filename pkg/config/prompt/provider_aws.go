@@ -19,8 +19,8 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // Canonical's unauthenticated simplestreams index for released AWS images.
@@ -529,7 +529,7 @@ func (p *awsPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedCon
 			Value(&haChoice),
 		huh.NewInput().
 			Title("EC2 key pair name:").
-			Description("An existing key pair in this region, for SSH to the nodes. kubeaid-cli doesn't create it.").
+			Description("An existing key pair in this region, for SSH to the nodes. clusteraid doesn't create it.").
 			Value(&cfg.AWSSSHKeyName).
 			Validate(nonEmpty),
 	).WithHideFunc(func() bool {

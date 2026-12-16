@@ -22,14 +22,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 type UpgradeKubeOneClusterArgs struct {
@@ -80,11 +80,11 @@ func UpgradeClusterUsingKubeOne(ctx context.Context, args UpgradeKubeOneClusterA
 	if alreadyAtTargetVersion && fromLiveCluster {
 		slog.InfoContext(
 			ctx,
-			"Cluster is already at the target Kubernetes version, nothing to upgrade. Non-version changes in general.yaml get applied by 'kubeaid-cli cluster sync'",
+			"Cluster is already at the target Kubernetes version, nothing to upgrade. Non-version changes in general.yaml get applied by 'clusteraid cluster sync'",
 			slog.String("version", targetVersion),
 		)
 		bar.Substep(fmt.Sprintf("Cluster already at Kubernetes %s - nothing to upgrade", targetVersion))
-		bar.Substep("Non-version changes get applied by 'kubeaid-cli cluster sync'")
+		bar.Substep("Non-version changes get applied by 'clusteraid cluster sync'")
 		return
 	}
 	bar.Describe(fmt.Sprintf("Upgrading Kubernetes : %s → %s", currentVersion, targetVersion))
@@ -166,7 +166,7 @@ func validateK8sVersionHop(currentVersion, targetVersion string) error {
 		return fmt.Errorf(
 			"cluster.k8sVersion (%s) is behind the running cluster (%s), and Kubernetes can "+
 				"never be downgraded. Set cluster.k8sVersion in general.yaml to %s - if you "+
-				"truly need %s, re-installing the cluster with kubeaid-cli is much faster",
+				"truly need %s, re-installing the cluster with clusteraid is much faster",
 			targetVersion, currentVersion, validTargets, targetVersion,
 		)
 
@@ -413,7 +413,7 @@ func pushKubeOneManifestChanges(ctx context.Context,
 	templateValues := getTemplateValues(ctx)
 	createOrUpdateKubeOneConfigFile(ctx, templateValues, utils.GetClusterDir())
 	createOrUpdateGeneralConfigFile(ctx, templateValues, utils.GetClusterDir())
-	bar.Substep("Rendered kubeone-cluster.yaml and kubeaid-cli.general.yaml")
+	bar.Substep("Rendered kubeone-cluster.yaml and clusteraid.general.yaml")
 
 	commitHash := git.AddCommitAndPushChanges(
 		ctx,
@@ -534,7 +534,7 @@ func waitForNodesAtKubeletVersion(ctx context.Context, targetVersion string) {
 			releaseWait()
 			assert.Assert(
 				ctx, false,
-				"Timed out waiting for all nodes to be Ready at the target Kubernetes version. Rerun 'kubeaid-cli cluster upgrade' to resume",
+				"Timed out waiting for all nodes to be Ready at the target Kubernetes version. Rerun 'clusteraid cluster upgrade' to resume",
 			)
 		case <-time.After(15 * time.Second):
 		}

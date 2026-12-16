@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/templates"
 )
 
 // withFreshGeneralConfig swaps ParsedGeneralConfig for the duration of fn
@@ -198,7 +198,7 @@ func TestGeneralConfigCopyTemplate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rendered := string(templates.ParseAndExecuteTemplate(
 				context.Background(), &KubeaidConfigFileTemplates,
-				"templates/kubeaid-cli.general.yaml.tmpl",
+				"templates/clusteraid.general.yaml.tmpl",
 				&TemplateValues{GeneralConfigFileContents: tc.contents},
 			))
 			assertNoBlankEdgeLines(t, rendered)

@@ -27,15 +27,15 @@ import (
 	kubeonessh "k8c.io/kubeone/pkg/ssh"
 	"k8s.io/apimachinery/pkg/util/version"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cert"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/validate"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/cert"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/validate"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // operatorOutput is where warnOperator prints.
@@ -149,7 +149,7 @@ func validateConfigFields(
 func validateKubeaidConfigRepoURL(repoURL string) error {
 	if repourl.UsingHTTPBasedProtocol(repoURL) {
 		return fmt.Errorf("forkURLs.kubeaidConfig.url is %s: use the repo's SSH URL, like git@github.com:you/kubeaid-config.git. "+
-			"kubeaid-cli pushes to it over SSH only", repoURL)
+			"clusteraid pushes to it over SSH only", repoURL)
 	}
 	return nil
 }
@@ -257,7 +257,7 @@ var commitHashPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}$|^[a-fA-F0-9]{64}$`
 //
 //   - Required for non-local providers.
 //   - Cannot be the literal "latest" — operators who want the latest
-//     tag should run `kubeaid-cli setup` (which auto-detects the latest
+//     tag should run `clusteraid setup` (which auto-detects the latest
 //     stable release via the GitHub releases API and writes a concrete
 //     tag to general.yaml). A floating "latest" pin in committed config
 //     means the same general.yaml produces a different cluster on
@@ -265,7 +265,7 @@ var commitHashPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}$|^[a-fA-F0-9]{64}$`
 //   - Cannot be a commit hash — see commitHashPattern docstring above.
 //   - For HTTPS-form fork URLs, must resolve to an existing tag or
 //     branch on the remote. We probe via remote.ListContext at validate
-//     time so a typo'd version fails fast — before kubeaid-cli has done
+//     time so a typo'd version fails fast — before clusteraid has done
 //     any irreversible work like provisioning Hetzner infra. SSH-form
 //     URLs skip the probe (would need auth setup + a YubiKey touch at
 //     validation time, both unwelcome before the bootstrap proper).
@@ -281,7 +281,7 @@ func validateKubeAidForkVersion(ctx context.Context, kubeAidFork config.KubeAidF
 	}
 	if strings.EqualFold(version, "latest") {
 		return errors.New(
-			`KubeAid fork version "latest" is not accepted; use a concrete tag (run "kubeaid-cli setup" to autofill the latest stable release tag) or a branch name`,
+			`KubeAid fork version "latest" is not accepted; use a concrete tag (run "clusteraid setup" to autofill the latest stable release tag) or a branch name`,
 		)
 	}
 	if commitHashPattern.MatchString(version) {
@@ -672,7 +672,7 @@ func validateHetznerConfig(ctx context.Context) error {
 	// rejects an empty/missing hcloud key in every controller's
 	// Reconcile() (including HetznerBareMetalMachine — even though
 	// the bare-metal reconcile path only touches Robot API), AND
-	// kubeaid-cli's vSwitch-to-HCloud-Network bridging at bootstrap
+	// clusteraid's vSwitch-to-HCloud-Network bridging at bootstrap
 	// uses the same token. Earlier revisions allowed an empty value
 	// here for bare-metal under the assumption that bare-metal never
 	// touched HCloud — that assumption is wrong.

@@ -9,7 +9,7 @@ import (
 
 	"github.com/charmbracelet/huh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 const (

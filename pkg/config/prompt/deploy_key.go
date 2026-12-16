@@ -18,8 +18,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/crypto/ssh"
 
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 const (
@@ -29,8 +29,8 @@ const (
 )
 
 var (
-	errKeyHasPassphrase  = errors.New("this key has a passphrase, which kubeaid-cli can't ask for")
-	errOldKeyFormat      = errors.New("this key is in the old PEM format, which kubeaid-cli doesn't read")
+	errKeyHasPassphrase  = errors.New("this key has a passphrase, which clusteraid can't ask for")
+	errOldKeyFormat      = errors.New("this key is in the old PEM format, which clusteraid doesn't read")
 	errRepoURLNotKeyPath = errors.New("this is a repository URL: enter the path to a private key file, like ~/.ssh/kubeaid-argocd")
 	errSameKey           = errors.New("this is the ArgoCD key: ArgoCD's key goes into the cluster and must be read-only, so push with another key")
 	// errKeyNotWritten means the answers are fine but the key file couldn't be written, so the step can ask again.

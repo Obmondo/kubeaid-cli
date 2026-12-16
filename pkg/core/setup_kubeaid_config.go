@@ -22,16 +22,16 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	yqCmdLib "github.com/mikefarah/yq/v4/cmd"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/templates"
 )
 
 type SetupKubeAidConfigArgs struct {
@@ -264,7 +264,7 @@ func createOrUpdateKubeOneConfigFile(ctx context.Context, templateValues *Templa
 	createFileFromTemplate(ctx, destinationFilePath, constants.KubeOneConfigTemlateName, templateValues)
 }
 
-// Creates / updates the cluster's kubeaid-cli.general.yaml copy in the KubeAid Config
+// Creates / updates the cluster's clusteraid.general.yaml copy in the KubeAid Config
 // repository - the source of truth the KubeOne manifest derives from, kept next to it so a
 // day-2 PR always carries both.
 func createOrUpdateGeneralConfigFile(ctx context.Context, templateValues *TemplateValues, clusterDir string) {
@@ -391,7 +391,7 @@ func createFileFromTemplate(ctx context.Context,
 //
 // build.sh needs the jsonnet toolchain (jsonnet, jb, gojsontoyaml,
 // jq, util-linux for `column`). After the single-binary refactor
-// kubeaid-cli no longer ships those, so the script runs inside a
+// clusteraid no longer ships those, so the script runs inside a
 // small docker image that does. The image is built on first use
 // from the embedded Dockerfile (scripts/kube-prom-builder/Dockerfile);
 // subsequent runs hit the docker layer cache and the build is a

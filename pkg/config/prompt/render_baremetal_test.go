@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // TestRenderHetznerBareMetalWorkload renders the prompt templates
@@ -79,7 +79,7 @@ func TestRenderHetznerBareMetalWorkload(t *testing.T) {
 	t.Logf("--- rendered general.yaml ---\n%s", general)
 
 	// Sanity: hcloud fields must NOT leak into a bare-metal render
-	// (the bug that prevented `kubeaid-cli cluster bootstrap` from
+	// (the bug that prevented `clusteraid cluster bootstrap` from
 	// passing validation).
 	assert.NotContains(t, general, "machineType:", "hcloud machineType leaked into bare-metal render")
 	assert.NotContains(t, general, "loadBalancer:", "hcloud loadBalancer block leaked into bare-metal render")
@@ -100,7 +100,7 @@ func TestRenderHetznerBareMetalWorkload(t *testing.T) {
 
 	// vSwitch block rendered so the operator has the network plumbing
 	// captured alongside the cluster — follow-up branch will wire
-	// kubeaid-cli's CreateVSwitch into the pure-BM path and pick this
+	// clusteraid's CreateVSwitch into the pure-BM path and pick this
 	// up automatically.
 	assert.Contains(t, general, "vSwitch:")
 	assert.Contains(t, general, "name: bm-acme-vswitch")
@@ -119,7 +119,7 @@ func TestRenderHetznerBareMetalWorkload(t *testing.T) {
 	// public-NIC lockdown knobs; see docs/architecture/hetzner-bare-metal-network-surface.md.
 	// Note: allowPublic is not rendered into the CCNP (publicPorts is fixed
 	// in the chart) — the field is preserved for operators to migrate to the
-	// chart overlay; kubeaid-cli warns at parse time if it is non-empty.
+	// chart overlay; clusteraid warns at parse time if it is non-empty.
 	assert.Contains(t, general, "firewall:")
 	assert.Contains(t, general, "allowSshFrom: []")
 	assert.Contains(t, general, "allowPublic: []")

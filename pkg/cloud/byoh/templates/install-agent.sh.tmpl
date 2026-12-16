@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Installs the Platform9 BYOH agent, the way `byohctl onboard --bootstrap-kubeconfig` does,
-# without byohctl's Platform9 login: the bootstrap kubeconfig comes from kubeaid-cli.
-# Rendered by kubeaid-cli (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
+# without byohctl's Platform9 login: the bootstrap kubeconfig comes from clusteraid.
+# Rendered by clusteraid (pkg/cloud/byoh) and piped to `bash -s` as root over SSH.
 set -Eeuo pipefail
 
 fail() {
-  echo "kubeaid-cli: $*" >&2
+  echo "clusteraid: $*" >&2
   exit 1
 }
 
@@ -69,4 +69,4 @@ imgpkg pull -i "{{ .AgentBundle }}" -o "${bundle}" >/dev/null
 apt_get install -y -q --reinstall "${bundle}/pf9-byohost-agent.deb"
 
 systemctl is-active --quiet pf9-byohost-agent || fail "pf9-byohost-agent didn't start: see /var/log/pf9/byoh/byoh-agent.log"
-echo "kubeaid-cli: BYOH agent installed"
+echo "clusteraid: BYOH agent installed"

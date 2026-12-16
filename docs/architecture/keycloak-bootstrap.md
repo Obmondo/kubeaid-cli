@@ -2,7 +2,7 @@
 
 > Companion to [netbird-vpn-architecture.md](./netbird-vpn-architecture.md).
 > That doc covers what NetBird + Keycloak give end users; this one covers
-> *how* `kubeaid-cli cluster bootstrap` provisions (or wires up) Keycloak's realm
+> *how* `clusteraid cluster bootstrap` provisions (or wires up) Keycloak's realm
 > + clients on a VPN cluster, and how workload clusters join that Keycloak.
 
 > **Update (v0.29.6):** the kube-apiserver OIDC integration described in parts of this doc — the `--authentication-config` / `AuthenticationConfiguration` delivery, `apiServer.oidc`, `kubelogin` for cluster access, and the Obmondo multi-issuer / session-timeout designs — was **removed**. No cluster's kube-apiserver trusts an OIDC issuer anymore; cluster access is now via the NetBird **clusterProxy** (see [`post-bootstrap.md`](../setup/post-bootstrap.md) and [`netbird-vpn-architecture.md`](./netbird-vpn-architecture.md)). Keycloak remains **only** as NetBird's SSO IdP. The Keycloak realm/client provisioning below (realm, `netbird-client`, `netbird-backend`, the `groups`/`api` scopes) is still current; the kube-apiserver-auth sections are retained as historical design context.
@@ -10,9 +10,9 @@
 VPN clusters can run in either of two Keycloak modes, set via
 `cluster.keycloak.mode` in `general.yaml`:
 
-| mode | what kubeaid-cli does | who runs Keycloak |
+| mode | what clusteraid does | who runs Keycloak |
 |---|---|---|
-| `managed` | installs Keycloak via the keycloakx chart, generates the admin password, runs the gocloak realm reconciler post-sync | this cluster (kubeaid-cli) |
+| `managed` | installs Keycloak via the keycloakx chart, generates the admin password, runs the gocloak realm reconciler post-sync | this cluster (clusteraid) |
 | `external` | configures kube-apiserver / NetBird Mgmt to trust an existing Keycloak; the realm + clients must be set up by hand before bootstrap | operator (somewhere else) |
 
 Most of this doc covers managed mode — that's the path most operators
@@ -22,7 +22,7 @@ own Keycloak.
 
 ## What this design has to do
 
-When a customer runs `kubeaid-cli cluster bootstrap` against `cluster.type=vpn` with managed Keycloak:
+When a customer runs `clusteraid cluster bootstrap` against `cluster.type=vpn` with managed Keycloak:
 
 1. Stand Keycloak up on the cluster (the existing [`keycloakx`](https://github.com/Obmondo/KubeAid/tree/master/argocd-helm-charts/keycloakx) Helm chart) backed by CloudNativePG.
 2. Create a realm named after the customer's domain, populated with NetBird's OIDC clients and a `kubernetes-<vpn-cluster>` client for kubelogin.
@@ -30,7 +30,7 @@ When a customer runs `kubeaid-cli cluster bootstrap` against `cluster.type=vpn` 
 
 When workload clusters join later, they get their own `kubernetes-<cluster>` client added to the same realm — without re-running anything against the Keycloak install.
 
-## The decision: `kubeaid-cli` + `gocloak`
+## The decision: `clusteraid` + `gocloak`
 
 Several alternatives were considered:
 
@@ -40,7 +40,7 @@ Several alternatives were considered:
 - **A community Keycloak resource operator** — none currently maintained that match the requirements.
 - **`kubeaid-agent` calling Keycloak admin API** — would put admin credentials in an in-cluster pod 24/7 and expand the agent's blast radius.
 
-**The chosen path: `kubeaid-cli` calls Keycloak admin API directly using [`Nerzal/gocloak`](https://github.com/Nerzal/gocloak).** kubeaid-cli runs on the operator's machine, not in-cluster — admin credentials live in process memory only during the bootstrap operation. No operator, no CRDs, no Crossplane. Fits the existing pattern where kubeaid-cli orchestrates bootstrap by calling external APIs (Hetzner, AWS, Kubernetes).
+**The chosen path: `clusteraid` calls Keycloak admin API directly using [`Nerzal/gocloak`](https://github.com/Nerzal/gocloak).** clusteraid runs on the operator's machine, not in-cluster — admin credentials live in process memory only during the bootstrap operation. No operator, no CRDs, no Crossplane. Fits the existing pattern where clusteraid orchestrates bootstrap by calling external APIs (Hetzner, AWS, Kubernetes).
 
 ## What gets created in the realm
 
@@ -48,9 +48,9 @@ Several alternatives were considered:
 
 | Resource | Purpose |
 |---|---|
-| `Realm <derived>` | Named after the customer's domain; e.g. `keycloak.vpn.acme.com → acme`. Derived in `kubeaid-cli` via `golang.org/x/net/publicsuffix.EffectiveTLDPlusOne` so multi-part TLDs (`.co.uk`) resolve correctly. User can override `cluster.keycloak.realm`. |
+| `Realm <derived>` | Named after the customer's domain; e.g. `keycloak.vpn.acme.com → acme`. Derived in `clusteraid` via `golang.org/x/net/publicsuffix.EffectiveTLDPlusOne` so multi-part TLDs (`.co.uk`) resolve correctly. User can override `cluster.keycloak.realm`. |
 | `Client netbird-client` (PUBLIC, PKCE) | Browser-based SSO for NetBird's UI / mesh login. |
-| `Client netbird-backend` (CONFIDENTIAL, `serviceAccountsEnabled: true`) | NetBird Mgmt uses this client's secret AND its auto-generated service-account user for admin-style calls (looking up users, checking group membership). The client secret is **pre-generated by `kubeaid-cli`** and *set* on the client at create time (gocloak's `Client.Secret` field) — not auto-generated by Keycloak. Lets `kubeaid-cli` write the SealedSecret to kubeaid-config in the same git push. The service-account user replaces a dedicated `netbird` user that the peer's composition created. |
+| `Client netbird-backend` (CONFIDENTIAL, `serviceAccountsEnabled: true`) | NetBird Mgmt uses this client's secret AND its auto-generated service-account user for admin-style calls (looking up users, checking group membership). The client secret is **pre-generated by `clusteraid`** and *set* on the client at create time (gocloak's `Client.Secret` field) — not auto-generated by Keycloak. Lets `clusteraid` write the SealedSecret to kubeaid-config in the same git push. The service-account user replaces a dedicated `netbird` user that the peer's composition created. |
 | `Client kubernetes-<vpn-cluster>` (PUBLIC, PKCE) | Still created, but **vestigial (v0.29.6)** — nothing consumes its OIDC tokens. VPN-cluster kube-api access is via the NetBird clusterProxy, not `kubelogin`. |
 | `ClientScope api` | Standardised scope assigned to each client. |
 | `ClientDefaultScopes` (×3) | Each client gets `profile, email, roles, web-origins, api`. |
@@ -74,9 +74,9 @@ One additional resource added to the parent VPN cluster's realm:
 
 The `kubeaid/argocd-helm-charts/keycloakx` chart already does everything we need: Keycloak Deployment, dependent CNPG `Cluster` CR (rendered via `kubeaid-addons/templates/postgresql-cluster.yaml`), ingress hooks, monitoring probes. No new chart, no Keycloak-Operator switch, no Helm hook to add.
 
-### Run-once secrets: pre-generated by `kubeaid-cli`, single git push
+### Run-once secrets: pre-generated by `clusteraid`, single git push
 
-All run-once values needed by Phase 0 are generated by `kubeaid-cli` upfront, in process memory on the operator's laptop, before anything is pushed to kubeaid-config:
+All run-once values needed by Phase 0 are generated by `clusteraid` upfront, in process memory on the operator's laptop, before anything is pushed to kubeaid-config:
 
 - Keycloak admin password (32 bytes random)
 - `netbird-backend` client secret (32 bytes random — *set* on the Keycloak client during reconcile, not auto-generated by Keycloak)
@@ -84,24 +84,24 @@ All run-once values needed by Phase 0 are generated by `kubeaid-cli` upfront, in
 
 Two delivery paths, by chart convention:
 
-1. **`keycloak-admin` Secret** — keycloakx chart references this directly via `secretKeyRef{name: keycloak-admin, key: KEYCLOAK_PASSWORD}` in the Pod env. `kubeaid-cli` `kubectl apply`s it to the main cluster *before* keycloakx syncs. Fast first-deploy without a sealed-secrets round-trip.
-2. **`netbird` Secret** (with all the IDP/TURN/RELAY/etc. keys) — netbird chart references via `envFromSecret: netbird/<key>` (resolved by chart templates to `secretKeyRef{name: netbird, key: <key>}`). `kubeaid-cli` writes a SealedSecret named `netbird` into kubeaid-config; sealed-secrets-controller materialises the in-cluster Secret on sync.
+1. **`keycloak-admin` Secret** — keycloakx chart references this directly via `secretKeyRef{name: keycloak-admin, key: KEYCLOAK_PASSWORD}` in the Pod env. `clusteraid` `kubectl apply`s it to the main cluster *before* keycloakx syncs. Fast first-deploy without a sealed-secrets round-trip.
+2. **`netbird` Secret** (with all the IDP/TURN/RELAY/etc. keys) — netbird chart references via `envFromSecret: netbird/<key>` (resolved by chart templates to `secretKeyRef{name: netbird, key: <key>}`). `clusteraid` writes a SealedSecret named `netbird` into kubeaid-config; sealed-secrets-controller materialises the in-cluster Secret on sync.
 
 Pre-generating up front — particularly the `netbird-backend` client secret, which gocloak passes to Keycloak via the `Client.Secret` field on `CreateClient` — means the SealedSecret in kubeaid-config and the Keycloak client end up with the same value in **one** git push. No second push to capture-and-write a Keycloak-auto-generated value.
 
-`kubeaid-cli` keeps all generated values in process memory for the gocloak admin login + reconcile that follow in the same run, then drops them on exit. On re-runs the existing in-cluster Secrets are read back; new values are generated only if missing (idempotent).
+`clusteraid` keeps all generated values in process memory for the gocloak admin login + reconcile that follow in the same run, then drops them on exit. On re-runs the existing in-cluster Secrets are read back; new values are generated only if missing (idempotent).
 
 None of these are in the customer's `secrets.yaml` (which is local-only and holds customer-owned credentials). All are backed up via the existing sealed-secrets backup CronJob → DR bucket (`pkg/core/bootstrap_cluster.go` already triggers this; `constants.CRONJobNameBackupSealedSecrets`).
 
 ### Admin API access: port-forward, not public URL
 
-Matches `pkg/utils/kubernetes/argo.go`'s `NewArgoCDClient` pattern at line 210 (which port-forwards to `argocd-server`). `kubeaid-cli` opens a port-forward to the keycloakx Service on port 8080 and points gocloak at `http://localhost:<forwarded-port>`. Avoids depending on Traefik / cert-manager / DNS being up during the bootstrap window — port-forward needs only the Keycloak Pod and Service. Keeps admin traffic off the public LB.
+Matches `pkg/utils/kubernetes/argo.go`'s `NewArgoCDClient` pattern at line 210 (which port-forwards to `argocd-server`). `clusteraid` opens a port-forward to the keycloakx Service on port 8080 and points gocloak at `http://localhost:<forwarded-port>`. Avoids depending on Traefik / cert-manager / DNS being up during the bootstrap window — port-forward needs only the Keycloak Pod and Service. Keeps admin traffic off the public LB.
 
-The public `https://<keycloak-dns>/` URL stays in use for kubelogin and end-user browsers — it's just not in the `kubeaid-cli` admin path.
+The public `https://<keycloak-dns>/` URL stays in use for kubelogin and end-user browsers — it's just not in the `clusteraid` admin path.
 
 ### Reconciliation: idempotent, on-demand, not continuous
 
-Every `Reconcile<Resource>` function follows the pattern *read; if missing, create; if present, no-op or update*. Re-running `kubeaid-cli cluster bootstrap` is safe and converges. No continuous in-cluster reconciler — drift via direct Keycloak UI edits is not auto-corrected. Acceptable because operators are the only authorised mutators of Keycloak state at Obmondo's scale; if drift becomes a problem, a CronJob running `kubeaid-cli reconcile-keycloak` on a schedule can be added later.
+Every `Reconcile<Resource>` function follows the pattern *read; if missing, create; if present, no-op or update*. Re-running `clusteraid cluster bootstrap` is safe and converges. No continuous in-cluster reconciler — drift via direct Keycloak UI edits is not auto-corrected. Acceptable because operators are the only authorised mutators of Keycloak state at Obmondo's scale; if drift becomes a problem, a CronJob running `clusteraid reconcile-keycloak` on a schedule can be added later.
 
 ### kube-apiserver `--authentication-config`: delivered via CAPI files
 
@@ -116,15 +116,15 @@ The trade-off: rolling-update latency (~10-15 min on a 3-node HA control plane; 
 2. Create + setup k3d management cluster
 3. CAPI provisions main (Hetzner) cluster
 
-4. kubeaid-cli generates ALL run-once secrets in process memory:
+4. clusteraid generates ALL run-once secrets in process memory:
      - keycloak-admin password
      - netbird-backend client secret  (pre-generated; SET on Keycloak in step 11)
      - DATASTORE_ENCRYPTION_KEY, RELAY_PASSWORD, TURN_SERVER_PASSWORD, ...
 
-5. kubeaid-cli kubectl-applies Secret keycloak-admin on main cluster
+5. clusteraid kubectl-applies Secret keycloak-admin on main cluster
    (chart references it directly via secretKeyRef)
 
-6. kubeaid-cli writes ONCE to kubeaid-config (single git push):
+6. clusteraid writes ONCE to kubeaid-config (single git push):
      - SealedSecret "netbird"   (with all the IDP/TURN/RELAY/etc. keys
                                   including the pre-generated client secret)
      - argocd-apps/values-cloudnative-pg.yaml
@@ -135,7 +135,7 @@ The trade-off: rolling-update latency (~10-15 min on a 3-node HA control plane; 
                                               Postgres via kubeaid-addons)
    git commit + push (SINGLE PUSH)
 
-7. kubeaid-cli syncs apps in dependency order (not relying on ArgoCD waves):
+7. clusteraid syncs apps in dependency order (not relying on ArgoCD waves):
      a. cnpg                 → CNPG operator running
      b. sealed-secrets       → SealedSecret "netbird" decrypted, in-cluster
                                 Secret "netbird" exists with all keys
@@ -167,7 +167,7 @@ The trade-off: rolling-update latency (~10-15 min on a 3-node HA control plane; 
 12. Probe http://localhost:<fwd>/realms/<derived>/.well-known/openid-configuration
     (the new realm is reachable)
 
-13. kubeaid-cli syncs the netbird ArgoCD app (the single-chart NetBird stack
+13. clusteraid syncs the netbird ArgoCD app (the single-chart NetBird stack
     that includes Mgmt, Signal, Relay, Dashboard, coturn, Postgres):
       Cluster netbird-pgsql up (via kubeaid-addons postgresql-cluster template)
       NetBird pods start; envFromSecret resolves IDP_CLIENT_MGMT_SECRET et al.
@@ -203,7 +203,7 @@ The trade-off: rolling-update latency (~10-15 min on a 3-node HA control plane; 
 
 When the operator already runs Keycloak elsewhere (corporate IdP,
 existing SSO instance), set `cluster.keycloak.mode: external` in
-`general.yaml`. kubeaid-cli still installs the surrounding stack — cnpg
+`general.yaml`. clusteraid still installs the surrounding stack — cnpg
 (for NetBird's Postgres), traefik, the LE ClusterIssuer, the netbird +
 netbird-turn-credentials SealedSecrets, the NetBird Mgmt + Signal +
 Relay + Dashboard + Coturn ArgoCD app — but skips everything that
@@ -236,7 +236,7 @@ audience mapper, and the `view-users` role grant on
 `netbird-backend`'s service account — i.e. exactly what the gocloak
 reconciler creates in managed mode.
 
-### Configuring kubeaid-cli for external mode
+### Configuring clusteraid for external mode
 
 In `general.yaml`:
 
@@ -252,7 +252,7 @@ cluster:
     dns: netbird.vpn.acme.com  # NetBird Mgmt's public DNS (this cluster)
 ```
 
-In `secrets.yaml` — kubeaid-cli has no way to mint or look up the
+In `secrets.yaml` — clusteraid has no way to mint or look up the
 client secret in an external Keycloak, so the operator hands it over:
 
 ```yaml
@@ -266,7 +266,7 @@ can't talk to Keycloak" failure mode.
 
 ### Phase 0 differences
 
-Steps 4-12 of the managed-mode sequence collapse: kubeaid-cli skips
+Steps 4-12 of the managed-mode sequence collapse: clusteraid skips
 the keycloakx app render, the admin Secret, the port-forward to the
 in-cluster Keycloak, and the gocloak Reconcile* calls. Step 6's git
 push still goes out (with the netbird SealedSecret using the
@@ -278,16 +278,16 @@ against the external Keycloak.
 
 Identical to managed mode in shape — the workload cluster's kube-apiserver
 trusts the same external Keycloak issuer URL set in `apiServer.oidc`.
-kubeaid-cli does NOT port-forward into the parent's Keycloak; the
+clusteraid does NOT port-forward into the parent's Keycloak; the
 operator instead creates the workload's `kubernetes-<cluster>` OIDC
 client manually in their external Keycloak (per the realm-prerequisites
 doc) before running the workload bootstrap.
 
-## Phase 2 — User onboarding (operator-driven, no `kubeaid-cli` code)
+## Phase 2 — User onboarding (operator-driven, no `clusteraid` code)
 
 ```
 1. Operator → https://<keycloak-dns>/admin
-   logs in as `admin` with the password kubeaid-cli generated in Phase 0
+   logs in as `admin` with the password clusteraid generated in Phase 0
 2. Create user (e.g. alice@acme.com), or — if upstream IdP federation is on —
    the user signs in via Google/Azure once and is auto-created
 3. Assign Keycloak group(s):
@@ -307,7 +307,7 @@ For the operator's own first onboarding: log in as `admin` once, create your own
 
 ## Implementation surface
 
-The plan is implemented entirely in this repo (`kubeaid-cli`); the `kubeaid` chart repo needs no changes.
+The plan is implemented entirely in this repo (`clusteraid`); the `kubeaid` chart repo needs no changes.
 
 ### New code
 
@@ -337,7 +337,7 @@ The work ships as a stack of small PRs:
 |---|---|---|
 | 1 | `feat/keycloak-config-schema` | Schema + parser defaults for `cluster.keycloak.{mode,dns,realm,groups}`. Realm derivation + validation. No bootstrap behaviour change. |
 | 2 | `feat/keycloak-argocd-apps` | Conditional ArgoCD app rendering for `keycloakx` + `cloudnative-pg`. Bootstrap renders them; ArgoCD syncs them; Keycloak comes up. Still no realm/client management. |
-| 3 | `feat/keycloak-admin-secret-bootstrap` | `kubeaid-cli` pre-creates the `keycloak-admin` Secret so the chart finds it on first sync. Idempotent. |
+| 3 | `feat/keycloak-admin-secret-bootstrap` | `clusteraid` pre-creates the `keycloak-admin` Secret so the chart finds it on first sync. Idempotent. |
 | 4 | `feat/keycloak-reconciler` | The `pkg/keycloak/` package itself: gocloak-driven `Reconcile*` functions, unit-tested via `httptest.NewServer`. No bootstrap-pipeline integration yet. |
 | 5 | `feat/oidc-render-auth-config` | Switch `pkg/config/parser/oidc.go` to render `--authentication-config` YAML instead of `--oidc-*` flags. Reuses existing `OIDCConfig` schema. |
 | 6 | `feat/keycloak-bootstrap-integration` | Wire the reconciler into `BootstrapCluster`: port-forward, login, reconcile NetBird's resources, capture the client secret. |
@@ -348,8 +348,8 @@ The work ships as a stack of small PRs:
 - **Multi-issuer kube-apiserver auth (Obmondo SRE access).** When `obmondo.monitoring: true`, the AuthenticationConfiguration gains a second `jwt:` entry trusting Obmondo's Keycloak realm in addition to the customer's. Trust lives only on kube-apiserver — no IdP federation, no second login button on customer's login screen. Setting `obmondo.monitoring: false` removes it via the same render-and-redeploy path. Customer or Obmondo can flip the switch; same code path either way.
 - **Customer session-timeout enforcement on Obmondo SRE tokens** (raised by the security team for ISO 27001 A.9). AuthenticationConfiguration's `claimValidationRules` (CEL) can reject Obmondo-issued tokens older than a customer-configured cap regardless of Obmondo's Keycloak settings. Customer enforcement is at acceptance, not issuance.
 - **Upstream IdP federation in Keycloak** (Google / Azure / Okta as upstream IdPs in the customer realm). gocloak's `IdentityProvider` methods cover this; expose a `cluster.keycloak.upstreamIdP` field and reconcile.
-- **Operator's first realm user via CLI**. Currently operator clicks through Keycloak admin UI; could be a `kubeaid-cli` subcommand (or prompt step) that creates the user via gocloak.
-- **Drift correction**. If continuous reconciliation is needed (e.g. customers manually editing Keycloak via UI), wrap `kubeaid-cli reconcile-keycloak` in a CronJob. No new operators.
+- **Operator's first realm user via CLI**. Currently operator clicks through Keycloak admin UI; could be a `clusteraid` subcommand (or prompt step) that creates the user via gocloak.
+- **Drift correction**. If continuous reconciliation is needed (e.g. customers manually editing Keycloak via UI), wrap `clusteraid reconcile-keycloak` in a CronJob. No new operators.
 
 ## Reference
 

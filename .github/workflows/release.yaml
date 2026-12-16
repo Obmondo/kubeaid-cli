@@ -65,8 +65,8 @@ jobs:
           body_path: GITHUB_CHANGELOG.md
           tag_name: ${{ github.ref_name }}
 
-  build_and_publish_kubeaid_cli_binaries:
-    name: Build and publish KubeAid CLI binaries
+  build_and_publish_clusteraid_binaries:
+    name: Build and publish ClusterAid binaries
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

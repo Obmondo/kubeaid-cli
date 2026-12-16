@@ -13,10 +13,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/keycloak"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/keycloak"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 )
 
 // Tunables for reconcileNetBirdInKeycloak's login → reconcile retry.
@@ -34,7 +34,7 @@ var (
 // reconcileNetBirdInKeycloak runs the Keycloak admin-API pass against
 // the freshly-synced Keycloak: wait for keycloakx to be Healthy, log
 // in as admin against the cluster's public Keycloak DNS using the
-// password kubeaid-cli rendered into the keycloak-admin Secret, then
+// password clusteraid rendered into the keycloak-admin Secret, then
 // materialise NetBird's realm-side resources via gocloak.
 //
 // Runs as the keycloakx after-sync hook — before the netbird app
@@ -164,7 +164,7 @@ func readSecretValue(
 // readSecretValueOrEmpty is readSecretValue but returns "" instead
 // of an error when the cluster, Secret, or key is missing.
 //
-// Use case: kubeaid-cli's template-render path runs both pre- and
+// Use case: clusteraid's template-render path runs both pre- and
 // post-bootstrap. On the very first render the cluster doesn't
 // exist yet, on a re-render the Secret may exist with the key
 // already populated by an earlier post-sync patch step. Returning

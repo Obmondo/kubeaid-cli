@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 // newFakeClient returns a controller-runtime fake client with apps/v1

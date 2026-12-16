@@ -185,6 +185,6 @@ comments, and the `general.go` `DNSZone` "`<cluster>.local` default" claim
 
 ## Repos
 
-- **kubeaid-cli** (this branch): `pkg/config/prompt/` (new workload join form +
+- **clusteraid** (this branch): `pkg/config/prompt/` (new workload join form +
   gate, lockdown form slimmed, state plumbing), `general.yaml.tmpl` block guard,
   `PromptedConfig` field + helper, tests + fixtures.

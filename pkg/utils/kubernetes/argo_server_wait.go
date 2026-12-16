@@ -12,7 +12,7 @@ import (
 	appsV1 "k8s.io/api/apps/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 var argoCDServerPollInterval = 10 * time.Second

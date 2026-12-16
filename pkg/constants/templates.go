@@ -7,7 +7,7 @@ const TemplateNameStoragePlanExecutor = "templates/storage-plan-executor.sh.tmpl
 
 // TemplateNameGeneralConfig renders the operator's raw general.yaml into the cluster dir of
 // the KubeAid Config repository - the source of truth every other rendered file derives from.
-const TemplateNameGeneralConfig = "kubeaid-cli.general.yaml.tmpl"
+const TemplateNameGeneralConfig = "clusteraid.general.yaml.tmpl"
 
 // Common template names.
 var (
@@ -358,7 +358,7 @@ const CertManagerCloudflareAPITokenSecretTemplateName = "sealed-secrets/cert-man
 const NetBirdOperatorAPIKeySecretTemplateName = "sealed-secrets/netbird/netbird-mgmt-api-key.yaml.tmpl"
 
 // HCloud Floating IP controller (cbeneke/hcloud-fip-controller).
-// Rendered only on a multi-CP HCloud VPN cluster, where kubeaid-cli
+// Rendered only on a multi-CP HCloud VPN cluster, where clusteraid
 // provisions a Coturn Floating IP: the controller keeps that IP attached
 // to the active control-plane node so NetBird Coturn (host-network
 // STUN/TURN) survives CP failures at a stable public IP. The values
@@ -376,7 +376,7 @@ var HCloudFIPControllerTemplateNames = []string{
 const HCloudFIPControllerTokenSecretTemplateName = "sealed-secrets/hcloud-fip-controller/token.yaml.tmpl"
 
 // Managed-Keycloak template names. Included only when
-// cluster.type=vpn AND cluster.keycloak.mode=managed — kubeaid-cli
+// cluster.type=vpn AND cluster.keycloak.mode=managed — clusteraid
 // installs Keycloak via the keycloakx Helm chart on this cluster.
 // Backed by CNPG Postgres; ingress exposes cluster.keycloak.dns
 // publicly so kubelogin and end-users can reach the realm endpoints.
@@ -386,7 +386,7 @@ var KeycloakManagedNonSecretTemplateNames = []string{
 	"argocd-apps/values-keycloakx.yaml.tmpl",
 }
 
-// Managed-Keycloak SealedSecrets — only when kubeaid-cli installs
+// Managed-Keycloak SealedSecrets — only when clusteraid installs
 // Keycloak itself. Seeds Keycloak's initial admin password
 // (consumed by the keycloakx chart's pre-install hook).
 var KeycloakManagedSecretTemplateNames = []string{
@@ -397,7 +397,7 @@ var KeycloakManagedSecretTemplateNames = []string{
 //   - netbird: holds every credential the NetBird Helm chart's
 //     envFromSecret block references — OIDC client IDs/secret,
 //     datastoreEncryptionKey, relayPassword, stun/turn server URLs,
-//     turn user/password. kubeaid-cli pre-generates the random
+//     turn user/password. clusteraid pre-generates the random
 //     keys and read-or-generates them on re-runs so the same value
 //     stays put across bootstraps. The OIDC client secret is the
 //     same plaintext ReconcileNetBird passes to Keycloak when

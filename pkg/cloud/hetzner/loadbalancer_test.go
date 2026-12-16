@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 //nolint:dupl
@@ -145,7 +145,7 @@ func TestLbHasLabelSelectorTarget(t *testing.T) {
 // operators actually hit:
 //   - fresh LB (no service, no target) → both AddService + AddLabelSelectorTarget
 //     are called.
-//   - re-run on a kubeaid-cli-wired LB → both calls skipped.
+//   - re-run on a clusteraid-wired LB → both calls skipped.
 //   - half-wired (service exists, target missing — or vice versa) → only the
 //     missing one is added.
 //   - AddService API error → surfaces; AddLabelSelectorTarget API error → surfaces.

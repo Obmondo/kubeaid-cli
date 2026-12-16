@@ -16,10 +16,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 )
 
 // Records the questions asked, answering each with answer.
@@ -386,7 +386,7 @@ func TestKeptK3DMessages(t *testing.T) {
 			name:       "declined: delete management deletes it later",
 			k3dName:    "mgmt-acme",
 			deletion:   k3dDeletion{outcome: k3dKept, reason: ""},
-			wantNote:   "Kept k3d mgmt-acme. `kubeaid-cli cluster delete management` deletes it.",
+			wantNote:   "Kept k3d mgmt-acme. `clusteraid cluster delete management` deletes it.",
 			wantReport: "Didn't delete k3d mgmt-acme. Nothing was deleted.",
 		},
 		{
@@ -394,7 +394,7 @@ func TestKeptK3DMessages(t *testing.T) {
 			k3dName:  "mgmt-blue",
 			deletion: k3dDeletion{outcome: k3dKept, reason: "there's no terminal to ask on, and --yes wasn't set"},
 			wantNote: "Kept k3d mgmt-blue: there's no terminal to ask on, and --yes wasn't set. " +
-				"`kubeaid-cli cluster delete management --management-cluster-name mgmt-blue` deletes it.",
+				"`clusteraid cluster delete management --management-cluster-name mgmt-blue` deletes it.",
 			wantReport: "Didn't delete k3d mgmt-blue: there's no terminal to ask on, and --yes wasn't set. Nothing was deleted.",
 		},
 		{
@@ -508,7 +508,7 @@ func TestOfferToDeleteK3DFiles(t *testing.T) {
 			name:     "k3d was gone, and the main cluster doesn't answer",
 			outcome:  k3dAbsent,
 			main:     sideErr,
-			wantKept: "kubeaid-cli can't tell whether the main cluster has the Cluster acme, so k3d may have had the only copy of its Cluster API objects.",
+			wantKept: "clusteraid can't tell whether the main cluster has the Cluster acme, so k3d may have had the only copy of its Cluster API objects.",
 		},
 		{
 			name:     "k3d was gone, and the main cluster doesn't have the Cluster",
@@ -538,7 +538,7 @@ func TestOfferToDeleteK3DFiles(t *testing.T) {
 			if tc.wantKept != "" {
 				assert.Equal(t, []string{
 					"Kept the kubeconfigs and config of k3d mgmt-acme, which is gone:\n" + tc.wantKept +
-						"\nWhile they're here, kubeaid-cli stops rather than create acme anew next to its machines:" +
+						"\nWhile they're here, clusteraid stops rather than create acme anew next to its machines:" +
 						"\nsee " + moveRecoveryDoc + "#k3d-is-gone",
 				}, notes)
 				assert.FileExists(t, paths.host)
@@ -569,7 +569,7 @@ func TestOfferToDeleteUnreachableMainKubeconfig(t *testing.T) {
 		wantDeleted bool
 	}{
 		{name: "the main cluster answers", main: sideActive, hasTerminal: true},
-		{name: "the main cluster answers, with a Cluster API kubeaid-cli can't read", main: sideOtherVersion, hasTerminal: true},
+		{name: "the main cluster answers, with a Cluster API clusteraid can't read", main: sideOtherVersion, hasTerminal: true},
 		{
 			name:        "the main cluster doesn't answer: asked on a terminal",
 			main:        sideErr,
@@ -636,13 +636,13 @@ func TestDeleteClusterStopsBeforeDeleting(t *testing.T) {
 		{
 			name:       "not a Cluster API cluster",
 			provider:   constants.CloudProviderBareMetal,
-			wantReport: "kubeaid-cli deletes only clusters it provisions with Cluster API, and acme is a bare-metal cluster.",
+			wantReport: "clusteraid deletes only clusters it provisions with Cluster API, and acme is a bare-metal cluster.",
 		},
 		{
 			name:       "a local cluster",
 			provider:   constants.CloudProviderLocal,
 			args:       DeleteClusterArgs{ManagementClusterName: "kind-acme", Yes: false},
-			wantReport: "`kubeaid-cli cluster delete management --management-cluster-name kind-acme` deletes it.",
+			wantReport: "`clusteraid cluster delete management --management-cluster-name kind-acme` deletes it.",
 		},
 		{
 			name:       "--management-cluster-name names another k3d than the cluster's",
@@ -662,7 +662,7 @@ func TestDeleteClusterStopsBeforeDeleting(t *testing.T) {
 			name:         "pivoted, and k3d is gone",
 			provider:     constants.CloudProviderHetzner,
 			pivot:        pivotOf(sideMissing, sideActive, kubernetes.PivotStatePivoted),
-			wantReport:   "If k3d is gone, create it with `kubeaid-cli devenv create`, then run `" + testRerunCommand + "` again",
+			wantReport:   "If k3d is gone, create it with `clusteraid devenv create`, then run `" + testRerunCommand + "` again",
 			unwantReport: "docker start",
 		},
 		{
@@ -670,7 +670,7 @@ func TestDeleteClusterStopsBeforeDeleting(t *testing.T) {
 			provider: constants.CloudProviderHetzner,
 			pivot:    pivotOf(sideErr, sideActive, kubernetes.PivotStatePivoted),
 			wantReport: "docker start $(docker ps -aq --filter label=k3d.cluster=mgmt-acme)" +
-				"\n  If k3d is gone, create it with `kubeaid-cli devenv create`",
+				"\n  If k3d is gone, create it with `clusteraid devenv create`",
 		},
 		{
 			name:     "not pivoted, and k3d doesn't answer",
@@ -798,7 +798,7 @@ func TestCleanUpK3DAfterDeletingTheMainCluster(t *testing.T) {
 
 		notes := cleanUpK3D(context.Background(), c, "mgmt-acme")
 
-		assert.Equal(t, []string{"Kept k3d mgmt-acme. `kubeaid-cli cluster delete management` deletes it."}, notes)
+		assert.Equal(t, []string{"Kept k3d mgmt-acme. `clusteraid cluster delete management` deletes it."}, notes)
 		assert.Empty(t, calls.deleted)
 		assert.Len(t, recorded.asked, 1)
 		assert.FileExists(t, paths.host)
@@ -864,7 +864,7 @@ func TestDeleteManagementClusterAsksAboutTheMainClusterFirst(t *testing.T) {
 		{
 			name:      "the main cluster may only be unreachable: k3d's files are kept",
 			wantAsked: 1,
-			wantOut:   "kubeaid-cli can't tell whether the main cluster has the Cluster acme, so k3d may have had the only copy of its Cluster API objects.",
+			wantOut:   "clusteraid can't tell whether the main cluster has the Cluster acme, so k3d may have had the only copy of its Cluster API objects.",
 		},
 	}
 

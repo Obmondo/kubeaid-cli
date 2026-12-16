@@ -14,8 +14,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/lipgloss/table"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // K8sProfile is one row of the K8s version picker — a positioned

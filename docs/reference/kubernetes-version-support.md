@@ -7,7 +7,7 @@ Every `cluster` command validates the Kubernetes version in `general.yaml`. It m
   into the binary (refresh it with `make fetch-k8s-eol`);
 - be **`v1.35` or newer**, and **within the range supported for your provider**:
 
-| KubeAid CLI | AWS · Azure · Hetzner (Cluster API) | Bare metal (KubeOne, deprecated) |
+| ClusterAid | AWS · Azure · Hetzner (Cluster API) | Bare metal (KubeOne, deprecated) |
 |---|---|---|
 | `v0.34.x` | `v1.35` – `v1.37` | `v1.35` – `v1.36` |
 | `v0.31.11` – `v0.33.x` | `v1.32` – `v1.36` | `v1.34` – `v1.36` |
@@ -29,7 +29,7 @@ one minor at a time. Before `v0.34.0`, every command refused an end-of-life vers
   stops at `v1.36`.
 - **BYOH** — exactly the patch versions Platform9 publishes a Kubernetes bundle for, per
   Ubuntu release (`quay.io/platform9/byoh-bundle-ubuntu_<os>_x86-64_k8s:<version>`). In December 2026,
-  within the `v1.35`+ range kubeaid-cli accepts: 22.04 `v1.35.6`, `v1.36.5`; 24.04 `v1.35.6`, `v1.35.11`,
+  within the `v1.35`+ range clusteraid accepts: 22.04 `v1.35.6`, `v1.36.5`; 24.04 `v1.35.6`, `v1.35.11`,
   `v1.36.5`, `v1.36.7`; 26.04 `v1.35.11`, `v1.36.7`. Config validation asks the registry and lists the
   versions it has, unless `cloud.byoh.installKubernetes` is `false`.
 - **KubePrometheus** — the newest release compatible with the Kubernetes version, unless

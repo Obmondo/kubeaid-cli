@@ -206,7 +206,7 @@ func TestReconcileClient_Confidential_PreSetSecret(t *testing.T) {
 	got, err := r.ReconcileClient(context.Background(), testRealm, spec)
 	require.NoError(t, err)
 	assert.Equal(t, preSet, got,
-		"pre-set secret must be returned verbatim — kubeaid-cli avoids the second round-trip")
+		"pre-set secret must be returned verbatim — clusteraid avoids the second round-trip")
 	assert.Equal(t, 1, fake.writeCount)
 }
 
@@ -372,5 +372,5 @@ func TestReconcileUser(t *testing.T) {
 
 	require.NoError(t, r.ReconcileUser(context.Background(), testRealm, spec, "initial-pw"))
 	assert.Equal(t, 2, fake.writeCount,
-		"second reconcile must be a no-op — kubeaid-cli does not rotate user passwords")
+		"second reconcile must be a no-op — clusteraid does not rotate user passwords")
 }

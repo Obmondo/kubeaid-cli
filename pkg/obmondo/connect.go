@@ -27,10 +27,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cert"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/cert"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 const (
@@ -347,7 +347,7 @@ func VerifyOnDisk(configsDirectory, certname string) (*WrittenPaths, error) {
 }
 
 // FindOnDisk locates the configuration a previous run fetched for certname,
-// among the per-cluster directories kubeaid-cli writes.
+// among the per-cluster directories clusteraid writes.
 //
 // Scans rather than deriving a path from certname, for the reason in
 // VerifyOnDisk: the certificate's CN is the only reliable link between a

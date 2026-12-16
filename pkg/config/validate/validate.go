@@ -23,7 +23,7 @@ import (
 	validatorV10 "github.com/go-playground/validator/v10"
 	goNonStandardValidators "github.com/go-playground/validator/v10/non-standard/validators"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // StructTags validates generalConfig and secretsConfig against the

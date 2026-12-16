@@ -1,8 +1,8 @@
-# E2E Test Plan for kubeaid-cli
+# E2E Test Plan for clusteraid
 
 ## Overview
 
-E2E tests for kubeaid-cli across four provider targets: Local (K3D), Hetzner, AWS, and Azure. Tests use Go's `testing` package with `//go:build e2e` build tag.
+E2E tests for clusteraid across four provider targets: Local (K3D), Hetzner, AWS, and Azure. Tests use Go's `testing` package with `//go:build e2e` build tag.
 
 ## Directory Structure
 

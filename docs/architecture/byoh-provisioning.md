@@ -11,7 +11,7 @@ Cluster API providers the cluster ends up managing itself.
 
 ## How it works
 
-1. **Host checks.** `kubeaid-cli cluster bootstrap` first SSHes into every host as root and checks
+1. **Host checks.** `clusteraid cluster bootstrap` first SSHes into every host as root and checks
    the Ubuntu release and architecture, cgroup v2, unique host names, `privateAddress`, that the
    hosts reach the bundle registry, and that nothing answers on the control-plane virtual IP. Every
    problem on every host is reported at once.
@@ -20,7 +20,7 @@ Cluster API providers the cluster ends up managing itself.
    address when it's one of this machine's, on every address otherwise (a DNS name, or NAT). ArgoCD
    installs the BYOH controller (KubeAid's `capi-cluster` chart vendors it, in `byoh-system`) and
    the cluster's Cluster API objects.
-3. **Onboarding.** For every host, kubeaid-cli creates a `BootstrapKubeconfig` for the host's name
+3. **Onboarding.** For every host, clusteraid creates a `BootstrapKubeconfig` for the host's name
    and installs Platform9's agent package with it. The agent registers the host as a `ByoHost`
    labelled `kubeaid.io/byoh-pool: <pool>` : `control-plane`, or the node group's name. Hosts whose
    agent already talks to this cluster are skipped, and ones talking to another cluster with no node
@@ -30,10 +30,10 @@ Cluster API providers the cluster ends up managing itself.
 4. **Provisioning.** Cluster API claims hosts from each pool. BYOH installs Kubernetes on them from
    Platform9's bundles and runs kubeadm; kube-vip holds the control-plane endpoint as a virtual IP;
    the first control-plane host installs Cilium.
-5. **Pivot.** kubeaid-cli brings every agent to the controller's version, runs `clusterctl move`, then
+5. **Pivot.** clusteraid brings every agent to the controller's version, runs `clusterctl move`, then
    rehomes every agent to the new cluster (`byohctl rehome`, on its virtual IP) : each host keeps its
    name and node, nothing is reinstalled. From then on the cluster manages itself, and the K3D
-   management cluster can be deleted (`kubeaid-cli cluster delete management`).
+   management cluster can be deleted (`clusteraid cluster delete management`).
 
 `--skip-clusterctl-move` keeps Cluster API on the K3D management cluster instead. The hosts' agents
 then keep talking to it, so this machine has to stay up and reachable from the hosts.
@@ -87,7 +87,7 @@ Every field is described in the [config reference](../reference/config-reference
 ### Upgrades
 
 Bump `cluster.k8sVersion` in `general.yaml` (to a version with a Platform9 bundle) and run
-`kubeaid-cli cluster upgrade`. It brings the agents to the controller's version, pushes the new
+`clusteraid cluster upgrade`. It brings the agents to the controller's version, pushes the new
 version to `values-capi-cluster.yaml` (through the PR workflow unless `--skip-pr-workflow`) and rolls
 it out. BYOH replaces each node, one host at a time : it resets the host and installs the new
 version's bundle on it.
@@ -109,7 +109,7 @@ the control plane, so the rollout always finishes.
 
 ### Adding and removing hosts, kubelet tuning
 
-Edit `general.yaml` and run `kubeaid-cli cluster sync`. It shows the hosts it will add and remove and
+Edit `general.yaml` and run `clusteraid cluster sync`. It shows the hosts it will add and remove and
 asks once (`--yes` skips the question), then :
 
 - onboards the new hosts and raises the replica counts (by default one node per host);
@@ -134,8 +134,8 @@ asks once (`--yes` skips the question), then :
 
 ### Deleting the cluster
 
-`kubeaid-cli cluster delete main` moves Cluster API back to the K3D management cluster (create it
-first with `kubeaid-cli devenv create` if it's gone) and rehomes the agents to it, then deletes the
+`clusteraid cluster delete main` moves Cluster API back to the K3D management cluster (create it
+first with `clusteraid devenv create` if it's gone) and rehomes the agents to it, then deletes the
 cluster. BYOH resets every host and leaves the agent installed, so the hosts can be reused. To take a
 host out for good, run `dpkg --purge pf9-byohost-agent` on it.
 

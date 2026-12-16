@@ -11,9 +11,9 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	gossh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
 )
 
 // gitAuthMode reports which transport-auth construction path
@@ -53,12 +53,12 @@ func gitAuthModeFor(gitConfig config.GitConfig) gitAuthMode {
 	return gitAuthModeAgent
 }
 
-// UsesSSHAgent reports whether kubeaid-cli pushes with the SSH agent rather than a key file.
+// UsesSSHAgent reports whether clusteraid pushes with the SSH agent rather than a key file.
 func UsesSSHAgent(gitConfig config.GitConfig) bool {
 	return gitAuthModeFor(gitConfig) == gitAuthModeAgent
 }
 
-// Returns the Git authentication method which KubeAid CLI will use to interact with the
+// Returns the Git authentication method which ClusterAid will use to interact with the
 // KubeAid Config and / or KubeAid repositories. It stops the run when that fails.
 //
 // The config parser refuses a key file with a passphrase; such keys go through the SSH agent.

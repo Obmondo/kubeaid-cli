@@ -8,8 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/failure"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
 )
 
 func main() {

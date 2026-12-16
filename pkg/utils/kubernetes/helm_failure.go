@@ -20,7 +20,7 @@ import (
 	k8sclientset "k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 const (
@@ -42,7 +42,7 @@ var helmFailureAdvice = []struct {
 	{
 		regexp.MustCompile(`(?i)failed to pull.*(short read|unexpected EOF)`),
 		"An image download is incomplete. For a local install, delete the local cluster, " +
-			"then run bootstrap again with the latest kubeaid-cli.",
+			"then run bootstrap again with the latest clusteraid.",
 	},
 	{
 		regexp.MustCompile(`(?i)no match for platform|exec format error`),

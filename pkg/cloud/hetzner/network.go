@@ -13,8 +13,8 @@ import (
 
 	"github.com/hetznercloud/hcloud-go/hcloud"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 // CreateNetwork creates the Hetzner Network, if it doesn't already exist.

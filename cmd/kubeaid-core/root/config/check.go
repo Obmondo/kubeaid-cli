@@ -10,13 +10,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	configSetup "github.com/Obmondo/kubeaid-cli/pkg/config/setup"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/core"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	configSetup "github.com/Obmondo/clusteraid/pkg/config/setup"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/core"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
 )
 
 var CheckCmd = &cobra.Command{
@@ -28,7 +28,7 @@ var CheckCmd = &cobra.Command{
     (an end-of-life Kubernetes version or one key for ArgoCD and pushing fail)
   - Docker is reachable and can run the K3D cluster, when the provider needs it
   - ArgoCD's deploy key can read kubeaid-config (and warns when it can push)
-  - kubeaid-cli's push key, or SSH agent, can push to kubeaid-config (nothing is pushed)
+  - clusteraid's push key, or SSH agent, can push to kubeaid-config (nothing is pushed)
   - with BYOH, every host is reachable and ready, as bootstrap checks it
 
 It exits non-zero when a check fails, so it can run in CI. It writes only its

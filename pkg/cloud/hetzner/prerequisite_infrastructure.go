@@ -10,11 +10,11 @@ import (
 
 	"github.com/hetznercloud/hcloud-go/hcloud"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 // ProvisionPrerequisiteInfrastructure provisions infrastructure required before CAPH starts
@@ -240,7 +240,7 @@ func attachAllBareMetalServersToVSwitch(
 	return nil
 }
 
-// shouldPreCreateControlPlaneLB reports whether kubeaid-cli should
+// shouldPreCreateControlPlaneLB reports whether clusteraid should
 // provision the control-plane LB itself before CAPI runs. True for:
 //   - cluster.type=vpn — this cluster IS the VPN; CoreDNS hosts
 //     ConfigMap and the operator's DNS A-record both need the LB IPs

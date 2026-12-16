@@ -1,7 +1,7 @@
 # Adding a bare-metal worker node (manually, git-only)
 
 > The break-glass path: grow the worker pool by editing the rendered
-> files in kubeaid-config directly, without running kubeaid-cli. Use
+> files in kubeaid-config directly, without running clusteraid. Use
 > [`add-bare-metal-worker.md`](./add-bare-metal-worker.md) (the CLI flow)
 > whenever you can — it renders every affected file for you and pulls the
 > server's public IP from the Robot API.
@@ -66,11 +66,11 @@ All edits happen in your kubeaid-config clone, under
    surfaces later as `Unauthorized` on logs / exec / port-forward
    against pods on that node.
 
-3. **Mirror the host into `general.yaml`** (the kubeaid-cli cluster
+3. **Mirror the host into `general.yaml`** (the clusteraid cluster
    config) even though nothing reads it right now.
 
    **This is not optional.** The rendered files are derived state: the
-   next `kubeaid-cli cluster bootstrap` / upgrade re-renders them from
+   next `clusteraid cluster bootstrap` / upgrade re-renders them from
    `general.yaml` and pushes the result. If the host only exists in git,
    that re-render removes it — ArgoCD then deletes the node's `Machine`
    and CAPH **deprovisions the live worker**.
@@ -104,6 +104,6 @@ at `10.96.0.10`, and `kubectl logs` working against a pod on the node.
 
 ## Caveat
 
-Until the host is in `general.yaml`, every kubeaid-cli re-render is a
+Until the host is in `general.yaml`, every clusteraid re-render is a
 loaded gun pointed at this node (step 3). Do the mirror edit in the same
 change, not "later".

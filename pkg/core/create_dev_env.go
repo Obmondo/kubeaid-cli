@@ -14,17 +14,17 @@ import (
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/cloud/aws"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k3d"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 type CreateDevEnvArgs struct {
@@ -135,7 +135,7 @@ func resolveManagementClusterName(explicit string) string {
 	)
 }
 
-// checkGitAccess stops the run when ArgoCD can't read kubeaid-config or kubeaid-cli can't push to it.
+// checkGitAccess stops the run when ArgoCD can't read kubeaid-config or clusteraid can't push to it.
 func checkGitAccess(ctx context.Context) transport.AuthMethod {
 	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
 	checkArgoCDDeployKey(ctx)
@@ -199,18 +199,18 @@ func argoCDKeyCanPushWarning() string {
 
 func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
 	assertAccess(ctx, pushKeyAccess(ctx, gitAuthMethod))
-	progress.FromCtx(ctx).Substep("kubeaid-cli can push to kubeaid-config")
+	progress.FromCtx(ctx).Substep("clusteraid can push to kubeaid-config")
 }
 
-// pushKeyAccess returns an error saying what to do when kubeaid-cli can't push to kubeaid-config.
+// pushKeyAccess returns an error saying what to do when clusteraid can't push to kubeaid-config.
 func pushKeyAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) error {
 	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
 	gitConfig := config.ParsedGeneralConfig.Git
 
-	message := "kubeaid-cli can't push to " + repoURL + " with your SSH agent's keys. "
+	message := "clusteraid can't push to " + repoURL + " with your SSH agent's keys. "
 	keyAdvice := "Check one of them is on the repo or your account, with ssh -T, or use a push key file."
 	if gitConfig.SSHKeyPairConfig != nil && !gitConfig.UseSSHAgent {
-		message = "kubeaid-cli can't push to " + repoURL + " with " + gitConfig.PrivateKeyFilePath + ". "
+		message = "clusteraid can't push to " + repoURL + " with " + gitConfig.PrivateKeyFilePath + ". "
 		keyAdvice = "Add its public key to the repo as a deploy key, with write access on, then run this again: " +
 			strings.TrimSpace(gitConfig.PublicKey)
 	}
@@ -258,7 +258,7 @@ func explainAccessError(err error, keyAdvice string) string {
 	case strings.Contains(message, "knownhosts"), strings.Contains(message, "host key"):
 		return "The server's host key isn't in git.knownHosts, or doesn't match it. Add it with ssh-keyscan <host>."
 	case errors.As(err, &networkErr), strings.Contains(message, "ssh: handshake failed"):
-		return "kubeaid-cli couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
+		return "clusteraid couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
 	case strings.Contains(message, "unexpected eof"):
 		return "The server closed the connection, which usually means it refused the key. " + keyAdvice
 	default:

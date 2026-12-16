@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 func stubDocker(t *testing.T, reachable, canRunK3s error) *[]string {
@@ -140,7 +140,7 @@ func TestGitAccessChecks(t *testing.T) {
 		got := gitAccessChecks(t.Context())
 		assert.Equal(t, []ConfigCheck{
 			{Name: "ArgoCD's deploy key can read kubeaid-config"},
-			{Name: "kubeaid-cli can push to kubeaid-config"},
+			{Name: "clusteraid can push to kubeaid-config"},
 		}, got)
 		assert.Equal(t, []string{"auth", "argocd", "push"}, *order,
 			"the auth method writes known_hosts, which the deploy key check reads")
@@ -156,7 +156,7 @@ func TestGitAccessChecks(t *testing.T) {
 
 	t.Run("a failing key doesn't stop the other check", func(t *testing.T) {
 		argoCDErr := &accessError{message: "ArgoCD's deploy key can't read it. Add its public key", err: transport.ErrAuthorizationFailed}
-		pushErr := &accessError{message: "kubeaid-cli can't push to it", err: transport.ErrRepositoryNotFound}
+		pushErr := &accessError{message: "clusteraid can't push to it", err: transport.ErrRepositoryNotFound}
 		order := stubGitAccess(t, false, argoCDErr, pushErr)
 
 		got := gitAccessChecks(t.Context())
@@ -181,7 +181,7 @@ func TestGitAccessChecks_NoSSHAgentStillListsEveryCheck(t *testing.T) {
 	require.Len(t, got, 2, "config check doesn't stop: both checks are listed")
 	require.NoError(t, got[0].Err, "ArgoCD's key doesn't need the agent")
 	require.ErrorIs(t, got[1].Err, agentErr)
-	assert.Contains(t, got[1].Err.Error(), "kubeaid-cli can't use your SSH agent")
+	assert.Contains(t, got[1].Err.Error(), "clusteraid can't use your SSH agent")
 	assert.Contains(t, got[1].Err.Error(), "git.privateKeyFilePath")
 	assert.Equal(t, []string{"auth", "argocd"}, *order, "no push attempt without a Git login")
 }
@@ -198,7 +198,7 @@ func TestRenderConfigChecks(t *testing.T) {
 		{Name: "Docker is reachable", Err: errors.New("Docker isn't running.\nStart it with: systemctl start docker")},
 		{Name: "Docker can run the K3D cluster", Skipped: "Docker isn't reachable"},
 		{Name: "ArgoCD's deploy key can read kubeaid-config", Warning: "It can push too"},
-		{Name: "kubeaid-cli can push to kubeaid-config", Err: errors.New("Add it: ssh-ed25519 AAAA kubeaid-demo-push")},
+		{Name: "clusteraid can push to kubeaid-config", Err: errors.New("Add it: ssh-ed25519 AAAA kubeaid-demo-push")},
 	})
 
 	assert.Equal(t, 2, failed)

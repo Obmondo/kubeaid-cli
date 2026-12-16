@@ -14,11 +14,11 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	gossh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 const (
@@ -92,7 +92,7 @@ func originShortName(repo *goGit.Repository) string {
 // repo's origin, comparing defaultBranch (base) against featureBranch
 // (head). Format is `<https-base>/compare/<base>...<head>`, which is
 // what GitHub, Gitea, and most other forges accept for a same-repo
-// compare page. kubeaid-cli always pushes the feature branch to the
+// compare page. clusteraid always pushes the feature branch to the
 // operator's own config repo (head == base repo), so we never need
 // the cross-fork URL form.
 //

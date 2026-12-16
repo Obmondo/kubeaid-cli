@@ -4,9 +4,9 @@
 package config
 
 import (
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
-	"github.com/Obmondo/kubeaid-cli/pkg/storagetypes"
-	"github.com/Obmondo/kubeaid-cli/pkg/urlprotocol"
+	"github.com/Obmondo/clusteraid/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/storagetypes"
+	"github.com/Obmondo/clusteraid/pkg/urlprotocol"
 )
 
 var (
@@ -22,7 +22,7 @@ type (
 		// Git server specific details.
 		Git GitConfig `yaml:"git"`
 
-		// The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.
+		// The KubeAid repo clusteraid installs from, and your kubeaid-config repo.
 		Forks ForksConfig `yaml:"forkURLs" validate:"required"`
 
 		// Kubernetes specific details.
@@ -37,15 +37,15 @@ type (
 		// KubeaidStoragectl pins the kubeaid-storagectl release tag
 		// used by the bare-metal preKubeadm script when carving the
 		// ZFS pool and Ceph partition. Leave nil (block omitted) to
-		// fall back to the kubeaid-cli binary's own release version,
+		// fall back to the clusteraid binary's own release version,
 		// which is the right default for most operators — every node
-		// downloads the storagectl that ships with the kubeaid-cli
+		// downloads the storagectl that ships with the clusteraid
 		// release that bootstrapped it. Set explicitly to override:
 		//
-		//   - to pin against a tag newer/older than kubeaid-cli for
+		//   - to pin against a tag newer/older than clusteraid for
 		//     testing a fix or rolling back, or
 		//   - to point at an unreleased dev build when running a
-		//     `go run ./cmd/kubeaid-cli` development bootstrap (the
+		//     `go run ./cmd/clusteraid` development bootstrap (the
 		//     CLI's KubeaidCLIVersion is empty there and the chart
 		//     would otherwise fall through to `latest`, which 404s if
 		//     no release has been published yet).
@@ -62,12 +62,12 @@ type (
 		// rendered into the chart as `global.kubeaidStoragectl.version`
 		// and used to build the `releases/download/<version>/` URL the
 		// node's preKubeadm wget hits. Empty string is treated as "not
-		// set" and falls back to kubeaid-cli's own version, same as
+		// set" and falls back to clusteraid's own version, same as
 		// omitting the parent block.
 		Version string `yaml:"version"`
 	}
 
-	// Git specific details, used by KubeAid CLI,
+	// Git specific details, used by ClusterAid,
 	// to clone repositories from and push changes to the Git server.
 	// We enforce the user to use SSH, for authenticating to the Git server.
 	GitConfig struct {
@@ -88,18 +88,18 @@ type (
 		KnownHosts []string `yaml:"knownHosts"`
 	}
 
-	// The KubeAid repo kubeaid-cli installs from, and your kubeaid-config repo.
+	// The KubeAid repo clusteraid installs from, and your kubeaid-config repo.
 	ForksConfig struct {
 		// The KubeAid repo: Obmondo's, or a copy of it.
 		KubeaidFork KubeAidForkConfig `yaml:"kubeaid" validate:"required"`
 
-		// Your kubeaid-config repo, which kubeaid-cli pushes the cluster's config to.
+		// Your kubeaid-config repo, which clusteraid pushes the cluster's config to.
 		KubeaidConfigFork KubeaidConfigForkConfig `yaml:"kubeaidConfig" validate:"required"`
 	}
 
 	// The KubeAid repo.
 	KubeAidForkConfig struct {
-		// KubeAid repo URL. kubeaid-cli only reads it, so a public HTTPS URL works.
+		// KubeAid repo URL. clusteraid only reads it, so a public HTTPS URL works.
 		URL       string `yaml:"url" validate:"required"`
 		ParsedURL *urlprotocol.Parsed
 
@@ -109,7 +109,7 @@ type (
 
 	// Your kubeaid-config repo.
 	KubeaidConfigForkConfig struct {
-		// kubeaid-config repo SSH URL. kubeaid-cli pushes to it, over SSH only.
+		// kubeaid-config repo SSH URL. clusteraid pushes to it, over SSH only.
 		URL       string `yaml:"url" validate:"required"`
 		ParsedURL *urlprotocol.Parsed
 
@@ -173,7 +173,7 @@ type (
 
 		// Keycloak declares the Keycloak instance a VPN cluster hosts as
 		// NetBird's SSO IdP. Required on cluster.type=vpn (mode=managed →
-		// kubeaid-cli installs it; mode=external → operator runs it
+		// clusteraid installs it; mode=external → operator runs it
 		// elsewhere). Not supported on workload clusters — access there is
 		// via the NetBird mesh (cluster.netbird.dns), so a keycloak block
 		// on a workload cluster is rejected.
@@ -196,7 +196,7 @@ type (
 
 	// ACMEDNS01Config selects and scopes the ClusterIssuer's DNS-01
 	// solver. Only Cloudflare is wired today (the chart's solver list
-	// also knows route53; extend Provider's oneof when kubeaid-cli
+	// also knows route53; extend Provider's oneof when clusteraid
 	// grows the matching credential plumbing).
 	ACMEDNS01Config struct {
 		Provider string `yaml:"provider" default:"cloudflare" validate:"oneof=cloudflare"`
@@ -238,7 +238,7 @@ type (
 	//        source types linked below. There are some configuration options which appear in the
 	//        corresponding GoLang source type, but not in the CRD. If you set those fields, then
 	//        they get removed by the Kubeadm control-plane provider. This causes the capi-cluster
-	//        ArgoCD App to always be in an OutOfSync state, resulting to KubeAid CLI not making any
+	//        ArgoCD App to always be in an OutOfSync state, resulting to ClusterAid not making any
 	//        progress!
 	APIServerConfig struct {
 		ExtraArgs    map[string]string     `yaml:"extraArgs"    default:"{}"`
@@ -249,10 +249,10 @@ type (
 	// KeycloakConfig declares the Keycloak instance a VPN cluster hosts as
 	// NetBird's SSO IdP. The parser derives the Realm from DNS when unset
 	// and validates the combination against cluster.type. The admin
-	// password is generated by kubeaid-cli at bootstrap and never lives in
+	// password is generated by clusteraid at bootstrap and never lives in
 	// this struct or in secrets.yaml; only Mode/DNS/Realm are user-facing.
 	KeycloakConfig struct {
-		// Mode is "managed" (kubeaid-cli installs Keycloak via the
+		// Mode is "managed" (clusteraid installs Keycloak via the
 		// keycloakx Helm chart on this cluster — VPN clusters only)
 		// or "external" (Keycloak is already running elsewhere;
 		// supply DNS only). Workload clusters must use external.
@@ -265,7 +265,7 @@ type (
 		DNS string `yaml:"dns" validate:"required"`
 
 		// Realm is the Keycloak realm name. Optional — when empty,
-		// kubeaid-cli derives it from DNS via
+		// clusteraid derives it from DNS via
 		// `golang.org/x/net/publicsuffix.EffectiveTLDPlusOne` and the
 		// first dot-separated segment of the result. Examples:
 		//   keycloak.vpn.acme.com  → "acme"
@@ -294,7 +294,7 @@ type (
 		DNSZone string `yaml:"dnsZone" validate:"omitempty,fqdn|hostname_rfc1123"`
 
 		// StunDNS is the public hostname Coturn answers STUN queries
-		// on, e.g. "stun.vpn.acme.com". Optional: kubeaid-cli derives
+		// on, e.g. "stun.vpn.acme.com". Optional: clusteraid derives
 		// it as "stun.<base>" where base is DNS with the leading
 		// "netbird." stripped (so netbird.vpn.acme.com → stun.vpn.acme.com).
 		// Override only when STUN is exposed on a non-standard FQDN.
@@ -417,7 +417,7 @@ type (
 
 	SSHKeyPairConfig struct {
 		// PrivateKeyFilePath is the on-disk SSH private key
-		// kubeaid-cli reads to derive PublicKey + Fingerprint and
+		// clusteraid reads to derive PublicKey + Fingerprint and
 		// (for cloud-side SSH connections like the Hetzner NAT
 		// gateway setup) to authenticate the SSH session. Required
 		// when UseSSHAgent is false, and asked for on a terminal if
@@ -581,7 +581,7 @@ type (
 
 		// Details about the SSH keypair which will be used to SSH into the HCloud or / and Hetzner
 		// Bare Metal server.
-		// KubeAid CLI will create the corresponding HCloud or / and Hetzner Bare Metal SSH keypairs,
+		// ClusterAid will create the corresponding HCloud or / and Hetzner Bare Metal SSH keypairs,
 		// if it / they doesn't already exist.
 		SSHKeyPair HetznerSSHKeyPair `yaml:"sshKeyPair" validate:"required"`
 
@@ -633,7 +633,7 @@ type (
 
 		// Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)
 		// that locks down each bare-metal node's public NIC. Enabled controls whether
-		// kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress
+		// clusteraid renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress
 		// rule. See docs/architecture/hetzner-bare-metal-network-surface.md.
 		Firewall FirewallConfig `yaml:"firewall"`
 
@@ -676,12 +676,12 @@ type (
 		SubnetCIDRBlock string `yaml:"subnetCIDRBlock" validate:"cidrv4"`
 	}
 
-	// FirewallConfig drives the Cilium host-firewall policy rendered by kubeaid-cli
+	// FirewallConfig drives the Cilium host-firewall policy rendered by clusteraid
 	// for Hetzner bare-metal clusters. The resulting CiliumClusterwideNetworkPolicy
 	// selects every node and locks down the public NIC via eBPF host-endpoint rules.
 	// See docs/architecture/hetzner-bare-metal-network-surface.md.
 	FirewallConfig struct {
-		// Enabled gates whether kubeaid-cli renders the Cilium host-firewall
+		// Enabled gates whether clusteraid renders the Cilium host-firewall
 		// CiliumClusterwideNetworkPolicy at all. Defaults to true; set false to
 		// opt out — e.g. a separate upstream L3 firewall appliance already fronts
 		// the cluster. A pointer so an explicit "enabled: false" is distinguishable
@@ -763,7 +763,7 @@ type (
 		// kubeconfig server URL). Optional: when omitted, the LB
 		// private IP is used as the control-plane endpoint directly
 		// (no public interface, no DNS wait). When set, the LB gets
-		// a public interface during bootstrap and kubeaid-cli waits
+		// a public interface during bootstrap and clusteraid waits
 		// for the operator's DNS A-record to land before continuing.
 		// DNS resolution is the operator's responsibility.
 		Endpoint string `yaml:"endpoint" validate:"omitempty,fqdn"`
@@ -904,7 +904,7 @@ type (
 	}
 
 	BYOHManagementClusterConfig struct {
-		// Address of the machine running kubeaid-cli, as the hosts see it (an IP or a DNS name).
+		// Address of the machine running clusteraid, as the hosts see it (an IP or a DNS name).
 		// When it's an IPv4 address of this machine, the API listens only there; otherwise (a
 		// DNS name, or an address NAT maps to this machine) it listens on every address.
 		APIServerHost string `yaml:"apiServerHost" validate:"notblank"`
@@ -945,7 +945,7 @@ type (
 	}
 
 	BYOHHost struct {
-		// Address kubeaid-cli SSHes to.
+		// Address clusteraid SSHes to.
 		Address string `yaml:"address" validate:"notblank"`
 
 		// The host's IP on the network the cluster's nodes talk to each other over, for hosts with

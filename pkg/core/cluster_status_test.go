@@ -124,10 +124,10 @@ func TestCollectClusterStatus(t *testing.T) {
 		},
 	)
 
-	report, err := collectClusterStatus(t.Context(), clusterClient, "/home/me/.config/kubeaid-cli/demo/kubeconfigs/main.yaml")
+	report, err := collectClusterStatus(t.Context(), clusterClient, "/home/me/.config/clusteraid/demo/kubeconfigs/main.yaml")
 	require.NoError(t, err)
 
-	assert.Equal(t, "/home/me/.config/kubeaid-cli/demo/kubeconfigs/main.yaml", report.Kubeconfig)
+	assert.Equal(t, "/home/me/.config/clusteraid/demo/kubeconfigs/main.yaml", report.Kubeconfig)
 	assert.Equal(t, []NodeStatus{
 		{Name: "cp-1", Ready: true, Roles: []string{"control-plane"}, Version: "v1.35.2"},
 		{Name: "worker-1", Ready: false, Roles: []string{"worker"}, Version: "v1.35.2"},

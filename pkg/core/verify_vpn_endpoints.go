@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/keycloak"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/keycloak"
 )
 
 // verifyVPNClusterEndpoints sanity-checks that the user-facing endpoints
@@ -23,7 +23,7 @@ import (
 // itself complete. Without this, a misconfigured OIDC scope or missing
 // audience mapper still produces a green "Bootstrap complete" panel
 // because the underlying Pods are Ready — the operator only discovers
-// SSO is broken on first login, long after kubeaid-cli has exited and
+// SSO is broken on first login, long after clusteraid has exited and
 // the control-plane LB's public interface has been disabled.
 //
 // Each check is retried with a short backoff so cert-manager has a
@@ -146,7 +146,7 @@ func expectStatus(want int) func(*http.Response) error {
 // validateKeycloakOpenIDConfig checks 200 + scopes_supported includes
 // the netbird scope. If the scope is missing, the Keycloak reconciler
 // didn't finish — exactly the class of bug we shipped a fix for in the
-// same series (chart asked for a scope kubeaid-cli never created), and
+// same series (chart asked for a scope clusteraid never created), and
 // would have been caught here before the operator saw it on login.
 func validateKeycloakOpenIDConfig(resp *http.Response) error {
 	if resp.StatusCode != http.StatusOK {

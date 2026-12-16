@@ -19,12 +19,12 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 // certManagerCertificateGVK is the GroupVersionKind of cert-manager's
 // Certificate CRD. We read it through the unstructured client so
-// kubeaid-cli doesn't have to vendor the cert-manager API module — a
+// clusteraid doesn't have to vendor the cert-manager API module — a
 // `kubectl get certificate`-equivalent is all the bootstrap needs.
 var certManagerCertificateGVK = schema.GroupVersionKind{
 	Group:   "cert-manager.io",
@@ -137,7 +137,7 @@ func printCertificateFailureHint(w io.Writer, notReady []string) {
 		"Inspect the cert-manager chain to find why issuance failed:\n"+
 		"  kubectl describe certificate,certificaterequest,order,challenge -A\n"+
 		"\n"+
-		"Fix the issue, then re-run `kubeaid-cli cluster bootstrap`.\n"+
+		"Fix the issue, then re-run `clusteraid cluster bootstrap`.\n"+
 		"\n",
 		waitForCertificatesReadyTimeout,
 		strings.Join(notReady, "\n  ✗ "),

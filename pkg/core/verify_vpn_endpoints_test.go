@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/keycloak"
+	"github.com/Obmondo/clusteraid/pkg/keycloak"
 )
 
 func TestExpectStatus(t *testing.T) {

@@ -19,16 +19,16 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/term"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
-var errSSHKeyHasPassphrase = errors.New("this SSH private key has a passphrase, which kubeaid-cli can't ask for. " +
+var errSSHKeyHasPassphrase = errors.New("this SSH private key has a passphrase, which clusteraid can't ask for. " +
 	"Use a key without one. For your own Git key, you can instead load it with ssh-add and set git.useSSHAgent: true")
 
 func hydrateSSHKeyPairConfigs() {
@@ -304,7 +304,7 @@ func hydrateSSHKeyPairFromAgent(sshKeyPairConfig *config.SSHKeyPairConfig) {
 		"SSH agent has no keys loaded (yubikey unplugged?), but useSSHAgent=true was set in config")
 
 	// Use the first identity. Operators with multiple keys loaded
-	// can hint via load order; kubeaid-cli doesn't guess between
+	// can hint via load order; clusteraid doesn't guess between
 	// them. *agent.Key satisfies ssh.PublicKey, so we hand it
 	// straight to the OpenSSH marshallers.
 	key := identities[0]

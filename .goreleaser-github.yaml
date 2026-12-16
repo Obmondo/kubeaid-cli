@@ -1,6 +1,6 @@
 version: 2
 
-project_name: kubeaid-cli
+project_name: clusteraid
 metadata:
   mod_timestamp: "{{ .CommitTimestamp }}"
 
@@ -13,16 +13,16 @@ before:
     - go mod tidy
 
 builds:
-  - id: kubeaid-cli
-    main: ./cmd/kubeaid-cli
-    binary: kubeaid-cli
+  - id: clusteraid
+    main: ./cmd/clusteraid
+    binary: clusteraid
     goos: ["darwin", "linux"]
     goarch: ["amd64", "arm64"]
     ldflags:
       - -s -w
-      - -X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Version={{ .Tag }}
-      - -X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Commit={{ .ShortCommit }}
-      - -X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Date={{ .Date }}
+      - -X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Version={{ .Tag }}
+      - -X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Commit={{ .ShortCommit }}
+      - -X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Date={{ .Date }}
   - id: kubeaid-storagectl
     main: ./cmd/kubeaid-storagectl
     binary: kubeaid-storagectl
@@ -30,9 +30,9 @@ builds:
     goarch: ["amd64", "arm64"]
     ldflags:
       - -s -w
-      - -X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-storagectl/root/version.Version={{ .Tag }}
-      - -X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-storagectl/root/version.Commit={{ .ShortCommit }}
-      - -X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-storagectl/root/version.Date={{ .Date }}
+      - -X github.com/Obmondo/clusteraid/cmd/kubeaid-storagectl/root/version.Version={{ .Tag }}
+      - -X github.com/Obmondo/clusteraid/cmd/kubeaid-storagectl/root/version.Commit={{ .ShortCommit }}
+      - -X github.com/Obmondo/clusteraid/cmd/kubeaid-storagectl/root/version.Date={{ .Date }}
 
 upx:
   - enabled: true
@@ -43,7 +43,7 @@ changelog:
   disable: true
 
 archives:
-  - id: kubeaid-cli
+  - id: clusteraid
     formats: [tar.gz]
 
     # This name template makes the OS and Arch compatible with the results of uname.
@@ -80,7 +80,7 @@ archives:
 # homebrew_casks:
 #   - homepage: https://github.com/Obmondo/kubeaid-cli
 #     description: |-
-#       KubeAid CLI helps you operate KubeAid managed Kubernetes cluster lifecycle in a
+#       ClusterAid helps you operate KubeAid managed Kubernetes cluster lifecycle in a
 #       GitOps native way
 #     repository:
 #       owner: Obmondo
@@ -98,7 +98,7 @@ nfpms:
     homepage: https://github.com/Obmondo/kubeaid-cli
     maintainer: Obmondo <ops@obmondo.com>
     description: |-
-      KubeAid CLI helps you operate KubeAid managed Kubernetes cluster lifecycle in a
+      ClusterAid helps you operate KubeAid managed Kubernetes cluster lifecycle in a
       GitOps native way
     license: Apache-2.0
     formats: ["deb", "rpm", "apk", "archlinux"]

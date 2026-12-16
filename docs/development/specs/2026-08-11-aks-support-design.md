@@ -1,14 +1,14 @@
-# AKS Support in KubeAid CLI — Design
+# AKS Support in ClusterAid — Design
 
 **Date:** 2026-08-11
-**Status:** Implemented (kubeaid-cli side) — the KubeAid `capi-cluster` chart side is
+**Status:** Implemented (clusteraid side) — the KubeAid `capi-cluster` chart side is
 follow-up work, see "Chart changes" below
 **Repos affected:** `Obmondo/kubeaid-cli` (this change), `Obmondo/kubeaid` (the
 `capi-cluster` Helm chart — follow-up)
 
 ## Goal
 
-Let `kubeaid-cli` provision and manage **Azure AKS** clusters (Azure-managed control
+Let `clusteraid` provision and manage **Azure AKS** clusters (Azure-managed control
 plane) alongside the existing self-managed CAPZ-based Azure clusters, using the same
 GitOps flow: throwaway K3D management cluster → Cluster API provisions the target →
 `clusterctl move` pivots → ArgoCD reconciles the KubeAid addon stack.
@@ -24,7 +24,7 @@ clouds behave the same, and deviates only where AKS forces it to.
 | 2 | Workers are **`AzureManagedMachinePool`s** (AKS agent pools), one per node-group; the first node-group renders as the required `System` mode pool, the rest as `User` pools | Unlike CAPA, CAPZ managed clusters support **only** machine pools — MachineDeployments cannot attach to an AKS control plane. `AzureManagedControlPlane` + `AzureManagedCluster` + `AzureManagedMachinePool` is CAPZ's GA managed-cluster path (CAPZ v1.21.1, the version the KubeAid chart pins). The CAPI `MachinePool` feature flag is enabled by default. |
 | 3 | Node autoscaling uses **AKS's built-in cluster autoscaler** (`AzureManagedMachinePool.spec.scaling` from the node-group's minSize/maxSize); the cluster-autoscaler addon is dropped | The CAPI-mode cluster-autoscaler manages MachineDeployments; AKS agent pools are scaled by AKS itself. Managed autoscaler needs no in-cluster pod and no RBAC. |
 | 4 | No machine images and no SSH keys to pick — `sshPublicKey`, `canonicalUbuntuImage`, and `controlPlane.*` must stay **unset** when `aks: true` | AKS owns node images and control-plane sizing. Nodes stay keyless (use `az aks command invoke` / node-shell for debugging), matching the EKS keyless-workers decision. |
-| 5 | **Cilium is the CNI, kube-proxy-free**: the chart sets `AzureManagedControlPlane.spec.networkPlugin: none` (BYO CNI — an allowed enum value in CAPZ) **and disables kube-proxy** via `ASOManagedClusterPatches` (`networkProfile.kubeProxyConfig.enabled: false` on the underlying ASO ManagedCluster — the classic CAPZ API has no first-class field for it, up to and including v1.26.0). kubeaid-cli then helm-installs the KubeAid cilium chart with `kubeProxyReplacement=true` once the control plane is ready — identical to the EKS flow | Stack uniformity (network policy, Hubble, kube-proxy replacement) across KubeAid clusters. Setting `kubeProxyReplacement` explicitly also sidesteps Cilium's kube-proxy auto-detection, which AKS's `windows-kube-proxy-initializer` DaemonSet is known to confuse. BYO-CNI worker nodes stay NotReady until the CNI lands, so the install is a bootstrap step, not an ArgoCD sync; the cilium ArgoCD App adopts the manifests afterwards. Caveat: AKS's kube-proxy configuration may still require the `KubeProxyConfigurationPreview` feature registered on the subscription (pair the patch with CAPZ's `EnablePreviewFeatures` if so) — verify during the chart work. |
+| 5 | **Cilium is the CNI, kube-proxy-free**: the chart sets `AzureManagedControlPlane.spec.networkPlugin: none` (BYO CNI — an allowed enum value in CAPZ) **and disables kube-proxy** via `ASOManagedClusterPatches` (`networkProfile.kubeProxyConfig.enabled: false` on the underlying ASO ManagedCluster — the classic CAPZ API has no first-class field for it, up to and including v1.26.0). clusteraid then helm-installs the KubeAid cilium chart with `kubeProxyReplacement=true` once the control plane is ready — identical to the EKS flow | Stack uniformity (network policy, Hubble, kube-proxy replacement) across KubeAid clusters. Setting `kubeProxyReplacement` explicitly also sidesteps Cilium's kube-proxy auto-detection, which AKS's `windows-kube-proxy-initializer` DaemonSet is known to confuse. BYO-CNI worker nodes stay NotReady until the CNI lands, so the install is a bootstrap step, not an ArgoCD sync; the cilium ArgoCD App adopts the manifests afterwards. Caveat: AKS's kube-proxy configuration may still require the `KubeProxyConfigurationPreview` feature registered on the subscription (pair the patch with CAPZ's `EnablePreviewFeatures` if so) — verify during the chart work. |
 | 6 | The prompt asks **self-managed vs AKS before credentials** | Same shape as AWS: credentials are identical either way, but AKS skips the HA question (Azure runs the control plane) and the storage-account derivation (decision 8). |
 | 7 | Lifecycle scope: **bootstrap + delete**. `cluster upgrade` and `cluster recover` are rejected for AKS with pointers to the GitOps flow / roadmap | Same as EKS decision 7: an upgrade is a GitOps edit (bump `global.kubernetes.version` in `values-capi-cluster.yaml`; ArgoCD syncs; CAPZ upgrades the AKS control plane and rolls the agent pools). |
 | 8 | Credentials: AKS uses the **AAD service principal directly**, via an `AzureClusterIdentity` of type `ServicePrincipal` whose client secret is sealed into the existing `capi-cluster/cloud-credentials` Secret. The **entire workload-identity machinery is skipped**: no Crossplane, no storage-account OIDC provider, no UAMIs, no K3D service-account-issuer key mounts, no azure-workload-identity webhook | The self-managed Azure flow needs all of that because CAPZ authenticates via Workload Identity against an operator-hosted OIDC issuer. AKS clusters can lean on AKS's own OIDC issuer (`oidcIssuerProfile.enabled`) for workload IAM later — deferred exactly like IRSA was for EKS. Dropping the machinery removes the `storageAccount`, `workloadIdentity`, and `aadApplication` config requirements for AKS. |
@@ -84,7 +84,7 @@ The select writes `PromptedConfig.AzureAKS`, consumed by
 `pkg/render/templates/general.yaml.tmpl`, which gains an AKS branch (no
 `storageAccount`, no `controlPlane` block).
 
-## Provisioning flow changes (kubeaid-cli)
+## Provisioning flow changes (clusteraid)
 
 1. **Management cluster (K3D)** — the service-account-issuer key mounts and
    issuer URL are skipped for AKS (`k3d.go` gates on `!config.AKSEnabled()`).

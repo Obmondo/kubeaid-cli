@@ -15,13 +15,13 @@ import (
 func TestRenderSteps(t *testing.T) {
 	out := RenderSteps([]Step{
 		{Text: "Add the key."},
-		{Text: "Bootstrap:", Commands: []string{"kubeaid-cli cluster bootstrap"}, Notes: []string{"Merge the PR."}},
-		{Text: "Status:", Commands: []string{"kubeaid-cli cluster status"}},
+		{Text: "Bootstrap:", Commands: []string{"clusteraid cluster bootstrap"}, Notes: []string{"Merge the PR."}},
+		{Text: "Status:", Commands: []string{"clusteraid cluster status"}},
 	})
 	assert.Equal(t, "Next steps\n"+
 		"  1. Add the key.\n\n"+
-		"  2. Bootstrap:\n\n       kubeaid-cli cluster bootstrap\n\n     Merge the PR.\n\n"+
-		"  3. Status:\n\n       kubeaid-cli cluster status\n\n", out)
+		"  2. Bootstrap:\n\n       clusteraid cluster bootstrap\n\n     Merge the PR.\n\n"+
+		"  3. Status:\n\n       clusteraid cluster status\n\n", out)
 }
 
 func TestRenderBox(t *testing.T) {
