@@ -8,7 +8,7 @@ velero:
     backupStorageLocation:
       - name: default
         provider: aws
-        bucket: {{ .AWSConfig.DisasterRecovery.VeleroBackupsBucketName }}
+        bucket: {{ .DisasterRecoveryConfig.VeleroBackupsBucketName }}
         config:
           region: {{ .AWSConfig.Region }}
     volumeSnapshotLocation:
