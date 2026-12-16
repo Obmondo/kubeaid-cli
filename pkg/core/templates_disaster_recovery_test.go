@@ -63,6 +63,14 @@ func TestAWSDisasterRecoveryValues(t *testing.T) {
 		assert.Equal(t, false, credentials["useSecret"])
 	})
 
+	t.Run("velero has no plugin initContainers", func(t *testing.T) {
+		values := renderTemplateToMap(t,
+			"templates/argocd-apps/values-velero.yaml.tmpl", tv)
+
+		// KubeAid's velero chart ships the provider plugins.
+		assert.NotContains(t, subMap(t, values, "velero"), "initContainers")
+	})
+
 	t.Run("sealed-secrets bucket sits under backup.s3Bucket", func(t *testing.T) {
 		values := renderTemplateToMap(t,
 			"templates/argocd-apps/values-sealed-secrets.yaml.tmpl", tv)
@@ -74,5 +82,29 @@ func TestAWSDisasterRecoveryValues(t *testing.T) {
 		assert.Equal(t,
 			"arn:aws:iam::123456789012:role/demo-cluster/sealed-secrets-backuper-demo-cluster",
 			backup["kube2iamRole"])
+	})
+}
+
+// TestAzureDisasterRecoveryValues checks the Velero values an Azure cluster with
+// disaster recovery renders.
+func TestAzureDisasterRecoveryValues(t *testing.T) {
+	tv := &TemplateValues{
+		ClusterConfig: config.ClusterConfig{Name: "demo-cluster"},
+		AzureConfig: &config.AzureConfig{
+			SubscriptionID: "00000000-0000-0000-0000-000000000000",
+			StorageAccount: "demostorage",
+		},
+		VeleroUAMIClientID: "11111111-1111-1111-1111-111111111111",
+		DisasterRecoveryConfig: &config.DisasterRecoveryConfig{
+			VeleroBackupsBucketName: "demo-velero",
+		},
+	}
+
+	t.Run("velero has no plugin initContainers", func(t *testing.T) {
+		values := renderTemplateToMap(t,
+			"templates/argocd-apps/values-velero.yaml.tmpl", tv)
+
+		// KubeAid's velero chart ships the provider plugins.
+		assert.NotContains(t, subMap(t, values, "velero"), "initContainers")
 	})
 }
