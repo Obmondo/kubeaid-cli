@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 
 	configpkg "github.com/Obmondo/clusteraid/pkg/config"
 	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/utils/githubapp"
 	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
@@ -170,8 +170,7 @@ func newRepoURL(repoURL string) string {
 	if !ok {
 		return ""
 	}
-	query := url.Values{"owner": {parsed.Owner}, "name": {parsed.Repository}, "visibility": {"private"}}
-	return "https://github.com/new?" + query.Encode()
+	return githubapp.NewRepoURL(parsed.Owner, parsed.Repository)
 }
 
 type newDeployKey struct {

@@ -91,7 +91,7 @@ sequenceDiagram
   Note over CLI,GH: a refused key is added here too, for configs written by hand
   CLI->>GH: push the branch (SSH)
   CLI->>GH: POST /repos/{owner}/{repo}/pulls
-  CLI->>GH: PUT /repos/{owner}/{repo}/pulls/{n}/merge (merge commit)
+  CLI->>GH: PUT /repos/{owner}/{repo}/pulls/{n}/merge (merge commit, else squash)
   CLI->>GH: fetch the default branch, look for its commit
 ```
 
@@ -101,15 +101,13 @@ sequenceDiagram
    build. When Argo CD's key can push, clusteraid makes it read-only on the
    repository: the key is sealed into the cluster.
 2. After the push, `WaitUntilPRMerged` opens the pull request and merges it
-   with a merge commit. Then it fetches the default branch and looks for its
-   own commit. A squash or rebase merge would write new commits, so it doesn't
-   use those.
+   with a merge commit, or a squash merge when the repository allows no merge
+   commits. Then it fetches the default branch and checks that its changes are
+   there.
 3. If GitHub won't merge, for example when branch protection wants a review,
    the operator sees GitHub's reason, then the pull request's link: merge it,
    then press ENTER. Only "not mergeable", which GitHub says while it's still
-   working out the pull request, is tried again. When the repository allows no
-   merge commits, the box says to turn them on first, since clusteraid waits
-   for its own commit.
+   working out the pull request, is tried again.
 
 Bootstrap, upgrade, sync, recover and dev env all go through
 `WaitUntilPRMerged`. `cluster lockdown` opens its pull request the same way but
@@ -140,9 +138,10 @@ commands, Ctrl+C there skips GitHub instead of ending the command.
 If GitHub answers 401, the saved token was revoked. clusteraid deletes it and
 logs in once more. To log out, delete the token file.
 
-If GitHub answers 404 for a repository, the app can't see it. clusteraid
-opens the app's install page and checks every 3 seconds, for up to 10 minutes,
-until it can. In an organization, a member's install request waits for an
+If GitHub answers 404 (a private repository) or 403 (a public one) and the
+repository isn't in the app's installations, the app isn't installed on it.
+clusteraid opens the app's install page and checks every 3 seconds, for up to
+10 minutes, until it is. In an organization, a member's install request waits for an
 owner to approve it.
 
 ## Why a GitHub App and not an OAuth app

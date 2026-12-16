@@ -262,6 +262,9 @@ func makeReadOnlyOnGitHub(ctx context.Context, repoURL string, deployKey *config
 	result, err := githubapp.EnsureDeployKey(ctx, repoURL, title, strings.TrimSpace(deployKey.PublicKey), true)
 	if err != nil {
 		slog.WarnContext(ctx, "Couldn't make ArgoCD's deploy key read-only on GitHub", slog.Any("error", err))
+		// GitHub may have deleted the writable key and then refused the read-only one: stop if it's gone.
+		_, readErr := argoCDDeployKeyReadAccess(ctx)
+		assertAccess(ctx, readErr, slog.String("deploy-key", deployKey.PrivateKeyFilePath))
 		return false
 	}
 	if result != githubapp.KeyReplaced {

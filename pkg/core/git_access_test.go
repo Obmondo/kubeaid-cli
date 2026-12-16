@@ -39,6 +39,33 @@ func TestExplainAccessError(t *testing.T) {
 	assert.Empty(t, explainAccessError(nil, keyAdvice))
 }
 
+// Only a refused key gets a new deploy key on GitHub. A host key or network problem doesn't.
+func TestKeyRefused(t *testing.T) {
+	dnsFailure := &net.OpError{
+		Op: "dial", Net: "tcp",
+		Err: &net.DNSError{Err: "no such host", Name: "acme.com", IsNotFound: true},
+	}
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "no error", err: nil, want: false},
+		{name: "unknown host key", err: errors.New("ssh: handshake failed: knownhosts: key is unknown"), want: false},
+		{name: "host key mismatch", err: errors.New("ssh: handshake failed: host key mismatch"), want: false},
+		{name: "key refused", err: errors.New("ssh: handshake failed: ssh: unable to authenticate, attempted methods [none publickey]"), want: true},
+		{name: "no network", err: dnsFailure, want: false},
+		{name: "connection dropped", err: errors.New("ssh: handshake failed: EOF"), want: false},
+		{name: "read-only key", err: errors.New("ERROR: The key you are authenticating with has been marked as read only."), want: true},
+		{name: "inside an access error", err: &accessError{message: "advice", err: dnsFailure}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, keyRefused(tt.err))
+		})
+	}
+}
+
 // The errors go-git returns for what servers really send, not hand-typed ones.
 func TestExplainAccessErrorFromServers(t *testing.T) {
 	const keyAdvice = "Add its public key"

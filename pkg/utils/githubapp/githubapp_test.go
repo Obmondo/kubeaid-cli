@@ -134,6 +134,8 @@ func TestOpenAndMergePR(t *testing.T) {
 		mergeBody   string
 		wantErr     string
 		wantCalls   int
+		// squashed is true when the repo allows no merge commits, so the second try is a squash merge.
+		squashed bool
 	}{
 		{name: "merged", mergeStatus: http.StatusOK, mergeBody: `{"merged":true}`},
 		{
@@ -144,6 +146,7 @@ func TestOpenAndMergePR(t *testing.T) {
 			// Waiting won't bring the review, so there's no second try.
 			wantCalls: 1,
 		},
+		{name: "no merge commits allowed", squashed: true, mergeStatus: http.StatusOK, mergeBody: `{"merged":true}`},
 		{
 			name:        "GitHub still working out if it can merge",
 			mergeStatus: http.StatusMethodNotAllowed,
@@ -167,7 +170,12 @@ func TestOpenAndMergePR(t *testing.T) {
 					mergeCalls++
 					var body map[string]string
 					assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-					assert.Equal(t, "merge", body["merge_method"], "only a merge commit keeps clusteraid's commit on main")
+					if tt.squashed && body["merge_method"] == "merge" {
+						reply(http.StatusMethodNotAllowed, `{"message":"Merge commits are not allowed on this repository."}`)(w, r)
+						return
+					}
+					want := map[bool]string{false: "merge", true: "squash"}[tt.squashed]
+					assert.Equal(t, want, body["merge_method"])
 					reply(tt.mergeStatus, tt.mergeBody)(w, r)
 				},
 			})
@@ -225,7 +233,7 @@ func TestEnsureDeployKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			useTestApp(t)
 			deleted, added := false, false
-			fakeAPI(t, map[string]http.HandlerFunc{
+			handlers := map[string]http.HandlerFunc{
 				"GET /repos/acme/kubeaid-config/keys": reply(http.StatusOK, tt.onRepo),
 				"DELETE /repos/acme/kubeaid-config/keys/2": func(w http.ResponseWriter, r *http.Request) {
 					deleted = true
@@ -238,9 +246,10 @@ func TestEnsureDeployKey(t *testing.T) {
 					assert.Equal(t, map[string]any{"title": "kubeaid-demo-argocd", "key": argoCDKey, "read_only": true}, body)
 					reply(tt.addStatus, tt.addBody)(w, r)
 				},
-				// The app can see the repo, so a 404 on the key means the user isn't an admin.
-				"GET /repos/acme/kubeaid-config": reply(http.StatusOK, `{"id":1}`),
-			})
+			}
+			// The app is installed on the repo, so a 404 on the key means the user isn't an admin.
+			withInstallation(handlers, func() string { return `[{"full_name":"acme/kubeaid-config"}]` })
+			fakeAPI(t, handlers)
 
 			result, err := EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-argocd", argoCDKey, true)
 			assert.Equal(t, tt.wantDeleted, deleted, "deleted")
@@ -255,30 +264,58 @@ func TestEnsureDeployKey(t *testing.T) {
 	}
 }
 
-// A 404 on the repo means the app isn't installed there: clusteraid waits for the install, then retries.
-func TestEnsureDeployKeyWaitsForInstall(t *testing.T) {
-	useTestApp(t)
-	var installed atomic.Bool
-	openBrowser = func(string) error { installed.Store(true); return nil }
-	hidden := func(next http.HandlerFunc) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			if !installed.Load() {
-				reply(http.StatusNotFound, `{"message":"Not Found"}`)(w, r)
-				return
-			}
-			next(w, r)
-		}
+// withInstallation adds the endpoints that list the app's installation, with the repos repos returns.
+func withInstallation(handlers map[string]http.HandlerFunc, repos func() string) {
+	handlers["GET /user"] = reply(http.StatusOK, `{"login":"shivam"}`)
+	handlers["GET /user/installations"] = reply(http.StatusOK, `{"installations":[{"id":1,"account":{"login":"acme","type":"Organization"}}]}`)
+	handlers["GET /user/installations/1/repositories"] = func(w http.ResponseWriter, r *http.Request) {
+		reply(http.StatusOK, `{"repositories":`+repos()+`}`)(w, r)
 	}
-	fakeAPI(t, map[string]http.HandlerFunc{
-		"GET /repos/acme/kubeaid-config/keys":  hidden(reply(http.StatusOK, "[]")),
-		"POST /repos/acme/kubeaid-config/keys": hidden(reply(http.StatusCreated, `{"id":1}`)),
-		"GET /repos/acme/kubeaid-config":       hidden(reply(http.StatusOK, `{"id":1}`)),
-	})
+}
 
-	result, err := EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-argocd", "ssh-ed25519 AAAA1", true)
-	require.NoError(t, err)
-	assert.Equal(t, KeyAdded, result)
-	assert.True(t, installed.Load(), "the install page was opened")
+// When the app isn't installed on the repo, GitHub answers 404 for a private one and 403 for a public
+// one. clusteraid waits for the install, then retries.
+func TestEnsureDeployKeyWaitsForInstall(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "private repo", status: http.StatusNotFound, body: `{"message":"Not Found"}`},
+		{name: "public repo", status: http.StatusForbidden, body: `{"message":"Resource not accessible by integration"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useTestApp(t)
+			var installed atomic.Bool
+			openBrowser = func(string) error { installed.Store(true); return nil }
+			refused := func(next http.HandlerFunc) http.HandlerFunc {
+				return func(w http.ResponseWriter, r *http.Request) {
+					if !installed.Load() {
+						reply(tt.status, tt.body)(w, r)
+						return
+					}
+					next(w, r)
+				}
+			}
+			handlers := map[string]http.HandlerFunc{
+				"GET /repos/acme/kubeaid-config/keys":  refused(reply(http.StatusOK, "[]")),
+				"POST /repos/acme/kubeaid-config/keys": refused(reply(http.StatusCreated, `{"id":1}`)),
+			}
+			withInstallation(handlers, func() string {
+				if installed.Load() {
+					return `[{"full_name":"acme/kubeaid-config"}]`
+				}
+				return "[]"
+			})
+			fakeAPI(t, handlers)
+
+			result, err := EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-argocd", "ssh-ed25519 AAAA1", true)
+			require.NoError(t, err)
+			assert.Equal(t, KeyAdded, result)
+			assert.True(t, installed.Load(), "the install page was opened")
+		})
+	}
 }
 
 func TestAgentKeyThatCanPush(t *testing.T) {

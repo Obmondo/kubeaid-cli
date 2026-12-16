@@ -219,16 +219,10 @@ func WaitUntilPRMerged(ctx context.Context,
 	)
 
 	header := "Open this link, create the pull request, then merge it:"
-	openedURL, merged, mergeErr := openAndMergeOnGitHub(ctx, repo, defaultBranchName, branchToBeMerged, commitHash)
-	switch {
-	// Only a merge commit puts clusteraid's own commit on the default branch, which is what it looks
-	// for. A squash or rebase merge never ends the wait.
-	case mergeErr != nil && strings.Contains(strings.ToLower(mergeErr.Error()), "merge commits are not allowed"):
+	openedURL, merged := openAndMergeOnGitHub(ctx, repo, defaultBranchName, branchToBeMerged, commitHash)
+	if openedURL != "" {
 		prURL = openedURL
-		header = "Turn on Allow merge commits in the repo's settings, then merge this pull request with a merge commit:"
-	case openedURL != "":
-		prURL = openedURL
-		header = "Merge this pull request with a merge commit:"
+		header = "Merge this pull request:"
 	}
 	if merged && isMerged(ctx, repo, defaultBranchName, commitHash, auth) {
 		slog.InfoContext(ctx, "Merged the PR on GitHub", slog.String("pr", prURL))
@@ -264,17 +258,17 @@ func WaitUntilPRMerged(ctx context.Context,
 	}
 }
 
-// openAndMergeOnGitHub returns the pull request's URL once it's open, whether GitHub merged it, and
-// why not. When it can't do either, it says why above the manual prompt. A repo off GitHub, a build
+// openAndMergeOnGitHub returns the pull request's URL once it's open, and whether GitHub merged it.
+// When it can't do either, it says why above the manual prompt. A repo off GitHub, a build
 // without the app, or a run where the GitHub login was skipped just gets the manual prompt.
 func openAndMergeOnGitHub(ctx context.Context,
 	repo *goGit.Repository,
 	defaultBranchName, branch string,
 	commitHash plumbing.Hash,
-) (string, bool, error) {
+) (string, bool) {
 	remote, err := repo.Remote(goGit.DefaultRemoteName)
 	if err != nil || len(remote.Config().URLs) == 0 {
-		return "", false, nil
+		return "", false
 	}
 	title := "kubeaid-config changes"
 	if commit, err := repo.CommitObject(commitHash); err == nil {
@@ -284,9 +278,8 @@ func openAndMergeOnGitHub(ctx context.Context,
 	prURL, err := githubapp.OpenAndMergePR(ctx, remote.Config().URLs[0], defaultBranchName, branch, title)
 	switch {
 	case err == nil:
-		return prURL, true, nil
+		return prURL, true
 	case errors.Is(err, githubapp.ErrNotGitHub), errors.Is(err, githubapp.ErrNotConfigured), errors.Is(err, githubapp.ErrNoLogin):
-		return prURL, false, nil
 	default:
 		slog.WarnContext(ctx, "Pull request not merged on GitHub", slog.Any("error", err))
 		bar := progress.FromCtx(ctx)
@@ -294,7 +287,7 @@ func openAndMergeOnGitHub(ctx context.Context,
 		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+err.Error()))
 		bar.Resume()
 	}
-	return prURL, false, err
+	return prURL, false
 }
 
 // OpenPR opens a pull request on GitHub and returns its link. Off GitHub, without the app, or when

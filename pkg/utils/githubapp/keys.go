@@ -25,8 +25,8 @@ const (
 	KeyReplaced
 )
 
-// keyBlob is the base64 part of an authorized_keys line, the part that tells two keys apart.
-func keyBlob(authorizedKey string) string {
+// KeyBlob is the base64 part of an authorized_keys line, the part that tells two keys apart.
+func KeyBlob(authorizedKey string) string {
 	fields := strings.Fields(authorizedKey)
 	if len(fields) < 2 {
 		return authorizedKey
@@ -51,7 +51,7 @@ func EnsureDeployKey(ctx context.Context, repoURL, title, publicKey string, read
 			return err
 		}
 		for _, key := range keys {
-			if keyBlob(key.GetKey()) != keyBlob(publicKey) {
+			if KeyBlob(key.GetKey()) != KeyBlob(publicKey) {
 				continue
 			}
 			if key.GetReadOnly() == readOnly {
@@ -108,11 +108,11 @@ func AgentKeyThatCanPush(ctx context.Context, repoURL string, agentKeys []string
 			return err
 		}
 		for _, key := range accountKeys {
-			canPush[keyBlob(key.GetKey())] = true
+			canPush[KeyBlob(key.GetKey())] = true
 		}
 		for _, key := range repoKeys {
 			if !key.GetReadOnly() {
-				canPush[keyBlob(key.GetKey())] = true
+				canPush[KeyBlob(key.GetKey())] = true
 			}
 		}
 		return nil
@@ -124,7 +124,7 @@ func AgentKeyThatCanPush(ctx context.Context, repoURL string, agentKeys []string
 		return "", err
 	}
 	for _, agentKey := range agentKeys {
-		if canPush[keyBlob(agentKey)] {
+		if canPush[KeyBlob(agentKey)] {
 			return agentKey, nil
 		}
 	}

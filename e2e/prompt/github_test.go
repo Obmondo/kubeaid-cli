@@ -28,7 +28,8 @@ type fakeGitHub struct {
 	addedKeys []map[string]any
 	// accountKeys is the JSON list of keys on the user's GitHub account.
 	accountKeys string
-	// newUser has the app installed nowhere, so it sees no repo.
+	// newUser has the app installed nowhere at first, so it sees no repo. The next listing finds the
+	// repo the user made and installed the app on.
 	newUser bool
 	// manyRepos adds repos, so the list shows only the likeliest and a search.
 	manyRepos int
@@ -67,7 +68,11 @@ func startFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 			fake.mu.Unlock()
 			reply(w, http.StatusOK, accountKeys)
 		case "GET /api/user/installations":
-			if fake.newUser {
+			fake.mu.Lock()
+			newUser := fake.newUser
+			fake.newUser = false
+			fake.mu.Unlock()
+			if newUser {
 				reply(w, http.StatusOK, `{"total_count":0,"installations":[]}`)
 				return
 			}
@@ -81,8 +86,6 @@ func startFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 				repos += fmt.Sprintf(`,{"full_name":"e2e/kubeaid-old-%02d","ssh_url":"git@github.com:e2e/kubeaid-old-%02d.git","size":10}`, i, i)
 			}
 			reply(w, http.StatusOK, `{"repositories":[`+repos+`]}`)
-		case "GET /api/repos/e2e/REPO":
-			reply(w, http.StatusOK, `{"id":1}`)
 		case "GET /api/repos/e2e/REPO/keys":
 			reply(w, http.StatusOK, `[]`)
 		case "POST /api/repos/e2e/REPO/keys":

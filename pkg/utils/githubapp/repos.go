@@ -127,15 +127,8 @@ func NewRepoURL(owner, name string) string {
 // WaitForRepo shows box until the app can see owner/name, for up to 10 minutes.
 func WaitForRepo(ctx context.Context, owner, name, box string) error {
 	repo := repoRef{owner, name}
-	client, err := newClient(ctx)
-	if err != nil {
-		return err
-	}
 	return withBox(ctx, box, repo.String()+" is ready, and the "+AppSlug+" app can see it", func(ctx context.Context) error {
-		if err := poll(ctx, func(ctx context.Context) bool { return canSee(ctx, client, repo) }); err != nil {
-			return fmt.Errorf("the %s GitHub App can't see %s: %w", AppSlug, repo, err)
-		}
-		return nil
+		return waitUntilInstalled(ctx, repo)
 	})
 }
 

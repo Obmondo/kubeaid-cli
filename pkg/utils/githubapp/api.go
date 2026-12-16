@@ -116,24 +116,50 @@ func withLogin(ctx context.Context, fn func(*github.Client) error) (*github.Clie
 	return client, fn(client)
 }
 
-// call is withLogin for one repo. When GitHub hides the repo, the app isn't installed on it, so it
+// call is withLogin for one repo. When GitHub refuses because the app isn't installed on the repo, it
 // waits for the install and runs fn again.
 func call(ctx context.Context, repo repoRef, fn func(*github.Client) error) error {
 	client, err := withLogin(ctx, fn)
-	// GitHub answers 404, not 403, for a repo the app can't see. When it can see the repo, the 404
-	// is about something else, so it goes back to the caller.
-	if statusOf(err) != http.StatusNotFound || canSee(ctx, client, repo) {
+	// The app's token gets a 404 for a private repo it isn't installed on, and a 403 "Resource not
+	// accessible by integration" for a public one. Both also come back when it is installed, for
+	// example a user who isn't an admin, so those go back to the caller.
+	if status := statusOf(err); status != http.StatusNotFound && status != http.StatusForbidden {
 		return err
 	}
-	if err := waitForInstall(ctx, client, repo); err != nil {
+	if ok, checkErr := installed(ctx, repo); checkErr != nil || ok {
+		return err
+	}
+	if err := waitForInstall(ctx, repo); err != nil {
 		return err
 	}
 	return fn(client)
 }
 
-func canSee(ctx context.Context, client *github.Client, repo repoRef) bool {
-	_, _, err := client.Repositories.Get(ctx, repo.owner, repo.name)
-	return err == nil
+// installed is true when the app is installed on the repo. Reading the repo isn't enough: the app's
+// token reads public repos it isn't installed on.
+func installed(ctx context.Context, repo repoRef) (bool, error) {
+	access, err := ListAccess(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, reached := range access.Repos {
+		if strings.EqualFold(reached.FullName, repo.String()) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// waitUntilInstalled polls until the app is installed on the repo.
+func waitUntilInstalled(ctx context.Context, repo repoRef) error {
+	err := poll(ctx, func(ctx context.Context) bool {
+		ok, _ := installed(ctx, repo)
+		return ok
+	})
+	if err != nil {
+		return fmt.Errorf("the %s GitHub App can't see %s: %w", AppSlug, repo, err)
+	}
+	return nil
 }
 
 // poll runs done every pollInterval until it's true, for up to waitTimeout.
@@ -152,7 +178,7 @@ func poll(ctx context.Context, done func(context.Context) bool) error {
 	return nil
 }
 
-func waitForInstall(ctx context.Context, client *github.Client, repo repoRef) error {
+func waitForInstall(ctx context.Context, repo repoRef) error {
 	err := withBox(ctx, ActionBox("Install the "+AppSlug+" GitHub App", InstallURL(),
 		"Install it on "+repo.owner+" at the link below, with access to "+repo.name+".",
 		"Not in the list? Create the repo on GitHub first, then come back to this page.",
@@ -161,10 +187,7 @@ func waitForInstall(ctx context.Context, client *github.Client, repo repoRef) er
 		hintStyle.Render("clusteraid goes on by itself once the app can see the repo.  •  Ctrl+C to stop"),
 	), "The "+AppSlug+" app can see "+repo.String(), func(ctx context.Context) error {
 		OpenInBrowser(InstallURL())
-		if err := poll(ctx, func(ctx context.Context) bool { return canSee(ctx, client, repo) }); err != nil {
-			return fmt.Errorf("the %s GitHub App can't see %s: %w", AppSlug, repo, err)
-		}
-		return nil
+		return waitUntilInstalled(ctx, repo)
 	})
 	return err
 }
@@ -224,9 +247,8 @@ func OpenAndMergePR(ctx context.Context, repoURL, base, head, title string) (prU
 	if err != nil {
 		return prURL, err
 	}
-	// A merge commit keeps clusteraid's own commit on base, which is what WaitUntilPRMerged looks for.
-	// A squash or rebase merge would write new commits. A repo that allows no merge commits refuses
-	// this, and the operator merges by hand.
+	// A merge commit keeps clusteraid's own commit on base. A repo that allows none gets a squash
+	// merge, which WaitUntilPRMerged finds by content.
 	options := &github.PullRequestOptions{MergeMethod: "merge"}
 	// Right after the pull request opens, GitHub may still be working out if it can merge it, and says
 	// it isn't mergeable. Anything else, like a required review, won't change by waiting.
@@ -237,6 +259,10 @@ func OpenAndMergePR(ctx context.Context, repoURL, base, head, title string) (prU
 			return prURL, nil
 		case ctx.Err() != nil:
 			return prURL, ctx.Err()
+		case options.MergeMethod == "merge" &&
+			strings.Contains(strings.ToLower(reason(err)), "merge commits are not allowed"):
+			options.MergeMethod = "squash"
+			continue
 		case attempt == mergeAttempts || !strings.Contains(strings.ToLower(reason(err)), "not mergeable"):
 			return prURL, fmt.Errorf("%w: %s", ErrNotMerged, reason(err))
 		}

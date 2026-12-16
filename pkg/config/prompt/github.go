@@ -481,14 +481,15 @@ func createNewKeys(cfg *PromptedConfig, plan gitSSHFormPlan, pushKey bool) error
 // one to add, and with several the operator picks.
 func pickAgentPushKey(ctx context.Context, cfg *PromptedConfig) error {
 	agentKeys := agentPublicKeys()
+	if len(agentKeys) == 0 {
+		return errors.New("your SSH agent holds no keys now: load one with ssh-add, then run config generate again")
+	}
 	canPush, err := githubapp.AgentKeyThatCanPush(ctx, cfg.KubeaidConfigForkURL, agentKeys)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case err != nil:
 		warn("couldn't check your SSH agent's keys: " + err.Error())
-	case len(agentKeys) == 0:
-		return errors.New("your SSH agent holds no keys now: load one with ssh-add, then run config generate again")
 	case canPush != "":
 		// Kept so the review names it. After the review it's checked again, and isn't added.
 		cfg.AgentPushKey = canPush
@@ -511,14 +512,6 @@ func pickAgentPushKey(ctx context.Context, cfg *PromptedConfig) error {
 		)).Run()
 	}
 	return nil
-}
-
-// keyMaterial is the base64 part of an authorized_keys line, the part that tells two keys apart.
-func keyMaterial(authorizedKey string) string {
-	if fields := strings.Fields(authorizedKey); len(fields) >= 2 {
-		return fields[1]
-	}
-	return authorizedKey
 }
 
 // keyLabel names an authorized_keys line by its comment, like cardno:13_819_986, or by its type and
@@ -562,13 +555,13 @@ func addKeysOnGitHub(cfg *PromptedConfig, keys []newDeployKey) (onRepo []string,
 	fileKeys := map[string]bool{}
 	for _, key := range keys {
 		if !key.agent {
-			fileKeys[keyMaterial(key.authorizedKey)] = true
+			fileKeys[githubapp.KeyBlob(key.authorizedKey)] = true
 		}
 	}
 	var agentKeys []newDeployKey
 	for i, key := range keys {
 		if key.agent {
-			if !fileKeys[keyMaterial(key.authorizedKey)] {
+			if !fileKeys[githubapp.KeyBlob(key.authorizedKey)] {
 				agentKeys = append(agentKeys, key)
 			}
 			continue
@@ -591,7 +584,7 @@ func addKeysOnGitHub(cfg *PromptedConfig, keys []newDeployKey) (onRepo []string,
 	// The agent's key picked in the Git step, or all of them on a resumed prompt. A key that can push
 	// already, on the operator's account or the repo, needs no deploy key.
 	agentLines := []string{cfg.AgentPushKey}
-	if cfg.AgentPushKey == "" || fileKeys[keyMaterial(cfg.AgentPushKey)] {
+	if cfg.AgentPushKey == "" || fileKeys[githubapp.KeyBlob(cfg.AgentPushKey)] {
 		agentLines = agentLines[:0]
 		for _, key := range agentKeys {
 			agentLines = append(agentLines, key.authorizedKey)
