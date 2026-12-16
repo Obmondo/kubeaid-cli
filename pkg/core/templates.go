@@ -879,9 +879,6 @@ func getEmbeddedSecretTemplateNames() []string {
 		embeddedTemplateNames = append(embeddedTemplateNames,
 			constants.ObmondoClientCertSecretTemplateNames...,
 		)
-		embeddedTemplateNames = append(embeddedTemplateNames,
-			constants.AlertmanagerMainSecretTemplateName,
-		)
 	}
 
 	// VPN cluster (any Keycloak mode): netbird + netbird-turn-credentials
