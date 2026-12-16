@@ -20,13 +20,6 @@ velero:
     features: EnableCSI
   credentials:
     useSecret: false
-  initContainers:
-    - name: velero-velero-plugin-for-aws
-      image: velero/velero-plugin-for-aws:v1.13.1
-      imagePullPolicy: IfNotPresent
-      volumeMounts:
-        - mountPath: /target
-          name: plugins
   podAnnotations:
     iam.amazonaws.com/role: arn:aws:iam::{{ .AWSAccountID }}:role/{{ .ClusterConfig.Name }}/velero-{{ .ClusterConfig.Name }}
     cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
@@ -63,13 +56,6 @@ velero:
         AZURE_SUBSCRIPTION_ID={{ .AzureConfig.SubscriptionID }}
         AZURE_RESOURCE_GROUP={{ .ClusterConfig.Name }}
         AZURE_CLOUD_NAME=AzurePublicCloud
-  initContainers:
-    - name: velero-plugin-for-azure
-      image: velero/velero-plugin-for-microsoft-azure:v1.10.1
-      imagePullPolicy: IfNotPresent
-      volumeMounts:
-        - mountPath: /target
-          name: plugins
   podAnnotations:
     cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
   podLabels:
