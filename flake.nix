@@ -145,7 +145,9 @@
               ];
           };
 
-          vendorHash = "sha256-oFffvxzbF7B0s5xUZAzGD1ZUHTKLShklprzRctUOlgA=";
+          # go.sum changed (go-openapi/swag security bump); vendorHash is stale and must be
+          # recomputed with Nix installed: `nix build .#default`, then copy the hash it reports.
+          vendorHash = lib.fakeHash;
 
           src = self;
           subPackages = [ "cmd/clusteraid" ];
