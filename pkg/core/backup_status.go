@@ -30,6 +30,7 @@ import (
 	"k8s.io/client-go/transport/spdy"
 	"k8s.io/kubectl/pkg/util/podutils"
 
+	"github.com/Obmondo/kubeaid-cli/pkg/constants"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
 	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
 )
@@ -69,9 +70,9 @@ const (
 	backupExporterAPIPath           = "/api/v1/backups"
 )
 
-// backupExporterDefaultNamespace is where the KubeAid chart installs backup-exporter, and so
-// where its Service is looked for first.
-const backupExporterDefaultNamespace = "monitoring"
+// backupExporterDefaultNamespace is where kubeaid-agent, which carries backup-exporter as a
+// subchart, is installed, and so where its Service is looked for first.
+const backupExporterDefaultNamespace = constants.NamespaceObmondo
 
 // portForwardReadyTimeout bounds how long fetchViaPortForward waits for the tunnel to come up
 // before giving up - a dial that never resolves (e.g. a proxy silently dropping the upgrade)
@@ -174,7 +175,7 @@ func findBackupExporterService(ctx context.Context, clientset k8sclientset.Inter
 	switch len(services) {
 	case 0:
 		return nil, fmt.Errorf(
-			"no backup-exporter service found (label %s=%s) in any namespace; is the backup-exporter chart installed?",
+			"no backup-exporter service found (label %s=%s) in any namespace; is kubeaid-agent's kubeaid-backup-exporter enabled?",
 			backupExporterComponentLabelKey, backupExporterLabelValue)
 
 	case 1:

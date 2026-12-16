@@ -3,23 +3,21 @@ appConfig:
   kubeaidConfig:
     clusterName: {{ .ClusterConfig.Name }}
 
-# The security exporter follows the vulnerability-scanning answer rather than a
-# switch of its own. It reads what that answer deploys: trivy-operator's report
-# CRs are its primary source, and version-checker is what turns a finding into
-# an upgrade. Saying no leaves it out instead of running a collector with
-# nothing to collect.
-#
-# backup-exporter is deliberately absent, and stays absent. It needs S3
-# credentials and a bucket for every backend it reports on, so enabling it is a
-# manual, per-cluster act in that cluster's own values file -- not something the
-# CLI decides. Emitting nothing here leaves the chart's default (off) standing.
-#
-# The key is the SUBCHART's name, not camelCase. The exporters are subcharts of
-# kubeaid-agent, and Helm keys subchart values by chart name, so
-# "securityExporter" would be silently ignored -- the subchart default (on)
-# would apply and a cluster that declined scanning would get the exporter
-# anyway. The chart was renamed kubeaid-security-exporter, telling it apart from
-# the linuxaid one that scans the nodes; it still accepts the old
-# security-exporter key for enablement, but new clusters get the current name.
+{{- /*
+The security exporter follows the vulnerability-scanning answer rather than a
+switch of its own. It reads what that answer deploys: trivy-operator's report
+CRs are its primary source, and version-checker is what turns a finding into
+an upgrade. Saying no leaves it out instead of running a collector with
+nothing to collect.
+
+kubeaid-backup-exporter is deliberately absent. It needs S3 credentials and a
+bucket for every backend it reports on, so enabling it is a manual,
+per-cluster act in that cluster's own values file -- not something the CLI
+decides. Emitting nothing here leaves the chart's default (off) standing.
+
+Keys are subchart names, which Helm keys subchart values by (KubeAid 32.9.1
+and later). Any other key -- camelCase, or the pre-rename security-exporter --
+is silently ignored and leaves the exporter at its default: off.
+*/}}
 kubeaid-security-exporter:
   enabled: {{ .ClusterConfig.Security.VulnerabilityScanning }}

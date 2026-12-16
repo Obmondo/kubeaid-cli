@@ -11,10 +11,10 @@ kubeaid-cli backup status          # human-readable report
 kubeaid-cli backup status -o json  # the exporter's response, verbatim
 ```
 
-- Uses your current kubeconfig, like kubectl. If `kubectl get svc -n monitoring` works, so does
+- Uses your current kubeconfig, like kubectl. If `kubectl get svc -n obmondo` works, so does
   this.
-- Finds the exporter itself — `monitoring` first, then every namespace. Nothing to configure, no
-  `general.yaml` involved.
+- Finds the exporter itself — `obmondo`, where kubeaid-agent installs it, first, then every
+  namespace. Nothing to configure, no `general.yaml` involved.
 - Reaches it by port-forward, exactly as `kubectl port-forward` would, so it works through
   netbird's `ClusterProxy`. Your identity needs what `kubectl port-forward` needs in the
   exporter's namespace.
@@ -59,7 +59,7 @@ monitoring   prom-data      pvc            volume    CSISnapshot       14h 57m  
 
 | Situation | What you see |
 |---|---|
-| backup-exporter not installed | "no backup-exporter service found ... is the backup-exporter chart installed?" |
+| backup-exporter not installed | "no backup-exporter service found ... is kubeaid-agent's kubeaid-backup-exporter enabled?" |
 | Its pod is not `Running` + `Ready` | "no ready pod behind service `<namespace>/<name>`" |
-| Two exporters, neither in `monitoring` | Every `namespace/name` found, rather than a guess at which to use |
+| Two exporters, neither in `obmondo` | Every `namespace/name` found, rather than a guess at which to use |
 | The connection never comes up | A timeout after 15s, naming the pod |

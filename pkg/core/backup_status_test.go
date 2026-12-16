@@ -726,26 +726,29 @@ func TestRenderBackupStatus(t *testing.T) {
 	})
 }
 
-// backupExporterServiceFixture returns a Service carrying the label backup-exporter's Helm
-// chart stamps on its Service, in namespace "monitoring".
+// backupExporterServiceFixture returns a Service carrying the name label older backup-exporter
+// charts stamp on their Service, in the default namespace.
 func backupExporterServiceFixture() *coreV1.Service {
 	return &coreV1.Service{
 		ObjectMeta: metaV1.ObjectMeta{
 			Name:      "backup-exporter",
-			Namespace: "monitoring",
+			Namespace: backupExporterDefaultNamespace,
 			Labels:    map[string]string{backupExporterLabelKey: backupExporterLabelValue},
 		},
 	}
 }
 
 // backupExporterComponentServiceFixture returns a Service labelled the way the chart labels it
-// now, with the component label rather than the older name one.
+// now: the fixed component label, and a name label that follows the chart name.
 func backupExporterComponentServiceFixture() *coreV1.Service {
 	return &coreV1.Service{
 		ObjectMeta: metaV1.ObjectMeta{
 			Name:      "kubeaid-backup-exporter",
-			Namespace: "monitoring",
-			Labels:    map[string]string{backupExporterComponentLabelKey: backupExporterLabelValue},
+			Namespace: backupExporterDefaultNamespace,
+			Labels: map[string]string{
+				backupExporterComponentLabelKey: backupExporterLabelValue,
+				backupExporterLabelKey:          "kubeaid-backup-exporter",
+			},
 		},
 	}
 }
@@ -764,7 +767,7 @@ func TestFindBackupExporterService(t *testing.T) {
 	unlabeledService := &coreV1.Service{
 		ObjectMeta: metaV1.ObjectMeta{
 			Name:      "some-other-service",
-			Namespace: "monitoring",
+			Namespace: backupExporterDefaultNamespace,
 		},
 	}
 
@@ -781,7 +784,7 @@ func TestFindBackupExporterService(t *testing.T) {
 
 		svc, err := findBackupExporterService(context.Background(), clientset)
 		require.NoError(t, err)
-		assert.Equal(t, "monitoring", svc.Namespace)
+		assert.Equal(t, backupExporterDefaultNamespace, svc.Namespace)
 		assert.Equal(t, "backup-exporter", svc.Name)
 	})
 
@@ -843,7 +846,7 @@ func labeledServiceIn(namespace string) *coreV1.Service {
 }
 
 // readyPodFixture returns a Pod carrying podLabels, Running with a Ready=True condition - the
-// bar findReadyPod requires - in namespace "monitoring" (matching backupExporterServiceFixture).
+// bar findReadyPod requires - in namespace "monitoring".
 // Tests mutate the returned pod's Status to build not-ready variants.
 func readyPodFixture(name string, podLabels map[string]string) *coreV1.Pod {
 	return &coreV1.Pod{
