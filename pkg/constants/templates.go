@@ -428,10 +428,13 @@ var (
 		"sealed-secrets/monitoring/obmondo-clientcert.yaml.tmpl",
 	}
 
-	// Alertmanager's main config Secret, with the runtime alertmanager.yaml
-	// routing alerts to Obmondo's alert receiver. Included whenever
+	// Alertmanager's main config, routing alerts to Obmondo's alert receiver
+	// with the client cert above. A SealedSecret with nothing encrypted, written
+	// only when missing: after that, operators edit its routes in plain text.
+	// Must hold no literal "{{": the sealed-secrets controller runs
+	// spec.template.data through Go templating. Included whenever
 	// obmondo.monitoring is true.
-	AlertmanagerMainSecretTemplateName = "sealed-secrets/monitoring/alertmanager-main.yaml.tmpl"
+	AlertmanagerMainTemplateName = "sealed-secrets/monitoring/alertmanager-main.yaml.tmpl"
 )
 
 // Config template names.

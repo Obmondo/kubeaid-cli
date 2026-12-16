@@ -6,6 +6,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -151,6 +152,9 @@ func SetupKubeAidConfig(ctx context.Context, args SetupKubeAidConfigArgs) {
 
 		// Create / update non Secret files.
 		createOrUpdateNonSecretFiles(ctx, templateValues, clusterDir, args.SkipMonitoringSetup)
+
+		// Create Alertmanager's main config, unless the cluster already has one.
+		createAlertmanagerMainFileIfMissing(ctx, templateValues, clusterDir)
 
 		// Create / update Secret files.
 		createOrUpdateSealedSecretFiles(ctx, templateValues, clusterDir)
@@ -311,6 +315,35 @@ func createOrUpdateSealedSecretFiles(ctx context.Context, templateValues *Templa
 			assert.AssertErrNil(ctxWithPath, err, "Failed generating sealed secret")
 		}
 	}
+}
+
+// createAlertmanagerMainFileIfMissing writes Alertmanager's main config for an Obmondo customer,
+// only when the cluster has none yet. After the first write the file belongs to the operator, who
+// edits its routes in plain text, so later runs leave it as it is, plain or sealed.
+func createAlertmanagerMainFileIfMissing(ctx context.Context, templateValues *TemplateValues, clusterDir string) {
+	if !config.ObmondoIntegrationEnabled() {
+		return
+	}
+
+	destinationFilePath := path.Join(
+		clusterDir,
+		strings.TrimSuffix(constants.AlertmanagerMainTemplateName, ".tmpl"),
+	)
+
+	_, err := os.Stat(destinationFilePath)
+	if err == nil {
+		slog.InfoContext(ctx, "Leaving the existing Alertmanager config in the kubeaid-config repo as it is",
+			slog.String("path", destinationFilePath),
+		)
+		return
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		assert.AssertErrNil(ctx, err, "Failed checking for the Alertmanager config file",
+			slog.String("path", destinationFilePath),
+		)
+	}
+
+	createFileFromTemplate(ctx, destinationFilePath, constants.AlertmanagerMainTemplateName, templateValues)
 }
 
 // Creates file from the given template.
