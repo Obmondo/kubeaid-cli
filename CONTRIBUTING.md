@@ -8,7 +8,7 @@ participating is expected to follow the
 
 ## Before you start
 
-Open an [issue](https://github.com/Obmondo/kubeaid-cli/issues) describing the
+Open an [issue](https://github.com/Obmondo/clusteraid/issues) describing the
 bug or feature before starting substantial work — it avoids duplicated effort
 and gives maintainers a chance to weigh in on approach before you've written
 the code.
@@ -16,8 +16,8 @@ the code.
 ## Development setup
 
 ```bash
-git clone https://github.com/Obmondo/kubeaid-cli.git
-cd kubeaid-cli
+git clone https://github.com/Obmondo/clusteraid.git
+cd clusteraid
 
 make build              # build the clusteraid binary
 make build-storagectl   # build the kubeaid-storagectl binary (bare-metal storage helper)

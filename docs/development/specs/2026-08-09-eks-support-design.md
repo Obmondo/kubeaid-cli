@@ -3,7 +3,7 @@
 **Date:** 2026-08-09
 **Status:** Implemented (2026-08-10) — see "Implementation notes" at the bottom for
 deltas discovered while building
-**Repos affected:** `Obmondo/kubeaid-cli`, `Obmondo/kubeaid` (the `capi-cluster` Helm chart)
+**Repos affected:** `Obmondo/clusteraid`, `Obmondo/kubeaid` (the `capi-cluster` Helm chart)
 
 ## Goal
 

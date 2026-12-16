@@ -26,7 +26,7 @@ import (
 const (
 	clusterAPIWebhookTimeout = 10 * time.Minute
 
-	moveRecoveryDoc = "https://github.com/Obmondo/kubeaid-cli/blob/main/docs/operations/clusterctl-move-recovery.md"
+	moveRecoveryDoc = "https://github.com/Obmondo/clusteraid/blob/main/docs/operations/clusterctl-move-recovery.md"
 
 	managementLabel = "k3d"
 	mainLabel       = "main cluster"

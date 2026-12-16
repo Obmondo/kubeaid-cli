@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="Obmondo/kubeaid-cli"
+REPO="Obmondo/clusteraid"
 BIN_NAME="clusteraid"
 INSTALL_DIR="/usr/local/bin"
 

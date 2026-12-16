@@ -44,5 +44,5 @@ cluster access. Remaining automation work:
 ## Contributing to the roadmap
 
 Have a use case this doesn't cover, or want to work on one of the items
-above? Open an [issue](https://github.com/Obmondo/kubeaid-cli/issues) — see
+above? Open an [issue](https://github.com/Obmondo/clusteraid/issues) — see
 [CONTRIBUTING.md](CONTRIBUTING.md) for how to get started.
