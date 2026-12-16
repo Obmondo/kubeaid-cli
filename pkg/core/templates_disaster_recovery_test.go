@@ -13,7 +13,8 @@ import (
 )
 
 // TestAWSDisasterRecoveryValues checks that an AWS cluster with disaster recovery
-// renders its backup buckets under the keys KubeAid's Velero and sealed-secrets charts read.
+// renders its backup values under the keys, and in the shapes, KubeAid's Velero and
+// sealed-secrets charts read.
 func TestAWSDisasterRecoveryValues(t *testing.T) {
 	tv := &TemplateValues{
 		ClusterConfig: config.ClusterConfig{Name: "demo-cluster"},
@@ -38,6 +39,19 @@ func TestAWSDisasterRecoveryValues(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "aws", location["provider"])
 		assert.Equal(t, "demo-velero", location["bucket"])
+	})
+
+	t.Run("velero extraEnvVars is a list of name and value entries", func(t *testing.T) {
+		values := renderTemplateToMap(t,
+			"templates/argocd-apps/values-velero.yaml.tmpl", tv)
+
+		// The chart's values.schema.json types configuration.extraEnvVars as an array.
+		configuration := subMap(t, subMap(t, values, "velero"), "configuration")
+		assert.Equal(t,
+			[]any{
+				map[string]any{"name": "AWS_CLUSTER_NAME", "value": "demo-cluster"},
+			},
+			configuration["extraEnvVars"])
 	})
 
 	t.Run("sealed-secrets bucket sits under backup.s3Bucket", func(t *testing.T) {

@@ -4,7 +4,8 @@ velero:
   {{- if .AWSConfig }}
   configuration:
     extraEnvVars:
-      AWS_CLUSTER_NAME: {{ .ClusterConfig.Name }}
+      - name: AWS_CLUSTER_NAME
+        value: {{ .ClusterConfig.Name }}
     backupStorageLocation:
       - name: default
         provider: aws
