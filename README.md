@@ -6,15 +6,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Obmondo/kubeaid-cli/actions/workflows/release.yaml"><img src="https://github.com/Obmondo/kubeaid-cli/actions/workflows/release.yaml/badge.svg" alt="Release"></a>
+  <a href="https://github.com/Obmondo/clusteraid/actions/workflows/release.yaml"><img src="https://github.com/Obmondo/clusteraid/actions/workflows/release.yaml/badge.svg" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <a href="https://github.com/Obmondo/kubeaid-cli/releases"><img src="https://img.shields.io/github/v/release/Obmondo/kubeaid-cli?sort=semver" alt="Latest Release"></a>
-  <a href="https://goreportcard.com/report/github.com/Obmondo/kubeaid-cli"><img src="https://goreportcard.com/badge/github.com/Obmondo/kubeaid-cli" alt="Go Report Card"></a>
-  <a href="https://kubeaid.io/docs/kubeaid-cli/architecture"><img src="https://img.shields.io/badge/docs-kubeaid.io-blue" alt="Docs"></a>
+  <a href="https://github.com/Obmondo/clusteraid/releases"><img src="https://img.shields.io/github/v/release/Obmondo/clusteraid?sort=semver" alt="Latest Release"></a>
+  <a href="https://goreportcard.com/report/github.com/Obmondo/clusteraid"><img src="https://goreportcard.com/badge/github.com/Obmondo/clusteraid" alt="Go Report Card"></a>
+  <a href="https://kubeaid.io/docs/clusteraid/architecture"><img src="https://img.shields.io/badge/docs-kubeaid.io-blue" alt="Docs"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f"><img src="docs/images/kubeaid-cli-local-demo.gif" width="900" alt="clusteraid building a Local cluster: config generate adds the deploy keys with gh, config check passes, cluster bootstrap opens and merges its pull request, and cluster status shows every app Synced and Healthy"></a>
+  <a href="https://github.com/user-attachments/assets/b8f5fe34-6de3-4302-a3a8-958ed89ac78f"><img src="docs/images/clusteraid-local-demo.gif" width="900" alt="clusteraid building a Local cluster: config generate adds the deploy keys with gh, config check passes, cluster bootstrap opens and merges its pull request, and cluster status shows every app Synced and Healthy"></a>
 </p>
 
 <p align="center">
@@ -85,7 +85,7 @@ kube-prometheus, Rook-Ceph, Velero, Sealed Secrets and others.
 ### Shell script (Linux / macOS)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Obmondo/kubeaid-cli/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Obmondo/clusteraid/main/scripts/install.sh | sh
 ```
 
 It works on `x86_64` and `arm64`, on Linux and macOS. It installs to `/usr/local/bin`, and asks for `sudo` if
@@ -94,12 +94,12 @@ it needs it.
 ### Nix
 
 ```sh
-nix profile install github:Obmondo/kubeaid-cli
+nix profile install github:Obmondo/clusteraid
 ```
 
 ### Linux packages
 
-Each [release](https://github.com/Obmondo/kubeaid-cli/releases) also has `.deb`, `.rpm`, `.apk` and Arch Linux
+Each [release](https://github.com/Obmondo/clusteraid/releases) also has `.deb`, `.rpm`, `.apk` and Arch Linux
 packages.
 
 ### From source
@@ -107,8 +107,8 @@ packages.
 You need Go, at the version [`go.mod`](go.mod) names:
 
 ```sh
-git clone https://github.com/Obmondo/kubeaid-cli.git
-cd kubeaid-cli
+git clone https://github.com/Obmondo/clusteraid.git
+cd clusteraid
 make build    # writes ./build/clusteraid
 ```
 

@@ -1336,7 +1336,7 @@ func isLocal(cfg *PromptedConfig) bool {
 	return cfg.CloudProvider == constants.CloudProviderLocal
 }
 
-const docsBaseURL = "https://github.com/Obmondo/kubeaid-cli/blob/main/docs/"
+const docsBaseURL = "https://github.com/Obmondo/clusteraid/blob/main/docs/"
 
 // docsPages names each docs page the questions link to, so the link reads as a title, not a URL.
 var docsPages = map[string]string{

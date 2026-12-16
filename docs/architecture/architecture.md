@@ -3,7 +3,7 @@
 > A GitOps-native, multi-cloud Kubernetes provisioning tool.
 > Go • ClusterAPI • ArgoCD • AWS / Azure / Hetzner / KubeOne
 
-**License:** Apache-2.0 &nbsp;•&nbsp; **Runtime:** single `clusteraid` binary (+ Docker for K3D) &nbsp;•&nbsp; **Source:** [Obmondo/kubeaid-cli](https://github.com/Obmondo/kubeaid-cli)
+**License:** Apache-2.0 &nbsp;•&nbsp; **Runtime:** single `clusteraid` binary (+ Docker for K3D) &nbsp;•&nbsp; **Source:** [Obmondo/clusteraid](https://github.com/Obmondo/clusteraid)
 
 ---
 
@@ -668,7 +668,7 @@ make management-cluster-delete
 
 ### 12.4 Contributing
 
-1. Open an [issue](https://github.com/Obmondo/kubeaid-cli/issues) describing the problem or feature.
+1. Open an [issue](https://github.com/Obmondo/clusteraid/issues) describing the problem or feature.
 2. Fork the repo and create a topic branch.
 3. Run `make lint` and any relevant tests (`go test ./...`).
 4. Open a PR that references the issue; describe the why in the body, not just the what.

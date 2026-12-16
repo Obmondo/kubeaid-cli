@@ -3,7 +3,7 @@
 **Date:** 2026-08-11
 **Status:** Proposed
 **Repos affected:** `Obmondo/kubeaid` (crossplane-provider + capi-cluster charts),
-`Obmondo/kubeaid-cli` (bootstrap flow)
+`Obmondo/clusteraid` (bootstrap flow)
 **Depends on:** AKS support (`2026-08-11-aks-support-design.md`, shipped)
 
 ## Goal

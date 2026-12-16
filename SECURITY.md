@@ -5,7 +5,7 @@
 Please **do not** open a public GitHub issue for security vulnerabilities.
 
 Report it privately via
-[GitHub Security Advisories](https://github.com/Obmondo/kubeaid-cli/security/advisories/new)
+[GitHub Security Advisories](https://github.com/Obmondo/clusteraid/security/advisories/new)
 for this repository. A maintainer (see [MAINTAINERS.md](MAINTAINERS.md)) will
 acknowledge the report, work with you to understand and validate the impact,
 and coordinate a fix and disclosure timeline before any public advisory goes

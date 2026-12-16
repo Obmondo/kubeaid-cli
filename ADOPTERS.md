@@ -2,7 +2,7 @@
 
 This is the list of organizations and users that have publicly shared how they are using ClusterAid.
 
-💡 **Add your organization by creating a PR, or by [opening an adopter issue](https://github.com/Obmondo/kubeaid-cli/issues/new?template=adopter.yml)**
+💡 **Add your organization by creating a PR, or by [opening an adopter issue](https://github.com/Obmondo/clusteraid/issues/new?template=adopter.yml)**
 
 Note: There are several other organizations and users that are unable to publicly share their stories but are active in the KubeAid community. We appreciate all our users and their contributions to making ClusterAid a successful project.
 

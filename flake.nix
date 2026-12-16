@@ -125,7 +125,7 @@
             mainProgram = "clusteraid";
 
             description = "ClusterAid helps you operate KubeAid managed Kubernetes cluster lifecycle in a GitOps native way";
-            homepage = "https://github.com/Obmondo/kubeaid-cli";
+            homepage = "https://github.com/Obmondo/clusteraid";
             license = lib.licenses.asl20;
 
             maintainers =
@@ -145,7 +145,7 @@
               ];
           };
 
-          vendorHash = "sha256-oFffvxzbF7B0s5xUZAzGD1ZUHTKLShklprzRctUOlgA=";
+          vendorHash = "sha256-hXk08G0hQIBJPkXzPArS4Ug5305BO19pudQwmxmXy6M=";
 
           src = self;
           subPackages = [ "cmd/clusteraid" ];

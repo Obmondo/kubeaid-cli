@@ -3,7 +3,7 @@
 **Date:** 2026-08-11
 **Status:** Implemented (clusteraid side) — the KubeAid `capi-cluster` chart side is
 follow-up work, see "Chart changes" below
-**Repos affected:** `Obmondo/kubeaid-cli` (this change), `Obmondo/kubeaid` (the
+**Repos affected:** `Obmondo/clusteraid` (this change), `Obmondo/kubeaid` (the
 `capi-cluster` Helm chart — follow-up)
 
 ## Goal

@@ -78,7 +78,7 @@ archives:
 
 # TODO : github.com/Obmondo/homebrew-tab needs to be renamed to github.com/Obmondo/homebrew-tap.
 # homebrew_casks:
-#   - homepage: https://github.com/Obmondo/kubeaid-cli
+#   - homepage: https://github.com/Obmondo/clusteraid
 #     description: |-
 #       ClusterAid helps you operate KubeAid managed Kubernetes cluster lifecycle in a
 #       GitOps native way
@@ -95,7 +95,7 @@ nfpms:
       {{- if .Arm }}v{{ .Arm }}{{ end -}}
       {{- .ConventionalExtension }}
     vendor: Obmondo
-    homepage: https://github.com/Obmondo/kubeaid-cli
+    homepage: https://github.com/Obmondo/clusteraid
     maintainer: Obmondo <ops@obmondo.com>
     description: |-
       ClusterAid helps you operate KubeAid managed Kubernetes cluster lifecycle in a
