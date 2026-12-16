@@ -54,6 +54,15 @@ func TestAWSDisasterRecoveryValues(t *testing.T) {
 			configuration["extraEnvVars"])
 	})
 
+	t.Run("velero credentials.useSecret is false", func(t *testing.T) {
+		values := renderTemplateToMap(t,
+			"templates/argocd-apps/values-velero.yaml.tmpl", tv)
+
+		// The pod gets its AWS credentials from kube2iam, not from a key file in a Secret.
+		credentials := subMap(t, subMap(t, values, "velero"), "credentials")
+		assert.Equal(t, false, credentials["useSecret"])
+	})
+
 	t.Run("sealed-secrets bucket sits under backup.s3Bucket", func(t *testing.T) {
 		values := renderTemplateToMap(t,
 			"templates/argocd-apps/values-sealed-secrets.yaml.tmpl", tv)
