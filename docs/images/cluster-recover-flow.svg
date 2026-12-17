@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1240 800" font-family="'Helvetica Neue', Arial, sans-serif" role="img" aria-label="Design, nothing built yet: kubeaid-cli cluster recover, a disaster recovery end to end. On the operator's machine, kubeaid-cli reads general.yaml and secrets.yaml, checks the cluster, and the operator picks a kind. The CLI reads the SealedSecrets in kubeaid-config in git, downloads the daily key backups from the demo-sealed-secrets bucket, and lists restore points in the demo-backups bucket: velero for volume data, cnpg revision folders for point-in-time Postgres backups, and cnpg logical_backups for dumps. It pushes commit 1, the recovery settings, as a pull request the operator merges. It starts a k3d management cluster where Cluster API builds the cluster, puts the sealed-secrets keys in before the controller starts, and runs clusterctl move. In the rebuilt demo-cluster, Argo CD pulls kubeaid-config and is the only thing that creates what runs, in six waves that each wait for Healthy: network, secrets, storage, volumes with the Velero restore, databases restored by CloudNativePG from barman or from a dump, and the rest. Velero and CloudNativePG read the backups bucket. The CLI's only direct writes to the cluster are the keys, and deleting the databases and volumes the operator picked. Commit 2 then goes back to normal and the CLI reports.">
-  <title>kubeaid-cli cluster recover: disaster recovery, end to end (design, nothing built yet)</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1240 800" font-family="'Helvetica Neue', Arial, sans-serif" role="img" aria-label="Design, nothing built yet: clusteraid cluster recover, a disaster recovery end to end. On the operator's machine, clusteraid reads general.yaml and secrets.yaml, checks the cluster, and the operator picks a kind. The CLI reads the SealedSecrets in kubeaid-config in git, downloads the daily key backups from the demo-sealed-secrets bucket, and lists restore points in the demo-backups bucket: velero for volume data, cnpg revision folders for point-in-time Postgres backups, and cnpg logical_backups for dumps. It pushes commit 1, the recovery settings, as a pull request the operator merges. It starts a k3d management cluster where Cluster API builds the cluster, puts the sealed-secrets keys in before the controller starts, and runs clusterctl move. In the rebuilt demo-cluster, Argo CD pulls kubeaid-config and is the only thing that creates what runs, in six waves that each wait for Healthy: network, secrets, storage, volumes with the Velero restore, databases restored by CloudNativePG from barman or from a dump, and the rest. Velero and CloudNativePG read the backups bucket. The CLI's only direct writes to the cluster are the keys, and deleting the databases and volumes the operator picked. Commit 2 then goes back to normal and the CLI reports.">
+  <title>clusteraid cluster recover: disaster recovery, end to end (design, nothing built yet)</title>
   <!--
     cluster recover (design), light theme, drawn in the classic Prometheus architecture-overview style.
     The light and dark files are generated from one template: only this style block and the
@@ -31,7 +31,7 @@
       <path d="M0,1.2 L9,5 L0,8.8 z" fill="#666666"/>
     </marker>
   </defs>
-  <text class="h" x="24" y="30">kubeaid-cli cluster recover: disaster recovery, end to end (design, nothing built yet)</text>
+  <text class="h" x="24" y="30">clusteraid cluster recover: disaster recovery, end to end (design, nothing built yet)</text>
   <text class="s" x="24" y="48">Argo CD pulls from git and creates everything that runs. The CLI writes to git, and to the cluster only to put the keys in and delete what the operator picked.</text>
   <!-- kubeaid-config in git: the CLI reads SealedSecrets and pushes commits 1 and 2; Argo CD pulls it -->
   <rect class="infobody" x="24" y="64" width="1192" height="88"/>
@@ -42,9 +42,9 @@
   <text class="s" x="1204" y="84" text-anchor="end">the only record of what runs</text>
   <text class="b" x="40" y="118">• values files: commit 1 adds recovery settings; commit 2 removes them, new backup folders stay</text>
   <text class="b" x="40" y="138">• SealedSecrets: hold the bucket keys, sealed at bootstrap</text>
-  <text class="b" x="620" y="118">• kubeaid-cli.general.yaml: committed copy of general.yaml</text>
+  <text class="b" x="620" y="118">• clusteraid.general.yaml: committed copy of general.yaml</text>
   <text class="b" x="620" y="138">• recovery-plan.yaml: the operator's picks (commit 1 adds it, commit 2 removes it)</text>
-  <!-- operator's machine: kubeaid-cli, its two config files, and the local k3d management cluster -->
+  <!-- operator's machine: clusteraid, its two config files, and the local k3d management cluster -->
   <rect class="group" x="24" y="200" width="640" height="266"/>
   <text class="tt" x="40" y="222">operator's machine</text>
   <rect class="infobody" x="40" y="240" width="112" height="140"/>
@@ -57,7 +57,7 @@
   <text class="s" x="50" y="354">bucket keys,</text>
   <text class="s" x="50" y="368">credentials</text>
   <rect class="keybox" x="200" y="240" width="212" height="208"/>
-  <text class="t" x="306" y="262" text-anchor="middle">kubeaid-cli</text>
+  <text class="t" x="306" y="262" text-anchor="middle">clusteraid</text>
   <text class="s" x="306" y="278" text-anchor="middle">cluster recover</text>
   <text class="b n" x="214" y="304">1</text>
   <text class="b" x="232" y="304">Check the cluster</text>
