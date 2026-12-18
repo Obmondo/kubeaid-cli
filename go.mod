@@ -515,4 +515,8 @@ replace (
 	// k3d (still on v5.9.0) can't handle the moby/moby type split in
 	// docker/cli v29, which kubeone v1.13 pulls in.
 	github.com/docker/cli => github.com/docker/cli v28.5.2+incompatible
+
+	// k0sctl colours its log with aurora, under the Unlicense, which isn't on CNCF's allowlist.
+	// clusteraid keeps the colours off, so a plain-text stand-in replaces it.
+	github.com/logrusorgru/aurora => ./third_party/aurora
 )
