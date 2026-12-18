@@ -33,6 +33,7 @@ The documentation is grouped by what you are trying to do.
 ## Architecture
 
 - [Architecture](architecture/architecture.md): how the CLI is put together
+- [How ClusterAid uses Cluster API](architecture/why-clusteraid-builds-on-cluster-api.md): what ClusterAid owns and what it leaves to Cluster API and `clusterctl`
 - [NetBird VPN architecture](architecture/netbird-vpn-architecture.md)
 - [Keycloak bootstrap](architecture/keycloak-bootstrap.md)
 - [Hetzner HCloud VPN cluster](architecture/hetzner-hcloud-vpn-cluster.md)

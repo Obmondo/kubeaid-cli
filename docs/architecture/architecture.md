@@ -45,6 +45,9 @@ ClusterAid provisions, upgrades, tests, and recovers production Kubernetes clust
 - **Opinionated addon stack.** Cilium, Cert-Manager, Sealed Secrets, KubePrometheus, Rook-Ceph, Velero - pre-wired.
 - **Self-managing result.** After `clusterctl move`, the target cluster manages itself; the bootstrap environment can be thrown away.
 
+For the boundary between ClusterAid, Cluster API, and `clusterctl`, see
+[How ClusterAid uses Cluster API](why-clusteraid-builds-on-cluster-api.md).
+
 **Supported providers:**
 
 | Provider            | Provisioning           | Management cluster   |
