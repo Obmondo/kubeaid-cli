@@ -31,7 +31,6 @@ If you only want to *use* the CLI, start at the [README](../../README.md). This 
 10. [Cluster lifecycle](#10-cluster-lifecycle)
 11. [Codebase map](#11-codebase-map)
 12. [Development guide](#12-development-guide)
-13. [How ClusterAid uses Cluster API](why-clusteraid-builds-on-cluster-api.md)
 
 ---
 

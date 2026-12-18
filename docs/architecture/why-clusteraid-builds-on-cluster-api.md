@@ -1,13 +1,14 @@
 # How ClusterAid uses Cluster API
 
-ClusterAid uses Cluster API to create and manage AWS, Azure, and Hetzner
-clusters. During bootstrap, it uses the upstream `clusterctl` Go client to run
+ClusterAid uses Cluster API to create and manage AWS, Azure, Hetzner, and
+BYOH clusters. During bootstrap, it uses the upstream `clusterctl` Go client to run
 `clusterctl move` and transfer management to the target cluster.
 
 The CLI also handles work that Cluster API does not provide: generating KubeAid
 configuration, preparing provider infrastructure, rendering a KubeAid Config
 repository, bootstrapping the platform, and provisioning generic SSH-only bare
-metal through KubeOne. That is why it is a separate tool.
+metal through KubeOne. The Local provider does not use Cluster API at all: its
+K3D cluster is the user's cluster. That is why it is a separate tool.
 
 ## Responsibilities
 
@@ -23,8 +24,9 @@ This is reflected in the code:
   configures the target, and syncs the remaining Argo CD applications.
 - `CreateDevEnv` clones `kubeaid-config`, creates the local K3D management
   cluster for CAPI providers, and runs the ClusterAid setup for that cluster.
-- `pivotCluster` waits until all CAPI machines are running, creates the
-  upstream `clusterctl` client, and calls `Move`.
+- `pivotCluster` waits until all CAPI machines are running, then
+  `moveClusterAPIObjects` creates the upstream `clusterctl` client and calls
+  `Move`.
 
 ClusterAid does not reimplement CAPI reconciliation or `clusterctl move`.
 
@@ -74,10 +76,8 @@ it also solves a problem for Cluster API users who do not use ClusterAid.
 
 ## Worker capacity is configured by ClusterAid
 
-The HCloud worker-group regression shows this boundary.
-
-A pure HCloud configuration could render a control plane with no HCloud worker
-group. Cluster API reconciled what it was given. With no worker
+For example, a pure HCloud configuration could render a control plane with no
+HCloud worker group. Cluster API reconciled what it was given. With no worker
 `MachineDeployment` to create, the cluster had no declared worker capacity.
 
 The required changes were in ClusterAid:
@@ -96,8 +96,8 @@ the later step: reconciling the rendered `MachineDeployment` resources.
 ## Upstream work
 
 ClusterAid configuration, chart selection, and bootstrap flow do not belong
-in `clusterctl`. A change belongs upstream when it is useful without KubeAid
-CLI:
+in `clusterctl`. A change belongs upstream when it is useful without
+ClusterAid:
 
 - defects or unclear behavior in Cluster API, `clusterctl`, or a provider;
 - provider validation, readiness, lifecycle, or move behavior with a
@@ -116,6 +116,7 @@ configuration, GitOps layout, or chart composition, it belongs in ClusterAid.
 - [`pkg/core/bootstrap_cluster.go`](../../pkg/core/bootstrap_cluster.go)
 - [`pkg/core/create_dev_env.go`](../../pkg/core/create_dev_env.go)
 - [`pkg/core/setup_cluster.go`](../../pkg/core/setup_cluster.go)
+- [`pkg/core/pivot.go`](../../pkg/core/pivot.go)
 - [`pkg/config/prompt/provider_hetzner.go`](../../pkg/config/prompt/provider_hetzner.go)
 - [`pkg/config/prompt/resume.go`](../../pkg/config/prompt/resume.go)
 - [`pkg/config/prompt/resume_test.go`](../../pkg/config/prompt/resume_test.go)
