@@ -19,6 +19,14 @@ func TestPromptSteps(t *testing.T) {
 	local := &PromptedConfig{CloudProvider: constants.CloudProviderLocal, ClusterType: constants.ClusterTypeWorkload}
 	assert.Equal(t, []string{stepK8sVersion, stepBasics, "Local cluster access", stepGit}, promptSteps(local))
 
+	// k0s is a cluster someone keeps: it's asked about NetBird, security and Obmondo support.
+	k0s := &PromptedConfig{CloudProvider: constants.CloudProviderLocal, LocalDistribution: constants.LocalDistributionK0s}
+	assert.Equal(t, []string{
+		stepK8sVersion, stepBasics, stepNetBird, "Local cluster access", stepSecurity, stepGit, stepObmondo,
+	}, promptSteps(k0s))
+	scans, _ := securityDefaults(k0s)
+	assert.True(t, scans, "risk scans start on, as on the cloud providers")
+
 	aws := &PromptedConfig{CloudProvider: constants.CloudProviderAWS, ClusterType: constants.ClusterTypeWorkload}
 	assert.Equal(t, []string{
 		stepK8sVersion, stepBasics, stepNetBird, "AWS settings", stepSecurity, stepGit, stepObmondo,

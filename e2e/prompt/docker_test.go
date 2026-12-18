@@ -81,5 +81,5 @@ func TestLocalK0s_ContinuesWithoutDocker(t *testing.T) {
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-no-docker")
 
-	c.expectString("Who gets a kubeconfig for the cluster?")
+	c.expectString("joining a NetBird mesh")
 }

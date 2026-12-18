@@ -461,13 +461,14 @@ func (s *promptSession) collectBasicsIfNeeded() error {
 	}
 
 	s.beginStep(stepBasics)
-	provider := s.cfg.CloudProvider
+	provider, wasLocalK3d := s.cfg.CloudProvider, isLocalK3d(s.cfg)
 	if err := runBasicsFormFn(s.cfg, s.askClusterName); err != nil {
 		return fmt.Errorf("collecting cluster basics: %w", err)
 	}
-	// The security answers' defaults depend on the provider, and Local isn't asked: a new provider
-	// starts from its own defaults, so Local doesn't silently keep what another provider turned on.
-	if provider != "" && s.cfg.CloudProvider != provider {
+	// The security answers' defaults depend on the provider, and Local K3D isn't asked: a new
+	// provider, or k3d and k0s swapped, starts from its own defaults, so K3D doesn't silently keep
+	// what another provider turned on.
+	if provider != "" && (s.cfg.CloudProvider != provider || isLocalK3d(s.cfg) != wasLocalK3d) {
 		s.cfg.VulnerabilityScanning = nil
 		s.cfg.RuntimeDetection = nil
 	}
@@ -527,11 +528,11 @@ func (s *promptSession) collectWorkloadNetBirdIfNeeded() error {
 		return nil
 	}
 
-	// A local cluster rarely joins a mesh, so it isn't asked about one it doesn't have. A mesh it does
-	// have, from general.yaml or an earlier answer, gets the join form pre-filled: a half-filled block
-	// is finished or cleared there, not kept.
+	// A Local K3D cluster rarely joins a mesh, so it isn't asked about one it doesn't have. A mesh it
+	// does have, from general.yaml or an earlier answer, gets the join form pre-filled: a half-filled
+	// block is finished or cleared there, not kept.
 	joined := false
-	if !isLocal(s.cfg) || s.cfg.NetBirdDNS != "" {
+	if !isLocalK3d(s.cfg) || s.cfg.NetBirdDNS != "" {
 		s.beginStep(stepNetBird)
 		var err error
 		if joined, err = runNetBirdJoinForm(s.cfg); err != nil {
@@ -652,8 +653,8 @@ func (s *promptSession) collectObmondoSupportIfNeeded() error {
 	if s.state.ObmondoSupport && !missingObmondoSupportConfig(s.cfg) {
 		return nil
 	}
-	// Not asked for Local, unless general.yaml turns support on without the cert and key it needs.
-	if isLocal(s.cfg) && !missingObmondoSupportConfig(s.cfg) {
+	// Not asked for Local K3D, unless general.yaml turns support on without the cert and key it needs.
+	if isLocalK3d(s.cfg) && !missingObmondoSupportConfig(s.cfg) {
 		s.state.ObmondoSupport = true
 		return nil
 	}
@@ -673,8 +674,8 @@ func (s *promptSession) collectSecurityIfNeeded() error {
 	if s.state.Security {
 		return nil
 	}
-	// Local doesn't ask: on a laptop both stay off, and general.yaml turns them on.
-	if isLocal(s.cfg) {
+	// Local K3D doesn't ask: on a laptop both stay off, and general.yaml turns them on.
+	if isLocalK3d(s.cfg) {
 		vulnerabilityScanning, runtimeDetection := securityDefaults(s.cfg)
 		s.cfg.VulnerabilityScanning = &vulnerabilityScanning
 		s.cfg.RuntimeDetection = &runtimeDetection
@@ -704,10 +705,10 @@ var runObmondoSupportFormFn = runObmondoSupportForm
 // without TracingPolicy resources, produces an event stream rather than
 // alerts.
 // securityDefaults is where the security questions start: the config's answers when it has them,
-// else on for risk scans and off for Tetragon. Local isn't asked and keeps both off: on a laptop,
+// else on for risk scans and off for Tetragon. Local K3D isn't asked and keeps both off: on a laptop,
 // trivy-operator scanning every image and Tetragon watching every process cost more than most people want.
 func securityDefaults(cfg *PromptedConfig) (vulnerabilityScanning, runtimeDetection bool) {
-	vulnerabilityScanning = !isLocal(cfg)
+	vulnerabilityScanning = !isLocalK3d(cfg)
 	if cfg.VulnerabilityScanning != nil {
 		vulnerabilityScanning = *cfg.VulnerabilityScanning
 	}
@@ -1438,6 +1439,12 @@ func isLocalK0s(cfg *PromptedConfig) bool {
 	return isLocal(cfg) && cfg.LocalDistribution == constants.LocalDistributionK0s
 }
 
+// isLocalK3d is Local in Docker, a throwaway cluster on a laptop : it skips the NetBird, security
+// and Obmondo support questions. Local k0s, a cluster someone keeps, is asked them.
+func isLocalK3d(cfg *PromptedConfig) bool {
+	return isLocal(cfg) && !isLocalK0s(cfg)
+}
+
 const docsBaseURL = "https://github.com/Obmondo/clusteraid/blob/main/docs/"
 
 // docsPages names each docs page the questions link to, so the link reads as a title, not a URL.
@@ -1503,17 +1510,17 @@ func promptSteps(cfg *PromptedConfig) []string {
 	switch {
 	case cfg.ClusterType == constants.ClusterTypeVPN:
 		steps = append(steps, stepVPN)
-	case !isLocal(cfg):
+	case !isLocalK3d(cfg):
 		steps = append(steps, stepNetBird)
 	}
 	if title := providerStepTitle(cfg.CloudProvider); title != "" {
 		steps = append(steps, title)
 	}
-	if !isLocal(cfg) {
+	if !isLocalK3d(cfg) {
 		steps = append(steps, stepSecurity)
 	}
 	steps = append(steps, stepGit)
-	if !isLocal(cfg) {
+	if !isLocalK3d(cfg) {
 		steps = append(steps, stepObmondo)
 	}
 	return steps

@@ -89,7 +89,7 @@ func printSummary(cfg *PromptedConfig, state *promptState) {
 	)
 
 	// A mesh set in general.yaml shows under Network, so the hint is only for a cluster without one.
-	if isLocal(cfg) && !cfg.NetBirdBlockEnabled() {
+	if isLocalK3d(cfg) && !cfg.NetBirdBlockEnabled() {
 		lines = append(lines, "", "  Local doesn't ask about NetBird: set cluster.netbird in general.yaml to join a mesh.")
 	}
 

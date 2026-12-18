@@ -235,11 +235,24 @@ func TestLocalK0s_PromptFlow(t *testing.T) {
 	c.sendLine("e2e-k0s")
 
 	c.expectString("k0s releases each Kubernetes version from .1")
-	c.expectString("[3/4]")
+
+	// A cluster someone keeps, so it's asked what the cloud providers are: NetBird, security and
+	// Obmondo support. Default answers: no mesh, risk scans on, no Tetragon, no support.
+	c.expectString("[3/7]")
+	c.expectString("joining a NetBird mesh")
+	c.acceptDefault()
+
+	c.expectString("[4/7]")
 	c.expectString("Who gets a kubeconfig for the cluster?")
 	c.acceptDefault()
 
-	c.expectString("[4/4]")
+	c.expectString("[5/7]")
+	c.expectString("Enable risk exposure monitoring?")
+	c.acceptDefault()
+	c.expectString("Enable runtime detection (Tetragon)?")
+	c.acceptDefault()
+
+	c.expectString("[6/7]")
 	c.expectString("Your kubeaid-config repo")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 	c.expectString("ArgoCD deploy key:")
@@ -255,10 +268,15 @@ func TestLocalK0s_PromptFlow(t *testing.T) {
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
+	c.expectString("[7/7]")
+	c.expectString("Do you want Obmondo support?")
+	c.acceptDefault()
+
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
 	general := readGeneratedFile(t, outputDir, "general.yaml")
 	assert.Contains(t, general, "local:\n    distribution: k0s\n")
+	assert.Contains(t, general, "vulnerabilityScanning: true")
 	assert.Regexp(t, `k8sVersion: v1\.\d+\.1\n`, general, "the .0 moved to .1")
 }
 
