@@ -17,8 +17,9 @@ import (
 	metaV1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // KubeOne drains each node during an upgrade. On a single-node cluster no evicted pod can
@@ -189,7 +190,7 @@ func confirmPDBRemoval(bar *progress.Bar, blockingPDBs []policyV1.PodDisruptionB
 	description := fmt.Sprintf(
 		"The cluster has a single node : evicted pods have nowhere to reschedule, so these\n"+
 			"PodDisruptionBudgets would deadlock KubeOne's drain :\n\n%s\n\n"+
-			"kubeaid-cli can remove them now, keep them removed while the drain runs (ArgoCD\n"+
+			"clusteraid can remove them now, keep them removed while the drain runs (ArgoCD\n"+
 			"self-heal recreates its own within seconds), and restore them once the upgraded\n"+
 			"node is Ready again. The ArgoCD managed ones come back via ArgoCD itself.",
 		pdbNameList(blockingPDBs),
@@ -197,15 +198,15 @@ func confirmPDBRemoval(bar *progress.Bar, blockingPDBs []policyV1.PodDisruptionB
 
 	proceed := false
 
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("PodDisruptionBudgets block the single-node drain").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Remove them for the duration of the upgrade?").
 				Affirmative("Yes, remove and restore afterwards").
 				Negative("No, I'll handle them myself").
@@ -227,7 +228,7 @@ func manualPDBInstructions(blockingPDBs []policyV1.PodDisruptionBudget) string {
 	}
 
 	return fmt.Sprintf(
-		`PodDisruptionBudget removal declined - handle them yourself, then rerun 'kubeaid-cli cluster upgrade' :
+		`PodDisruptionBudget removal declined - handle them yourself, then rerun 'clusteraid cluster upgrade' :
 
 %s
 

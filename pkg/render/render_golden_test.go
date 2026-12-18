@@ -32,8 +32,7 @@ type goldenCase struct {
 // goldenCases covers every {{if eq .CloudProvider ...}} and
 // {{if eq .HetznerMode ...}} branch in general.yaml.tmpl and
 // secrets.yaml.tmpl, plus the vpn/workload split and the optional Obmondo
-// block — one representative config per provider, as required by the
-// add-cluster design's renderer-parity test.
+// block — one representative config per provider.
 func goldenCases() []goldenCase {
 	hcloudWorkloadLockdown := false
 
@@ -130,6 +129,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "31.0.4",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -162,6 +162,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "31.0.4",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -212,6 +213,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "29.0.9",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -260,6 +262,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "29.0.9",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -318,6 +321,7 @@ func goldenCases() []goldenCase {
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
 				UseSSHAgent:                true,
+				HetznerUseSSHAgent:         true,
 				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
 				KubeaidVersion:             "29.0.9",
 				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
@@ -385,6 +389,30 @@ func goldenCases() []goldenCase {
 			},
 		},
 		{
+			name: "byoh-workload",
+			cfg: &PromptedConfig{
+				SSHUsername:                "git",
+				UseSSHAgent:                true,
+				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
+				KubeaidVersion:             "31.0.4",
+				KubeaidConfigForkURL:       "git@github.com:demo/kubeaid-config.git",
+				ClusterName:                "demo",
+				ClusterType:                "workload",
+				K8sVersion:                 "v1.35.6",
+				KubeaidConfigDeployKeyPath: "/tmp/ssh-priv",
+
+				CloudProvider:              "byoh",
+				BareMetalSSHPort:           "22",
+				BareMetalEndpointHost:      "192.0.2.100",
+				BareMetalEndpointPort:      "6443",
+				BareMetalControlPlaneHosts: []string{"192.0.2.10", "192.0.2.11", "192.0.2.12"},
+				BareMetalWorkerHosts:       []string{"192.0.2.20"},
+				BareMetalNodeGroupName:     "workers",
+				BYOHManagementAPIHost:      "192.0.2.1",
+				BYOHOSVersion:              "24.04",
+			},
+		},
+		{
 			name: "local-with-obmondo",
 			cfg: &PromptedConfig{
 				SSHUsername:                "git",
@@ -411,13 +439,11 @@ func goldenCases() []goldenCase {
 
 func boolPtr(b bool) *bool { return &b }
 
-// TestRenderGoldenParity is the add-cluster design's renderer-parity test:
-// it pins Render's output against checked-in golden fixtures (one per
-// provider/mode, captured from writeConfigFiles before Render was
-// extracted from it) and proves writeConfigFiles's on-disk output stays
-// byte-identical to what Render returns. That equivalence is what makes
-// the Obmondo API's use of Render trustworthy as "the same bytes
-// `config generate` would have written" — see docs/add-cluster/design.md.
+// TestRenderGoldenParity pins Render's output against checked-in golden
+// fixtures, one per provider/mode. With TestWriteConfigFilesMatchesRender in
+// pkg/config/prompt, which checks that writeConfigFiles writes exactly what
+// Render returns, it makes the Obmondo API's use of Render trustworthy as
+// "the same bytes `config generate` would have written".
 func TestRenderGoldenParity(t *testing.T) {
 	for _, tc := range goldenCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -471,7 +497,7 @@ func TestRenderNilConfig(t *testing.T) {
 // block always carries a privateKeyFilePath line, even with no value.
 //
 // The portal ships that value empty on purpose — it cannot know where the key
-// will land, because that depends on --configs-directory — and kubeaid-cli
+// will land, because that depends on --configs-directory — and clusteraid
 // fills it in after writing the key. Omitting the line when the value is empty
 // left nothing to fill, and the operator was asked for a key that had already
 // been delivered.
@@ -512,6 +538,24 @@ func TestRenderAlwaysEmitsGitKeyPathWithoutAgent(t *testing.T) {
 		assert.NotContains(t, string(general), "\n  privateKeyFilePath:",
 			"an agent operator has no key file, so the line would be a lie")
 	})
+}
+
+// clusteraid can push with a deploy key file while Hetzner's servers still take the agent's key.
+func TestRenderGitKeyFileWithHetznerAgent(t *testing.T) {
+	var cfg PromptedConfig
+	for _, c := range goldenCases() {
+		if c.name == "hetzner-hcloud-workload" {
+			cfg = *c.cfg
+		}
+	}
+	require.Equal(t, "hetzner", cfg.CloudProvider)
+	cfg.UseSSHAgent = false
+	cfg.SSHKeyPath = "/home/op/.ssh/kubeaid-demo-push"
+
+	general, _, err := Render(&cfg)
+	require.NoError(t, err)
+	assert.Contains(t, string(general), "\n  useSSHAgent: false\n  privateKeyFilePath: /home/op/.ssh/kubeaid-demo-push\n")
+	assert.Contains(t, string(general), "\n      useSSHAgent: true\n")
 }
 
 func TestStripTrailingWhitespace(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/cloud"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 func (a *Azure) GetVMSpecs(ctx context.Context, vmType string) (*cloud.VMSpec, error) {

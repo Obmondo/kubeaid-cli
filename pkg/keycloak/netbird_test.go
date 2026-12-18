@@ -77,7 +77,7 @@ func TestReconcileNetBird_HappyPathAndIdempotent(t *testing.T) {
 	spec := NetBirdSpec{
 		Realm:                "acme",
 		NetBirdMgmtURL:       "https://nb.acme.com",
-		NetBirdBackendSecret: "pre-generated-secret-from-kubeaid-cli",
+		NetBirdBackendSecret: "pre-generated-secret-from-clusteraid",
 	}
 
 	require.NoError(t, r.ReconcileNetBird(context.Background(), spec))
@@ -86,6 +86,39 @@ func TestReconcileNetBird_HappyPathAndIdempotent(t *testing.T) {
 	require.NoError(t, r.ReconcileNetBird(context.Background(), spec))
 	assert.Equal(t, firstRunWrites, fake.writeCount-beforeOrch,
 		"second ReconcileNetBird must not write anything new")
+}
+
+// TestReconcileNetBird_PKCERedirectURI checks that netbird-client
+// allows the localhost callback the NetBird mobile and desktop apps
+// use for PKCE login, next to the dashboard redirect.
+func TestReconcileNetBird_PKCERedirectURI(t *testing.T) {
+	t.Parallel()
+
+	r, fake := newTestReconciler(t)
+	require.NoError(t, r.ReconcileRealm(context.Background(), "acme"))
+	_, err := r.ReconcileClient(context.Background(), "acme", ClientSpec{
+		ClientID:     realmManagementClientID,
+		PublicClient: false,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, r.ReconcileNetBird(context.Background(), NetBirdSpec{
+		Realm:                "acme",
+		NetBirdMgmtURL:       "https://nb.acme.com",
+		NetBirdBackendSecret: "secret",
+	}))
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for _, c := range fake.clients["acme"] {
+		if c.ClientID == nil || *c.ClientID != netBirdClientID {
+			continue
+		}
+		require.NotNil(t, c.RedirectURIs)
+		assert.ElementsMatch(t, []string{"https://nb.acme.com/*", netBirdPKCERedirectURI}, *c.RedirectURIs)
+		return
+	}
+	t.Fatalf("client %q not found", netBirdClientID)
 }
 
 // TestReconcileNetBird_GroupsScopeAndMapper guards the JWT Group
@@ -97,7 +130,7 @@ func TestReconcileNetBird_HappyPathAndIdempotent(t *testing.T) {
 //     full.path = false, on for ID/access/userinfo tokens)
 //   - the scope attached as a default on netbird-client
 //
-// Per NetBird's self-hosted Keycloak guide (Steps 1–3); kubeaid-cli
+// Per NetBird's self-hosted Keycloak guide (Steps 1–3); clusteraid
 // owns these so the operator only has to flip the Dashboard toggle.
 func TestReconcileNetBird_GroupsScopeAndMapper(t *testing.T) {
 	t.Parallel()
@@ -314,7 +347,7 @@ func findMapperByName(t *testing.T, scope *gocloak.ClientScope, name string) *go
 func TestReconcileNetBird_BackendSecretIsHonored(t *testing.T) {
 	t.Parallel()
 
-	const preSet = "pre-generated-secret-from-kubeaid-cli"
+	const preSet = "pre-generated-secret-from-clusteraid"
 
 	r, fake := newTestReconciler(t)
 	require.NoError(t, r.ReconcileRealm(context.Background(), "acme"))

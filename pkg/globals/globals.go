@@ -9,7 +9,7 @@ import (
 
 	"github.com/argoproj/argo-cd/v3/pkg/apiclient/application"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
+	"github.com/Obmondo/clusteraid/pkg/cloud"
 )
 
 var (
@@ -20,7 +20,7 @@ var (
 	// pkg/config/clusterdir. Empty when the flag was not given.
 	ClusterName,
 
-	// KubeaidCLIVersion is the version of the kubeaid-cli binary, injected
+	// KubeaidCLIVersion is the version of the clusteraid binary, injected
 	// from the version package via ldflags at build time. Set once at startup
 	// in cmd/kubeaid-core/root/root.go. Empty string and "dev" both mean a
 	// local / unreleased build; consumers must treat those the same way.
@@ -37,7 +37,7 @@ var (
 	ControlPlaneHostname            string
 	ControlPlaneLBBootstrapPublicIP string
 
-	// CoturnFloatingIPs holds the HCloud Floating IP(s) kubeaid-cli
+	// CoturnFloatingIPs holds the HCloud Floating IP(s) clusteraid
 	// provisions for NetBird Coturn (STUN/TURN) HA on a multi-CP HCloud
 	// VPN cluster. Set during prerequisite-infra (CreateCoturnFloatingIP)
 	// and rendered into the capi-cluster chart's controlPlane.hcloud
@@ -59,6 +59,9 @@ var (
 	// descriptor on the same path would overwrite it.
 	LogFile     io.Writer
 	LogFilePath string
+
+	// CommandPath is the running command, e.g. "clusteraid cluster bootstrap".
+	CommandPath string
 )
 
 // GeneralConfigFilePath is where general.yaml lives for this run.

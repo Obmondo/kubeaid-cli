@@ -10,12 +10,15 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"time"
 
 	caphV1Beta1 "github.com/syself/cluster-api-provider-hetzner/api/v1beta1"
 	veleroV1 "github.com/vmware-tanzu/velero/pkg/apis/velero/v1"
+	admissionregistrationV1 "k8s.io/api/admissionregistration/v1"
 	appsV1 "k8s.io/api/apps/v1"
 	batchV1 "k8s.io/api/batch/v1"
 	coreV1 "k8s.io/api/core/v1"
+	discoveryV1 "k8s.io/api/discovery/v1"
 	policyV1 "k8s.io/api/policy/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	k8sAPIErrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,10 +35,10 @@ import (
 	clusterAPIV1Beta1 "sigs.k8s.io/cluster-api/api/core/v1beta1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 var (
@@ -73,6 +76,8 @@ func CreateKubernetesClient(ctx context.Context, kubeconfigPath string) (client.
 		{"Apps v1", appsV1.AddToScheme},
 		{"Batch v1", batchV1.AddToScheme},
 		{"Policy v1", policyV1.AddToScheme},
+		{"Admission Registration v1", admissionregistrationV1.AddToScheme},
+		{"Discovery v1", discoveryV1.AddToScheme},
 		{"API Extensions v1", apiextensionsv1.AddToScheme},
 		{"ClusterAPI v1beta1", clusterAPIV1Beta1.AddToScheme},
 		{"KCP (Kubeadm Control plane Provider) v1beta1", kcpV1Beta1.AddToScheme},
@@ -127,6 +132,31 @@ func CreateClientset(ctx context.Context) (k8sclientset.Interface, error) {
 		return nil, fmt.Errorf("failed creating kubernetes clientset from kubeconfig: %w", err)
 	}
 	return clientset, nil
+}
+
+// CheckClusterReachable lists one Node with the kubeconfig at kubeconfigPath,
+// as `kubectl get nodes` would. It gives up after timeout, even when the API
+// server's address drops packets: the typed clientset does no discovery, and
+// the timeout covers dialing too.
+func CheckClusterReachable(ctx context.Context, kubeconfigPath string, timeout time.Duration) error {
+	config, err := clientcmd.BuildConfigFromFlags("", kubeconfigPath)
+	if err != nil {
+		return fmt.Errorf("loading kubeconfig %s: %w", kubeconfigPath, err)
+	}
+	config.Timeout = timeout
+
+	clientset, err := k8sclientset.NewForConfig(config)
+	if err != nil {
+		return fmt.Errorf("creating kubernetes clientset: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	if _, err := clientset.CoreV1().Nodes().List(ctx, metaV1.ListOptions{Limit: 1}); err != nil {
+		return fmt.Errorf("listing nodes: %w", err)
+	}
+	return nil
 }
 
 // CreateUnstructuredClient creates a Kubernetes client suitable for working with
@@ -293,6 +323,9 @@ func IsNodeGroupCountZero(ctx context.Context) bool {
 
 	case constants.CloudProviderBareMetal:
 		return len(config.ParsedGeneralConfig.Cloud.BareMetal.NodeGroups) == 0
+
+	case constants.CloudProviderBYOH:
+		return len(config.ParsedGeneralConfig.Cloud.BYOH.NodeGroups) == 0
 	}
 
 	return false

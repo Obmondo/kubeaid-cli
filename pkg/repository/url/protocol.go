@@ -4,7 +4,7 @@
 package url
 
 import (
-	"github.com/Obmondo/kubeaid-cli/pkg/urlprotocol"
+	"github.com/Obmondo/clusteraid/pkg/urlprotocol"
 )
 
 // The protocol classification lives in pkg/urlprotocol so pkg/render can use

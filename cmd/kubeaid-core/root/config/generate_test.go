@@ -11,8 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 const (
@@ -90,7 +91,7 @@ func TestResolveTargetClusterLetsAnExplicitDirectoryWin(t *testing.T) {
 	clusterName, err := resolveTargetCluster()
 	require.NoError(t, err)
 
-	// "" so printNextStep omits --cluster-name: the operator spelled out a
+	// "" so the next steps omit --cluster-name: the operator spelled out a
 	// path, and that is what cluster bootstrap has to be pointed at too.
 	assert.Empty(t, clusterName)
 	assert.Equal(t, "/explicit/path", globals.ConfigsDirectory)
@@ -106,7 +107,7 @@ func TestResolveTargetClusterUsesTheClusterNameFlag(t *testing.T) {
 
 	assert.Equal(t, flagClusterName, clusterName)
 	assert.Equal(t,
-		filepath.Join(home, "kubeaid-cli", flagClusterName, "configs"),
+		filepath.Join(home, "clusteraid", flagClusterName, "configs"),
 		globals.ConfigsDirectory,
 	)
 	assert.Zero(t, recorder.asks)
@@ -122,7 +123,7 @@ func TestResolveTargetClusterAsksThePickerWithNoFlags(t *testing.T) {
 	assert.Equal(t, 1, recorder.asks)
 	assert.Equal(t, pickedClusterName, clusterName)
 	assert.Equal(t,
-		filepath.Join(home, "kubeaid-cli", pickedClusterName, "configs"),
+		filepath.Join(home, "clusteraid", pickedClusterName, "configs"),
 		globals.ConfigsDirectory,
 	)
 }
@@ -148,7 +149,41 @@ func TestResolveTargetClusterIgnoresAWorkingDirectoryConfig(t *testing.T) {
 	assert.Equal(t, 1, recorder.asks)
 	assert.Equal(t, pickedClusterName, clusterName)
 	assert.Equal(t,
-		filepath.Join(home, "kubeaid-cli", pickedClusterName, "configs"),
+		filepath.Join(home, "clusteraid", pickedClusterName, "configs"),
 		globals.ConfigsDirectory,
 	)
+}
+
+// A config in a directory the operator chose is only found again with the same
+// flag, quoted for the shell when the path needs it.
+func TestCommandPointsAtAChosenDirectory(t *testing.T) {
+	freshFlagState(t)
+
+	assert.Equal(t,
+		"clusteraid cluster bootstrap --configs-directory /home/acme/kubeaid-demo",
+		clusterdir.Command("cluster bootstrap", "/home/acme/kubeaid-demo", ""))
+	assert.Equal(t,
+		"clusteraid cluster bootstrap --configs-directory '/home/acme/kubeaid demo'",
+		clusterdir.Command("cluster bootstrap", "/home/acme/kubeaid demo", ""))
+}
+
+// Under the per-user root, the only saved cluster is picked without a flag;
+// with several, bootstrap has to be told which one.
+func TestCommandNamesTheClusterOnlyWhenThereAreSeveral(t *testing.T) {
+	home, _ := freshFlagState(t)
+	saveConfig := func(clusterName string) string {
+		t.Helper()
+		directory := filepath.Join(home, "clusteraid", clusterName, "configs")
+		require.NoError(t, os.MkdirAll(directory, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(directory, "general.yaml"), nil, 0o600))
+		return directory
+	}
+
+	directory := saveConfig(flagClusterName)
+	assert.Equal(t, "clusteraid cluster bootstrap", clusterdir.Command("cluster bootstrap", directory, flagClusterName))
+
+	saveConfig(pickedClusterName)
+	assert.Equal(t,
+		"clusteraid cluster bootstrap --cluster-name "+flagClusterName,
+		clusterdir.Command("cluster bootstrap", directory, flagClusterName))
 }

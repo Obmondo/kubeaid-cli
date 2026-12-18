@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const TempDirectory = "/tmp/kubeaid-core"
+const DefaultTempDirectory = "/tmp/kubeaid-core"
 
 // Environment variable names.
 const (
@@ -69,7 +69,7 @@ const (
 	FlagNameConfigsDirectoryDefaultValue = ""
 
 	// FlagNameClusterName locates a cluster's config by name, under
-	// ~/.config/kubeaid-cli/<name>/configs, so a follow-up command does not
+	// ~/.config/clusteraid/<name>/configs, so a follow-up command does not
 	// need the full path spelled out. --configs-directory still wins when
 	// both are given.
 	FlagNameClusterName = "cluster-name"
@@ -98,13 +98,13 @@ const (
 	// EnvNameToken supplies the same bootstrap token as FlagNameToken.
 	// Preferred over the flag on a shared machine: argv is world-readable
 	// through ps, a process's environment is not.
-	EnvNameToken = "KUBEAID_CLI_TOKEN"
+	EnvNameToken = "CLUSTERAID_TOKEN"
 
 	// EnvNameCertname supplies the same value as FlagNameCertname, so the
 	// portal can emit one export block carrying both halves of the
 	// redemption. Not a secret — it pairs with one purely for symmetry with
 	// the token it must accompany.
-	EnvNameCertname = "KUBEAID_CLI_CERTNAME"
+	EnvNameCertname = "CLUSTERAID_CERTNAME"
 
 	FlagNameAWSAccessKeyID     = "aws-access-key-id"
 	FlagNameAWSSecretAccessKey = "aws-secret-access-key"
@@ -133,7 +133,46 @@ const (
 	CloudProviderHetzner   = "hetzner"
 	CloudProviderAzure     = "azure"
 	CloudProviderBareMetal = "bare-metal"
+	CloudProviderBYOH      = "byoh"
 	CloudProviderLocal     = "local"
+
+	// CloudProviderLocalLabel is what users see for the Local provider: where they pick it, in the
+	// summary and when bootstrap starts. general.yaml keeps CloudProviderLocal.
+	CloudProviderLocalLabel = "local-k3d"
+
+	// CloudProviderLocalDescription says what the Local provider runs, where
+	// users pick it and when bootstrap starts.
+	CloudProviderLocalDescription = "K3s in Docker, on this machine"
+)
+
+// Platform9 BYOH (Cluster API Provider Bring Your Own Host).
+const (
+	// BYOHVersion pins the BYOH controller (rendered into the capi-cluster chart's
+	// global.byoh.version, which KubeAid must have vendored under
+	// argocd-helm-charts/capi-cluster/files/byoh/) and the agent installed on the hosts.
+	// Platform9 publishes both on every commit to main, as `git describe` tags.
+	BYOHVersion = "v2026.12.0-55-g70b60ec5"
+
+	// BYOHAgentBundleRepo holds the agent's .deb package as an imgpkg bundle.
+	BYOHAgentBundleRepo = "quay.io/platform9/cluster-api-provider-bringyourownhost/agent"
+	// BYOHAgentBundleDigest pins the BYOHVersion tag of BYOHAgentBundleRepo : it's installed as
+	// root, and tags can be moved. Update it together with BYOHVersion.
+	BYOHAgentBundleDigest = "sha256:f326c2a27014b7e2ce43f128a782cbc81e92e376d73be8f0d452a5ec85e552a9"
+
+	// BYOHPoolLabel is set on every ByoHost clusteraid onboards. Its value is the host pool:
+	// BYOHControlPlanePool or the node group's name. The capi-cluster chart's ByoMachineTemplates
+	// select hosts by it.
+	BYOHPoolLabel        = "kubeaid.io/byoh-pool"
+	BYOHControlPlanePool = "control-plane"
+
+	// BYOHProviderNamespace is where KubeAid's capi-cluster chart installs the BYOH controller. It
+	// can't be the CAPI namespace : BYOH's ByoHost webhook only trusts the controller's
+	// ServiceAccount as system:serviceaccount:byoh-system:byoh-controller-manager.
+	BYOHProviderNamespace = "byoh-system"
+
+	// imgpkg pulls the agent bundle on the hosts.
+	BYOHImgpkgVersion = "v0.45.0"
+	BYOHImgpkgSHA256  = "c06708b47baf4e647ec7d88def7eca21c4d7732b369e832131b1649ab2a4a180"
 )
 
 // Disk types.
@@ -161,7 +200,7 @@ const (
 const CEPHNodeMinSize = 50 // GB.
 
 // RookCephMinNodes is the minimum number of Hetzner bare-metal worker nodes
-// required before kubeaid-cli deploys Rook Ceph. The shipped CephCluster needs
+// required before clusteraid deploys Rook Ceph. The shipped CephCluster needs
 // 3 distinct hosts to be healthy: mon.count is 3 (one per host, with
 // allowMultiplePerNode false) and the block pool uses replicated.size 3 with
 // failureDomain host and requireSafeReplicaSize true. Below this, the mons
@@ -172,6 +211,14 @@ const RookCephMinNodes = 3
 
 // Output paths.
 var (
+	// TempDirectory holds the run workspace for cloned repositories, generated
+	// known_hosts data, and downloaded backup contents. It starts under /tmp so
+	// commands that fail before config parsing retain a usable default. Once
+	// config parsing resolves an output home, constants.UseTemporaryDirectory moves
+	// it beneath that home so Docker can bind-mount it, including when Docker is
+	// installed through Snap.
+	TempDirectory = DefaultTempDirectory
+
 	OutputsDirectory = "outputs"
 
 	OutputLogsDirectory = path.Join(OutputsDirectory, "logs")
@@ -188,6 +235,11 @@ var (
 		OutputsDirectory,
 		"kubeconfigs/clusters/management/container.yaml",
 	)
+	// The Local cluster's kubeconfig for other machines, written when it has a LAN address.
+	OutputPathManagementClusterLANKubeconfig = path.Join(
+		OutputsDirectory,
+		"kubeconfigs/clusters/management/lan.yaml",
+	)
 
 	OutputPathMainClusterKubeconfig = path.Join(OutputsDirectory, "kubeconfigs/clusters/main.yaml")
 
@@ -197,8 +249,16 @@ var (
 	)
 )
 
+// UseTemporaryDirectory sets the workspace used for this process. Call it
+// after the config source has been resolved, before any Git operations create
+// repository paths or known_hosts data.
+func UseTemporaryDirectory(directory string) {
+	TempDirectory = directory
+	OutputPathKnownHostsFile = path.Join(directory, "known_hosts")
+}
+
 // UseOutputsHome re-roots every output path under home: the cluster's
-// directory from clusterdir.Home (~/.config/kubeaid-cli/<cluster>) when the
+// directory from clusterdir.Home (~/.config/clusteraid/<cluster>) when the
 // config lives under the per-user root, or the operator's own
 // --configs-directory — their choice of location applies to outputs too.
 // Called at most once per run, as soon as setup.Prepare has resolved the
@@ -219,6 +279,7 @@ func UseOutputsHome(home string) {
 		home,
 		"kubeconfigs/management/container.yaml",
 	)
+	OutputPathManagementClusterLANKubeconfig = path.Join(home, "kubeconfigs/management/lan.yaml")
 	OutputPathMainClusterKubeconfig = path.Join(home, "kubeconfigs/main.yaml")
 	OutputPathJWKSDocument = path.Join(home, "workload-identity/openid-provider/jwks.json")
 }
@@ -235,11 +296,12 @@ const (
 	ArgoCDAppRoot               = "root"
 	ArgoCDAppSealedSecrets      = "sealed-secrets"
 	ArgoCDAppCapiCluster        = "capi-cluster"
+	ArgoCDAppClusterAPIOperator = "cluster-api-operator"
 	ArgoCDAppHetznerRobot       = "hetzner-robot"
 	ArgoCDAppClusterAutoscaler  = "cluster-autoscaler"
 	ArgoCDAppVelero             = "velero"
 	ArgoCDAppKubePrometheus     = "kube-prometheus"
-	ArgoCDExternalSnapshotter   = "external-snapshotter"
+	ArgoCDAppSnapshotController = "snapshot-controller"
 	ArgoCDAppCilium             = "cilium"
 	ArgoCDAppAzureDiskCSIDriver = "azuredisk-csi-driver"
 	ArgoCDAppHCloudCSIDriver    = "hcloud-csi-driver"
@@ -248,6 +310,9 @@ const (
 	ArgoCDAppCCMHCloud          = "ccm-hcloud"
 	ArgoCDAppCCMHetzner         = "ccm-hetzner"
 	ArgoCDAppTraefik            = "traefik"
+	ArgoCDAppCrossplane         = "crossplane"
+	ArgoCDAppCrossplaneProvider = "crossplane-provider"
+	ArgoCDAppInfrastructure     = "infrastructure"
 
 	ArgoCDProjectRolePolicyFmt = "p, proj:%s:%s, %s, %s, %s/*, %s" // Inputs: project-name, role-name, resource, action, project-name, effect
 	ArgoCDLabelKeyManagedBy    = "kubeaid.io/managed-by"
@@ -284,6 +349,11 @@ const (
 	AzureRoleIDStorageBlobDataOwner = "b7e6dc6d-f1e8-4753-8033-0f276bb0955b"
 
 	AzureResponseStatusCodeResourceAlreadyExists = 409
+
+	// API group and version of the Composite Resource (XR) Claims rendered into the infrastructure
+	// ArgoCD App. They're served by the XRDs in KubeAid's crossplane-provider chart.
+	AzureXRClaimAPIGroup   = "azure.kubeaid.org"
+	AzureXRClaimAPIVersion = "v1alpha1"
 )
 
 // Hetzner
@@ -310,7 +380,7 @@ const (
 	// Hetzner Bare Metal Server (HBMS) rescue-boot via Hetzner Robot (HRobot).
 	HRobotResetTypeHardware = "hw"
 	// HRobotRescueOSLinux is the `os` value POSTed to /boot/{id}/rescue to
-	// arm the Linux rescue system. kubeaid-cli only needs the server
+	// arm the Linux rescue system. clusteraid only needs the server
 	// SSH-reachable so it can scan disks (lsblk) for the storage plan; CAPH
 	// does the real OS install later. Rescue is a full Debian environment
 	// with lsblk already present and boots in 1-2 min instead of the 8-15 min
@@ -378,7 +448,7 @@ const (
 )
 
 // HCloudNATGatewayLocations is the ordered list of HCloud locations
-// kubeaid-cli tries when placing the NAT gateway server. cx23 is a
+// clusteraid tries when placing the NAT gateway server. cx23 is a
 // cost-optimized / limited-availability type (Intel/AMD x86), so
 // stock can be uneven per datacenter; fall through to the next
 // location when Hetzner returns resource_unavailable.
@@ -406,7 +476,7 @@ const (
 
 	// SecretNameCloudCredentials is the Secret the HCloud Cloud
 	// Controller Manager, HCloud CSI driver, and Cluster Autoscaler
-	// all read for their Hetzner API token. kubeaid-cli pre-creates it
+	// all read for their Hetzner API token. clusteraid pre-creates it
 	// directly on the main cluster during bootstrap so the CCM can
 	// start before sealed-secrets-controller is up — see
 	// pkg/core/hcloud_credentials.go for the chicken-and-egg this
@@ -415,14 +485,19 @@ const (
 	// captured for DR.
 	SecretNameCloudCredentials = "cloud-credentials"
 
-	// keycloakx Service inside NamespaceKeycloak. kubeaid-cli
+	// AnnotationSealedSecretsManaged, set to "true" on a Secret, lets
+	// sealed-secrets-controller take ownership of a Secret it did not
+	// create.
+	AnnotationSealedSecretsManaged = "sealedsecrets.bitnami.com/managed"
+
+	// keycloakx Service inside NamespaceKeycloak. clusteraid
 	// port-forwards to this Service during bootstrap to call the
 	// admin API, mirroring the existing argocd-server pattern.
 	ServiceNameKeycloakx = "keycloakx-http"
 	ServicePortKeycloakx = 80
 
 	// ArgoCDAppKeycloakx is the name of the keycloakx ArgoCD App
-	// kubeaid-cli waits for Healthy before calling the admin API.
+	// clusteraid waits for Healthy before calling the admin API.
 	ArgoCDAppKeycloakx = "keycloakx"
 
 	// ArgoCDAppNetbird is the name of the netbird ArgoCD App.
@@ -451,7 +526,7 @@ const (
 	// at the netbird-backend Keycloak client, the symmetric AES key
 	// the Mgmt server uses to encrypt its datastore, the Relay
 	// shared secret, and the static turn user/password Coturn and
-	// Mgmt agree on. kubeaid-cli read-or-generates each random key
+	// Mgmt agree on. clusteraid read-or-generates each random key
 	// against the cluster-side Secret so re-runs don't drift.
 	SecretNameNetBird             = "netbird"
 	SecretKeyNetBirdIDPClientID   = "idpClientID"
@@ -499,10 +574,10 @@ const (
 	ClusterTypeWorkload = "workload"
 
 	// Keycloak modes for cluster.type=vpn clusters.
-	//   managed:  kubeaid-cli installs Keycloak via the keycloakx
+	//   managed:  clusteraid installs Keycloak via the keycloakx
 	//             chart on this cluster, generates the admin
 	//             password, and runs the gocloak realm reconciler.
-	//   external: operator's existing Keycloak; kubeaid-cli only
+	//   external: operator's existing Keycloak; clusteraid only
 	//             configures kube-apiserver / NetBird Mgmt to trust
 	//             it. The realm + clients must be set up by hand
 	//             (see argocd-helm-charts/netbird/README.md, "Keycloak
@@ -521,13 +596,13 @@ const (
 	// GitHub API URL for listing KubeAid releases (used to pick latest-1).
 	KubeAidReleasesAPIURL = "https://api.github.com/repos/Obmondo/KubeAid/releases"
 
-	// Local docker image tag kubeaid-cli builds on first
+	// Local docker image tag clusteraid builds on first
 	// buildKubePrometheus invocation. Holds the small jsonnet
 	// toolchain (jsonnet, jb, gojsontoyaml) that runs build.sh
 	// without requiring those binaries on the host. Tag is
 	// stable; the image is built from the embedded Dockerfile in
 	// pkg/core, so docker layer caching makes repeat builds free.
-	KubePromBuilderImage = "kubeaid-cli/kube-prom-builder:latest"
+	KubePromBuilderImage = "clusteraid/kube-prom-builder:latest"
 
 	GzippedFilenameSuffix = ".gz"
 )
@@ -540,7 +615,7 @@ const (
 
 // Git related.
 const (
-	CommitAuthorName  = "KubeAid CLI"
+	CommitAuthorName  = "ClusterAid"
 	CommitAuthorEmail = "info@obmondo.com"
 )
 
@@ -552,17 +627,17 @@ const (
 
 // K3s related.
 const (
-	K3sReleasesAPIURL = "https://api.github.com/repos/k3s-io/k3s/releases/latest"
-
-	// CGroup v1 support has been dropped from K8s version v1.35.
-	// REFER : https://www.sysdig.com/blog/kubernetes-1-35-whats-new#changes-in-kubernetes-135-that-may-break-things.
-	MaxCGroupV1CompatibleK3sVersion = "v1.34.5-k3s1"
+	// Cluster API runs in the K3d management cluster until 'clusterctl move', so this must be a
+	// management cluster version KubeAid's Cluster API supports.
+	ManagementClusterK3sVersion = "v1.37.3-k3s1"
 )
 
 // K8s version related
 const (
-	MinSupportedK8sVersion = "v1.30"
-	//
+	// The oldest K8s version ClusterAid supports, for every command. `cluster bootstrap` also
+	// refuses end-of-life versions, which can be newer.
+	MinSupportedK8sVersion = "v1.35"
+
 	// Whatever is the latest K8s version, that becomes the max supported K8s version.
 	// We get the latest K8s version from the K8s release API.
 	K8sReleaseAPIURL = "https://dl.k8s.io/release/stable.txt"
@@ -572,23 +647,15 @@ const (
 	// yields "https://dl.k8s.io/release/stable-1.34.txt".
 	K8sStableMinorURLFmt = "https://dl.k8s.io/release/stable-1.%d.txt"
 
-	// CGroup v1 support has been dropped from K8s version v1.35.
-	// REFER : https://www.sysdig.com/blog/kubernetes-1-35-whats-new#changes-in-kubernetes-135-that-may-break-things.
-	MaxCGroupV1CompatibleK8sVersion = "v1.34"
-
 	// For the Bare Metal provider though, the story is a bit different.
-	// We're using KubeOne v1.13. And you can see the K8s versions officially supported by KubeOne
-	// here : https://docs.kubermatic.com/kubeone/v1.13/architecture/compatibility/supported-versions.
-	// That range becomes the range of K8s version supported by KubeAid CLI.
-	// NOTE : We need update this range manually, when upgrading KubeOne.
-	MinKubeOneSupportedK8sVersion = "v1.33"
-	MaxKubeOneSupportedK8sVersion = "v1.35"
-
-	// EKS clusters bootstrap their (self-managed MachineDeployment) workers
-	// with CAPA's NodeadmConfig on AL2023 AMIs, which upstream supports for
-	// K8s >= v1.33 only. AL2 / EKSConfig (K8s <= v1.32) went EOL 2026-06-30.
-	// REFER : CAPA docs/book/src/topics/eks/creating-a-cluster.md.
-	MinEKSSupportedK8sVersion = "v1.33"
+	// We're using KubeOne v1.14. And you can see the K8s versions officially supported by KubeOne
+	// here : https://docs.kubermatic.com/kubeone/v1.14/architecture/compatibility/supported-versions.
+	// That range, from MinSupportedK8sVersion up, becomes the range of K8s version supported by
+	// ClusterAid.
+	// NOTE : The Bare Metal (KubeOne) provider is deprecated. KubeOne stays on v1.14, so this
+	//        range is frozen.
+	MinKubeOneSupportedK8sVersion = "v1.35"
+	MaxKubeOneSupportedK8sVersion = "v1.36"
 )
 
 // Kubernetes -> KubePrometheus compatibility matrix.
@@ -598,6 +665,7 @@ var KubernetesKubePrometheusVersionCompatibilityMatrix = map[string][]string{
 	"v1.32": {"v0.16.0"},
 	"v1.33": {"v0.16.0", "v0.17.0", "v0.18.0"},
 	"v1.34": {"v0.16.0", "v0.17.0", "v0.18.0"},
-	"v1.35": {"v0.17.0", "v0.18.0"},
-	"v1.36": {"v0.18.0"},
+	"v1.35": {"v0.17.0", "v0.18.0", "v0.19.0"},
+	"v1.36": {"v0.18.0", "v0.19.0"},
+	"v1.37": {"v0.19.0"},
 }

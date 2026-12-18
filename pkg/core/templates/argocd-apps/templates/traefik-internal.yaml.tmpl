@@ -9,7 +9,7 @@ upstream resources are renamed via fullnameOverride.
 Rendered only when secrets.yaml carries netbird.apiKey — without a NetBird Mgmt
 key there's no mesh to reach it over, so there's no point deploying it.
 */ -}}
-{{- if .NetBirdAPIKey }}
+{{- if .NetBirdAPIKey -}}
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

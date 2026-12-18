@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/cloud/aws/services"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 func TestGetIAMTrustPolicy(t *testing.T) {

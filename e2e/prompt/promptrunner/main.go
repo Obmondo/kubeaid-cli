@@ -7,11 +7,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/prompt"
+	"github.com/Obmondo/clusteraid/pkg/config/prompt"
 )
+
+// dockerErrorEnv makes the prompt act as if Docker isn't available, with
+// this as Docker's error.
+const dockerErrorEnv = "KUBEAID_PROMPT_TEST_DOCKER_ERROR"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -26,10 +31,18 @@ func main() {
 		clusterName = os.Args[2]
 	}
 
-	// The result carries where it actually wrote; the e2e tests drive this
-	// through a PTY and match on prompt text, so nothing is printed for it.
-	if _, err := prompt.ConfigFromPrompt(os.Args[1], clusterName); err != nil {
+	// The tests don't need Docker on the machine. They set this to act as if
+	// Docker isn't available.
+	var dockerErr error
+	if message := os.Getenv(dockerErrorEnv); message != "" {
+		dockerErr = errors.New(message)
+	}
+
+	written, err := prompt.ConfigFromPrompt(os.Args[1], clusterName, dockerErr)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// The same closing screen config generate prints, so the tests see what operators see.
+	fmt.Fprint(os.Stderr, prompt.NextSteps(written))
 }

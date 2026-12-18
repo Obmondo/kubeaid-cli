@@ -71,7 +71,7 @@ func main() {
 }
 
 func runtimeDependencies() ([]dependency, error) {
-	command := exec.Command("go", "list", "-deps", "-json", "./cmd/kubeaid-cli")
+	command := exec.Command("go", "list", "-deps", "-json", "./cmd/clusteraid")
 	var output bytes.Buffer
 	command.Stdout = &output
 	command.Stderr = os.Stderr

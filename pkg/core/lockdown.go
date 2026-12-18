@@ -26,11 +26,12 @@ import (
 	k8sYAML "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 const (
@@ -91,7 +92,7 @@ func lockdownDecision(ld *bool) (run, skipConfirm bool) {
 // (info-logged); any actual failure is warn-logged and bootstrap continues —
 // the cluster is already provisioned.
 func lockdownInBootstrap(ctx context.Context, clusterClient client.Client, gitAuthMethod transport.AuthMethod) {
-	if !config.UsingHetznerBareMetal() || !kubernetes.IsClusterctlMoveExecuted(ctx) {
+	if !config.UsingHetznerBareMetal() || !isClusterPivoted(ctx) {
 		return
 	}
 
@@ -282,12 +283,12 @@ func promptLockdownConfirm(accessLine string) error {
 	)
 
 	proceed := false
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Host Firewall Lockdown Summary").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Proceed with host firewall lockdown?").
 				Affirmative("Yes, apply CCNP and raise the PR").
 				Negative("No, skip").
@@ -347,7 +348,7 @@ func applyCCNP(ctx context.Context, c client.Client) error {
 
 	// Server-side apply: same strategy as ApplyManifestFromReader in apply.go.
 	// Handles both create and update in one call; idempotent.
-	if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(ccnp), client.ForceOwnership, client.FieldOwner("kubeaid-cli")); err != nil {
+	if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(ccnp), client.ForceOwnership, client.FieldOwner("clusteraid")); err != nil {
 		return fmt.Errorf("server-side applying CCNP %q: %w", ccnp.GetName(), err)
 	}
 	slog.InfoContext(ctx, "Applied host-firewall CCNP via server-side apply",

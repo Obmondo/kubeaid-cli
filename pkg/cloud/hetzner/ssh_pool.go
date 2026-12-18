@@ -12,8 +12,8 @@ import (
 	"k8c.io/kubeone/pkg/executor"
 	"k8c.io/kubeone/pkg/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 // sshConnOpener is the indirection that lets tests inject a fake
@@ -38,7 +38,7 @@ type sshConnOpener func(ctx context.Context, address, privateKey string) (execut
 // Cross-process persistence (OpenSSH ControlMaster's `.sock` file)
 // is deliberately NOT supported. kubeone's SSH library is pure-Go
 // (golang.org/x/crypto/ssh) with no daemon / socket; persisting
-// across kubeaid-cli invocations would require a separate mux
+// across clusteraid invocations would require a separate mux
 // daemon + IPC protocol, which isn't worth the engineering cost
 // for the per-invocation touch reduction this pool already gives.
 type sshConnPool struct {
@@ -106,7 +106,7 @@ func (p *sshConnPool) getOrOpen(ctx context.Context, address, privateKey, touchR
 	// would mislead the operator into tapping for a sig that won't
 	// happen — see the privateKey-vs-agent split documented at
 	// os_install.go::isHBMSReachable. The progress bar's hasYubiKey
-	// gate fires on "any cardno: identity loaded in $SSH_AUTH_SOCK",
+	// gate fires on "any hardware-backed identity loaded in $SSH_AUTH_SOCK",
 	// which is true whenever the operator has the YubiKey plugged in
 	// for unrelated uses (GPG signing, git auth), so we can't rely on
 	// it to suppress the prompt here.

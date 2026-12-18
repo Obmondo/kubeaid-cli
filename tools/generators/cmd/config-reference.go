@@ -15,14 +15,14 @@ import (
 	"github.com/go-sprout/sprout"
 	"github.com/go-sprout/sprout/registry/strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/tools/generators/pkg/structs"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/tools/generators/pkg/structs"
 )
 
 const (
 	TemplateNameConfigReference = "config-reference.md.tmpl"
 
-	ConfigReferenceFilePath = "./docs/config-reference.md"
+	ConfigReferenceFilePath = "./docs/reference/config-reference.md"
 )
 
 //go:embed templates/config-reference.md.tmpl
@@ -73,7 +73,7 @@ func generateConfigReference(ctx context.Context, structs *structs.Structs) {
 	err = parsedTemplate.Execute(&executedTemplate, ConfigReferenceTemplateValues{Structs: structs})
 	assert.AssertErrNil(ctx, err, "Failed executing template")
 
-	// Persist the KubeAid CLI config reference in the suitable markdown file.
+	// Persist the ClusterAid config reference in the suitable markdown file.
 
 	destinationFile, err := os.OpenFile(ConfigReferenceFilePath,
 		os.O_CREATE|os.O_WRONLY|os.O_TRUNC,

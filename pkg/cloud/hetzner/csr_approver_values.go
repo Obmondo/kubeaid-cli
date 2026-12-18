@@ -7,7 +7,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // GetHetznerBareMetalHostPublicIPs returns a map of HetznerBareMetalHost

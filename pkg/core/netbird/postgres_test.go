@@ -16,7 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	crFake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 func newPostgresTestScheme(t *testing.T) *runtime.Scheme {
@@ -80,7 +80,7 @@ func TestPatchNetBirdPostgresDSN_HappyPath(t *testing.T) {
 					"password": []byte("cnpg-generated-pwd"),
 				},
 			},
-			// Pre-existing netbird Secret kubeaid-cli rendered with empty postgresDSN.
+			// Pre-existing netbird Secret clusteraid rendered with empty postgresDSN.
 			&coreV1.Secret{
 				ObjectMeta: metaV1.ObjectMeta{
 					Namespace: constants.NamespaceNetBird,

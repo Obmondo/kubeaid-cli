@@ -14,7 +14,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/lipgloss/table"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // K8sProfile is one row of the K8s version picker — a positioned
@@ -71,7 +72,10 @@ const k8sProfileBalancedName = "second"
 // Returns the version string the operator picked. Empty string +
 // nil error on Ctrl+C from huh — caller treats it like "operator
 // declined" and uses the autodetect fallback.
-func pickK8sProfile(detected *autoDetectedConfig) (string, error) {
+//
+// current is the version already in the config. Its profile starts selected, so going round
+// again after "Looks good? No" doesn't quietly reset the pick.
+func pickK8sProfile(detected *autoDetectedConfig, current string) (string, error) {
 	latestPerCycle, err := parser.K8sLatestPerCycle()
 	if err != nil {
 		return "", fmt.Errorf("loading embedded K8s EOL data: %w", err)
@@ -88,10 +92,13 @@ func pickK8sProfile(detected *autoDetectedConfig) (string, error) {
 
 	profiles := buildK8sProfiles(currentMinor, latestPerCycle)
 
+	// The docs link sits under the step header, as on every other step.
+	fmt.Println("  " + docsLink("reference/kubernetes-version-support.md"))
 	fmt.Println()
 	fmt.Println(pickK8sProfileTitle(detected.KubeAidVersion))
 	fmt.Println()
-	fmt.Println(renderK8sProfileTable(profiles))
+	// Indented like the step header and the question under it.
+	fmt.Println(lipgloss.NewStyle().MarginLeft(2).Render(renderK8sProfileTable(profiles)))
 	if currentSource == k8sCurrentSourceEOL {
 		fmt.Println()
 		fmt.Printf("  (offline — current minor sourced from embedded EOL data,\n")
@@ -101,12 +108,15 @@ func pickK8sProfile(detected *autoDetectedConfig) (string, error) {
 
 	picked := defaultPickedProfile(profiles)
 	options := huhOptionsForProfiles(profiles, picked)
+	if name := profileForVersion(profiles, current); name != "" {
+		picked = name
+	}
 
-	if err := huh.NewSelect[string]().
+	if err := ui.NewForm(huh.NewGroup(huh.NewSelect[string]().
 		Title("K8s version profile:").
 		Options(options...).
-		Value(&picked).
-		Run(); err != nil {
+		Value(&picked),
+	)).Run(); err != nil {
 		// Bubble up huh.ErrUserAborted unwrapped so the
 		// ConfigFromPrompt-level deferred handler can detect it
 		// via errors.Is and exit cleanly. Wrapping with %w would
@@ -117,7 +127,7 @@ func pickK8sProfile(detected *autoDetectedConfig) (string, error) {
 
 	for _, p := range profiles {
 		if p.Name == picked {
-			fmt.Printf("  Picked: %s — Kubernetes %s\n\n", p.Label, p.Version)
+			fmt.Printf("  Picked: %s — Kubernetes %s\n", p.Label, p.Version)
 			return p.Version, nil
 		}
 	}
@@ -236,6 +246,20 @@ func defaultPickedProfile(profiles []K8sProfile) string {
 	}
 	for _, p := range profiles {
 		if !p.Disabled {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+// profileForVersion is the enabled profile on version's minor, or "" when there's none.
+func profileForVersion(profiles []K8sProfile, version string) string {
+	minor, err := parseMinorVersion(version)
+	if err != nil {
+		return ""
+	}
+	for _, p := range profiles {
+		if profileMinor, err := parseMinorVersion(p.Version); err == nil && profileMinor == minor && !p.Disabled {
 			return p.Name
 		}
 	}

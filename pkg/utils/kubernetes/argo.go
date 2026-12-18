@@ -34,12 +34,12 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 type ArgoCDAppClient interface {
@@ -84,6 +84,8 @@ var (
 type ArgoCDAppManager struct {
 	client    ArgoCDAppClient
 	reconnect func(ctx context.Context)
+	// reported holds the Apps already shown as synced, so a second visit doesn't print them again.
+	reported map[string]bool
 }
 
 func NewArgoCDAppManager(appClient ArgoCDAppClient, reconnect func(ctx context.Context)) *ArgoCDAppManager {
@@ -119,7 +121,7 @@ func InstallAndSetupArgoCD(ctx context.Context, clusterDir string, clusterClient
 	}
 
 	// Install the ArgoCD Helm chart. Pass the rendered values-argocd.yaml
-	// from the kubeaid-config fork so the initial install gets the same
+	// from the kubeaid-config repo so the initial install gets the same
 	// configs.ssh.knownHosts payload that the argocd Application will use
 	// on self-sync — keeping argocd-ssh-known-hosts-cm populated before
 	// the first root-app clone of a private git server.
@@ -331,6 +333,15 @@ func RecreateArgoCDApplicationClient(ctx context.Context, clusterClient client.C
 		}
 	}
 
+	// The port-forward usually dies because argocd-server's Pod went away.
+	timeout := argoCDServerReconnectTimeout
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		timeout = byohArgoCDServerReconnectTimeout
+	}
+	if err := WaitForArgoCDServer(ctx, clusterClient, timeout); err != nil {
+		return err
+	}
+
 	// Port-forward ArgoCD and create ArgoCD client.
 	argoCDClient, err := NewArgoCDClient(ctx, clusterClient)
 	if err != nil {
@@ -341,6 +352,13 @@ func RecreateArgoCDApplicationClient(ctx context.Context, clusterClient client.C
 	globals.ArgoCDApplicationClientCloser, globals.ArgoCDApplicationClient = argoCDClient.NewApplicationClientOrDie()
 	return nil
 }
+
+// How long a reconnect waits for argocd-server : long enough for its Pod to be rescheduled, or on
+// BYOH, for its node's host to be reinstalled.
+var (
+	argoCDServerReconnectTimeout     = 5 * time.Minute
+	byohArgoCDServerReconnectTimeout = 30 * time.Minute
+)
 
 func newGlobalArgoCDAppManager() *ArgoCDAppManager {
 	mgr := &ArgoCDAppManager{
@@ -443,11 +461,17 @@ func (m *ArgoCDAppManager) isArgoCDAppHealthy(ctx context.Context, name string) 
 			break
 		}
 
+		if ctx.Err() != nil {
+			return false // The caller's deadline passed : its loop reports it.
+		}
 		slog.ErrorContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
 
 		if m.reconnect != nil {
 			m.reconnect(ctx)
@@ -532,7 +556,7 @@ func (m *ArgoCDAppManager) syncAllArgoCDApps(ctx context.Context,
 	// Sync each of the remaining ArgoCD Apps — those not already synced
 	// as an ordered step above.
 	for _, item := range response.Items {
-		if syncedAsStep[item.Name] {
+		if syncedAsStep[item.Name] || skipOnMainCluster(ctx, item.Name) {
 			continue
 		}
 		if err := m.syncArgoCDAppWithProgress(ctx, item.Name, noResources); err != nil {
@@ -541,6 +565,19 @@ func (m *ArgoCDAppManager) syncAllArgoCDApps(ctx context.Context,
 	}
 
 	return nil
+}
+
+// skipOnMainCluster reports whether the sync-all pass on the main cluster must leave an App alone :
+// a BYOH cluster that wasn't moved keeps Cluster API on the management cluster, and both clusters
+// read the same kubeaid-config.
+func skipOnMainCluster(ctx context.Context, appName string) bool {
+	if globals.CloudProviderName != constants.CloudProviderBYOH {
+		return false
+	}
+	if appName != constants.ArgoCDAppCapiCluster && appName != constants.ArgoCDAppClusterAPIOperator {
+		return false
+	}
+	return GetPivot(ctx).State != PivotStatePivoted
 }
 
 // syncCSIDriverApps syncs the CSI-driver ArgoCD App(s) for the current
@@ -564,34 +601,38 @@ func (m *ArgoCDAppManager) syncCSIDriverApps(ctx context.Context) error {
 				return err
 			}
 		}
-
-		if config.UsingHetznerBareMetal() {
-			// TODO : Sync the OpenEBS ZFS LocalPV ArgoCD App.
-
-			// Rook Ceph needs at least constants.RookCephMinNodes bare-metal worker
-			// nodes to form a healthy cluster (mon quorum + replica-3 / host failure
-			// domain; Ceph can't schedule on the tainted control-plane nodes), so on
-			// smaller clusters we skip it — see config.RookCephEnabled.
-			if config.RookCephEnabled() {
-				if err := m.syncArgoCDAppWithProgress(ctx, constants.ArgoCDAppRookCeph, noResources); err != nil {
-					return err
-				}
-			} else {
-				slog.InfoContext(ctx,
-					"Skipping Rook Ceph sync: insufficient bare-metal worker nodes for a healthy cluster",
-					slog.Int("bare-metal-worker-nodes", config.HetznerBareMetalWorkerNodeCount()),
-					slog.Int("required", constants.RookCephMinNodes),
-				)
-			}
+		if err := m.syncHetznerBareMetalCSIDriverApps(ctx); err != nil {
+			return err
 		}
 
-	case constants.CloudProviderBareMetal:
+	case constants.CloudProviderBareMetal, constants.CloudProviderBYOH:
 		if err := m.syncArgoCDAppWithProgress(ctx, constants.ArgoCDAppLocalPVProvisioner, noResources); err != nil {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func (m *ArgoCDAppManager) syncHetznerBareMetalCSIDriverApps(ctx context.Context) error {
+	if !config.UsingHetznerBareMetal() {
+		return nil
+	}
+
+	// TODO : Sync the OpenEBS ZFS LocalPV ArgoCD App.
+	if !config.RookCephEnabled() {
+		slog.InfoContext(ctx,
+			"Skipping Rook Ceph sync: insufficient bare-metal worker nodes for a healthy cluster",
+			slog.Int("bare-metal-worker-nodes", config.HetznerBareMetalWorkerNodeCount()),
+			slog.Int("required", constants.RookCephMinNodes),
+		)
+		return nil
+	}
+
+	if err := m.syncArgoCDAppWithProgress(ctx, constants.ArgoCDAppSnapshotController, noResources); err != nil {
+		return err
+	}
+	return m.syncArgoCDAppWithProgress(ctx, constants.ArgoCDAppRookCeph, noResources)
 }
 
 // argoCDAppListContains reports whether apps contains an Application
@@ -631,7 +672,7 @@ func isArgoCDRepoFetchError(err error) bool {
 }
 
 // isArgoCDTransientTransportError reports whether err from m.client.Sync
-// is a transient transport-layer failure between kubeaid-cli and the
+// is a transient transport-layer failure between clusteraid and the
 // argocd-server — almost always the kubectl port-forward dying mid-call.
 // The headline trigger is syncing the argocd ArgoCD app itself: that
 // restarts argocd-server and severs the active port-forward.
@@ -665,14 +706,40 @@ func (m *ArgoCDAppManager) syncArgoCDAppWithProgress(
 	resources []*argoCDV1Aplha1.SyncOperationResource,
 ) error {
 	bar := progress.FromCtx(ctx)
-	release := bar.InProgress(fmt.Sprintf("Syncing %s ArgoCD app", name))
+	// A second visit re-syncs an App that drifted since, without listing it again.
+	verb := "Syncing"
+	if m.reported[name] {
+		verb = "Checking"
+	}
+	release := bar.InProgress(fmt.Sprintf("%s %s ArgoCD app", verb, name))
 	if err := m.syncArgoCDApp(ctx, name, resources); err != nil {
 		release()
 		return err
 	}
 	release()
-	bar.Substep(fmt.Sprintf("Synced %s ArgoCD app", name))
+	if !m.reported[name] {
+		bar.Substep(fmt.Sprintf("Synced %s ArgoCD app", name))
+		if m.reported == nil {
+			m.reported = map[string]bool{}
+		}
+		m.reported[name] = true
+	}
 	return nil
+}
+
+// GetArgoCDAppResources returns the resources the named App manages, after a hard refresh, so a
+// change just pushed to the App's source is in the list.
+func GetArgoCDAppResources(ctx context.Context, name string) ([]argoCDV1Aplha1.ResourceStatus, error) {
+	argoCDApp, err := globals.ArgoCDApplicationClient.Get(ctx, &application.ApplicationQuery{
+		Name:         &name,
+		Project:      []string{constants.ArgoCDProjectKubeAid},
+		AppNamespace: ptr.To(constants.NamespaceArgoCD),
+		Refresh:      ptr.To(string(argoCDV1Aplha1.RefreshTypeHard)),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("getting ArgoCD App %s: %w", name, err)
+	}
+	return argoCDApp.Status.Resources, nil
 }
 
 func SyncArgoCDApp(ctx context.Context, name string, resources []*argoCDV1Aplha1.SyncOperationResource) error {
@@ -702,7 +769,7 @@ func (m *ArgoCDAppManager) syncArgoCDApp(ctx context.Context, name string, resou
 	// hard-coded `[CreateNamespace=true, ApplyOutOfSyncOnly=true]` here
 	// and only appended `ServerSideApply=true` for kube-prometheus +
 	// rook-ceph. That silently stripped `ServerSideApply=true` from
-	// every other App's declared syncPolicy when kubeaid-cli triggered
+	// every other App's declared syncPolicy when clusteraid triggered
 	// sync — cloudnative-pg's Cluster/Pooler CRDs (256 KiB+ schemas)
 	// hit the `metadata.annotations` limit because Argo fell back to
 	// client-side apply with its huge last-applied-configuration
@@ -712,7 +779,7 @@ func (m *ArgoCDAppManager) syncArgoCDApp(ctx context.Context, name string, resou
 	// Now: trust the App's spec.syncPolicy.syncOptions as the single
 	// source of truth. Each Application template declares what it
 	// needs (CreateNamespace, ApplyOutOfSyncOnly, ServerSideApply,
-	// etc.). kubeaid-cli's job is to TRIGGER the sync, not to override
+	// etc.). clusteraid's job is to TRIGGER the sync, not to override
 	// how it's applied.
 	applicationSyncRequest := &application.ApplicationSyncRequest{
 		Name:         &name,
@@ -735,12 +802,18 @@ patient!
 
 And we suggest, you take a look at the Rook CEPH pods yourself, via K9s. When getting
 deployed, the monitoring pods might land up on the wrong node and be stuck in Pending state.
-For now, please restart them manually. Later, we'll make KubeAid CLI do it.
+For now, please restart them manually. Later, we'll make ClusterAid do it.
     `)
 	}
 
 	attempts := syncRetryAttempts{}
 	for {
+		// A caller bounds the sync with a context deadline : an App that never gets Synced
+		// otherwise keeps this loop going forever.
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("ArgoCD App %s didn't get synced: %w", name, err)
+		}
+
 		_, err := m.client.Sync(ctx, applicationSyncRequest)
 		if err != nil {
 			retry, fatalErr := m.classifyAndHandleSyncError(ctx, err, name, appNamespace, &attempts)
@@ -787,7 +860,10 @@ For now, please restart them manually. Later, we'll make KubeAid CLI do it.
 		// hard refresh and never re-issued Sync, so a single failed
 		// operation wedged the bootstrap here indefinitely.
 		slog.InfoContext(ctx, "ArgoCD App not synced yet; re-triggering sync")
-		time.Sleep(argoCDSyncRetryInterval)
+		select {
+		case <-ctx.Done():
+		case <-time.After(argoCDSyncRetryInterval):
+		}
 	}
 }
 
@@ -1074,11 +1150,17 @@ func (m *ArgoCDAppManager) isArgoCDAppSynced(ctx context.Context, name string, r
 			break
 		}
 
+		if ctx.Err() != nil {
+			return false // The caller's deadline passed : its loop reports it.
+		}
 		slog.ErrorContext(ctx,
 			"Failed getting ArgoCD App. Retrying after 10 seconds....",
 			logger.Error(err),
 		)
-		time.Sleep(10 * time.Second)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+		}
 
 		// Port-forward the ArgoCD server pod and recreate the ArgoCD Application client.
 		if m.reconnect != nil {
@@ -1168,7 +1250,7 @@ func setupKubeAgentArgoCDProjectRole(ctx context.Context, projectClient project.
 	// would otherwise fail with "role 'kubeaid-agent' already exists"
 	// — wedging every subsequent re-run until the operator manually
 	// edits the project. Replacing the role in place also picks up
-	// any policy/description changes in newer kubeaid-cli releases.
+	// any policy/description changes in newer clusteraid releases.
 	kubeAidProject.Spec.Roles = upsertProjectRole(kubeAidProject.Spec.Roles, projectRole)
 
 	// Update the project 'kubeaid' by adding role 'kubeaid-agent' details
@@ -1269,7 +1351,7 @@ func getArgoCDAdminPassword(ctx context.Context, clusterClient client.Client) (s
 }
 
 // argoCDHelmValues points helm at the rendered values-argocd.yaml from the
-// kubeaid-config fork. This keeps the initial install's values in sync with
+// kubeaid-config repo. This keeps the initial install's values in sync with
 // the argocd Application's values (same source of truth, same keys), so
 // configs.ssh.knownHosts — derived from user-supplied git.knownHosts in
 // general.yaml — is applied before ArgoCD's first root-app clone.

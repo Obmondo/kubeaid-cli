@@ -7,7 +7,7 @@ const TemplateNameStoragePlanExecutor = "templates/storage-plan-executor.sh.tmpl
 
 // TemplateNameGeneralConfig renders the operator's raw general.yaml into the cluster dir of
 // the KubeAid Config repository - the source of truth every other rendered file derives from.
-const TemplateNameGeneralConfig = "kubeaid-cli.general.yaml.tmpl"
+const TemplateNameGeneralConfig = "clusteraid.general.yaml.tmpl"
 
 // Common template names.
 var (
@@ -56,6 +56,15 @@ var (
 	}
 )
 
+// SnapshotControllerTemplateNames are the snapshot-controller ArgoCD App + values
+// templates : the VolumeSnapshot CRDs and the cluster-wide snapshot controller that
+// CSI snapshots (and so Velero) rely on. Rendered on AWS, EKS and non-AKS Azure (AKS
+// ships its own), and alongside Rook Ceph, whose VolumeSnapshotClasses need the CRDs.
+var SnapshotControllerTemplateNames = []string{
+	"argocd-apps/templates/snapshot-controller.yaml.tmpl",
+	"argocd-apps/values-snapshot-controller.yaml.tmpl",
+}
+
 // AWS specific template names.
 var (
 	AWSSpecificNonSecretTemplateNames = []string{
@@ -66,9 +75,6 @@ var (
 		// For Cluster Autoscaler.
 		"argocd-apps/templates/cluster-autoscaler.yaml.tmpl",
 		"argocd-apps/values-cluster-autoscaler.yaml.tmpl",
-
-		// For External Snapshotter.
-		"argocd-apps/templates/external-snapshotter.yaml.tmpl",
 	}
 
 	// EKS clusters : the EKS control plane runs the AWS cloud controller, so
@@ -79,9 +85,6 @@ var (
 		// For Cluster Autoscaler.
 		"argocd-apps/templates/cluster-autoscaler.yaml.tmpl",
 		"argocd-apps/values-cluster-autoscaler.yaml.tmpl",
-
-		// For External Snapshotter.
-		"argocd-apps/templates/external-snapshotter.yaml.tmpl",
 
 		// For the EBS CSI driver.
 		"argocd-apps/templates/aws-ebs-csi-driver.yaml.tmpl",
@@ -117,10 +120,8 @@ var (
 		// For CrossPlane.
 		"argocd-apps/templates/crossplane.yaml.tmpl",
 		"argocd-apps/values-crossplane.yaml.tmpl",
-		"argocd-apps/templates/crossplane-providers-and-functions.yaml.tmpl",
-		"argocd-apps/values-crossplane-providers-and-functions.yaml.tmpl",
-		"argocd-apps/templates/crossplane-compositions.yaml.tmpl",
-		"argocd-apps/values-crossplane-compositions.yaml.tmpl",
+		"argocd-apps/templates/crossplane-provider.yaml.tmpl",
+		"argocd-apps/values-crossplane-provider.yaml.tmpl",
 		"argocd-apps/templates/infrastructure.yaml.tmpl",
 		"infrastructure/azure/workload-identity-infrastructure.yaml.tmpl",
 
@@ -139,9 +140,6 @@ var (
 		// For Cluster Autoscaler.
 		"argocd-apps/templates/cluster-autoscaler.yaml.tmpl",
 		"argocd-apps/values-cluster-autoscaler.yaml.tmpl",
-
-		// For External Snapshotter.
-		"argocd-apps/templates/external-snapshotter.yaml.tmpl",
 	}
 
 	// AKS clusters : Azure runs the cloud controller, the CSI drivers (with
@@ -284,6 +282,13 @@ var BareMetalSpecificNonSecretTemplateNames = []string{
 	"argocd-apps/values-localpv-provisioner.yaml.tmpl",
 }
 
+// BYOH specific template names. The hosts have local disks only, like KubeOne bare metal.
+var BYOHSpecificNonSecretTemplateNames = []string{
+	// For OpenEBS dynamic LocalPV provisioner.
+	"argocd-apps/templates/localpv-provisioner.yaml.tmpl",
+	"argocd-apps/values-localpv-provisioner.yaml.tmpl",
+}
+
 // Traefik. The ingress controller in front of NetBird Mgmt (and
 // Keycloak when managed); cert-manager's http01 solver also targets
 // its ingressClassName (see values-cert-manager.yaml.tmpl).
@@ -353,7 +358,7 @@ const CertManagerCloudflareAPITokenSecretTemplateName = "sealed-secrets/cert-man
 const NetBirdOperatorAPIKeySecretTemplateName = "sealed-secrets/netbird/netbird-mgmt-api-key.yaml.tmpl"
 
 // HCloud Floating IP controller (cbeneke/hcloud-fip-controller).
-// Rendered only on a multi-CP HCloud VPN cluster, where kubeaid-cli
+// Rendered only on a multi-CP HCloud VPN cluster, where clusteraid
 // provisions a Coturn Floating IP: the controller keeps that IP attached
 // to the active control-plane node so NetBird Coturn (host-network
 // STUN/TURN) survives CP failures at a stable public IP. The values
@@ -371,7 +376,7 @@ var HCloudFIPControllerTemplateNames = []string{
 const HCloudFIPControllerTokenSecretTemplateName = "sealed-secrets/hcloud-fip-controller/token.yaml.tmpl"
 
 // Managed-Keycloak template names. Included only when
-// cluster.type=vpn AND cluster.keycloak.mode=managed — kubeaid-cli
+// cluster.type=vpn AND cluster.keycloak.mode=managed — clusteraid
 // installs Keycloak via the keycloakx Helm chart on this cluster.
 // Backed by CNPG Postgres; ingress exposes cluster.keycloak.dns
 // publicly so kubelogin and end-users can reach the realm endpoints.
@@ -381,7 +386,7 @@ var KeycloakManagedNonSecretTemplateNames = []string{
 	"argocd-apps/values-keycloakx.yaml.tmpl",
 }
 
-// Managed-Keycloak SealedSecrets — only when kubeaid-cli installs
+// Managed-Keycloak SealedSecrets — only when clusteraid installs
 // Keycloak itself. Seeds Keycloak's initial admin password
 // (consumed by the keycloakx chart's pre-install hook).
 var KeycloakManagedSecretTemplateNames = []string{
@@ -392,7 +397,7 @@ var KeycloakManagedSecretTemplateNames = []string{
 //   - netbird: holds every credential the NetBird Helm chart's
 //     envFromSecret block references — OIDC client IDs/secret,
 //     datastoreEncryptionKey, relayPassword, stun/turn server URLs,
-//     turn user/password. kubeaid-cli pre-generates the random
+//     turn user/password. clusteraid pre-generates the random
 //     keys and read-or-generates them on re-runs so the same value
 //     stays put across bootstraps. The OIDC client secret is the
 //     same plaintext ReconcileNetBird passes to Keycloak when
@@ -423,10 +428,13 @@ var (
 		"sealed-secrets/monitoring/obmondo-clientcert.yaml.tmpl",
 	}
 
-	// Alertmanager's main config Secret, with the runtime alertmanager.yaml
-	// routing alerts to Obmondo's alert receiver. Included whenever
+	// Alertmanager's main config, routing alerts to Obmondo's alert receiver
+	// with the client cert above. A SealedSecret with nothing encrypted, written
+	// only when missing: after that, operators edit its routes in plain text.
+	// Must hold no literal "{{": the sealed-secrets controller runs
+	// spec.template.data through Go templating. Included whenever
 	// obmondo.monitoring is true.
-	AlertmanagerMainSecretTemplateName = "sealed-secrets/monitoring/alertmanager-main.yaml.tmpl"
+	AlertmanagerMainTemplateName = "sealed-secrets/monitoring/alertmanager-main.yaml.tmpl"
 )
 
 // Config template names.

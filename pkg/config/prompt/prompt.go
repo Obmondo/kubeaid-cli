@@ -11,13 +11,18 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/huh"
 
-	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	configpkg "github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 var (
@@ -82,7 +87,7 @@ func exitCleanlyOnAbort(
 	save, err := askSaveInterruptedConfig(directory)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed reading save choice: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if !save {
 		fmt.Fprintln(os.Stderr, "  Cancelled - partial config not saved.")
@@ -95,15 +100,15 @@ func exitCleanlyOnAbort(
 	// lands here, and a newly named cluster's directory will not exist yet.
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed creating %s: %v\n", directory, err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if err := writeConfigFiles(directory, cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed saving partial config: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 	if err := writePromptState(directory, state); err != nil {
 		fmt.Fprintf(os.Stderr, "  Cancelled - failed saving prompt state: %v\n", err)
-		os.Exit(1)
+		failure.Exit()
 	}
 
 	fmt.Fprintf(os.Stderr, "  Saved partial config to %s. Run the command again to continue.\n", directory)
@@ -120,6 +125,14 @@ func exitCleanlyOnAbort(
 type PromptResult struct {
 	ConfigsDirectory string
 	ClusterName      string
+	// DeployKeysStep adds the deploy keys to the repo, nil when there's none to add by hand.
+	DeployKeysStep *ui.Step
+	// DeployKeysToAdd is how many keys DeployKeysStep lists.
+	DeployKeysToAdd int
+	// NetBirdStep lets the operator's laptop through NetBird before bootstrap, nil when it isn't needed.
+	NetBirdStep *ui.Step
+	// PushWithAgent is set when clusteraid pushes with the SSH agent, so bootstrap waits for ENTER after the merge.
+	PushWithAgent bool
 }
 
 // resolveWriteTarget decides where this config is written and what the cluster
@@ -150,19 +163,17 @@ func resolveWriteTarget(configsDirectory, pickedClusterName, finalClusterName st
 // landed — see PromptResult, which is not always the directory passed in.
 //
 // The flow is:
-//   - Phase 1: Auto-detect K8s version (latest-1), KubeAid version (latest-1), SSH agent.
-//   - Phase 2: Grouped form prompts. Related fields are shown together on the
-//     same screen. Steps:
-//     Step 1 — Cluster basics (provider, name, kind)
-//     Step 2a — VPN Keycloak setup (mode + DNS) — hidden for workload clusters
-//     Step 2b — VPN endpoints (NetBird DNS, CP endpoint, ACME email) — hidden
-//     for workload clusters; pre-filled by auto-derive from Keycloak DNS
-//     Step 2c — OIDC (optional) — hidden for VPN clusters
-//     Step 3 — Cloud credentials (provider-specific)
-//     Step 4 — Git/SSH (deploy key, config repo, optional Git SSH key)
-//   - Phase 3: Print summary; "Looks good?" confirm. Loop back to Phase 2 on No.
-//   - Phase 4: Collect optional Obmondo support details after the summary is accepted.
-func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult, returnErr error) {
+//   - Auto-detect the K8s version (latest-1), KubeAid version (latest release) and SSH agent.
+//   - Ask, in order: the K8s version profile, cluster basics (provider, name unless the cluster
+//     picker asked it, kind), VPN Keycloak and endpoints (VPN clusters), NetBird (workload clusters),
+//     provider credentials, lockdown, security apps, then the Git repo and keys.
+//     Local skips NetBird, the security apps and Obmondo support.
+//   - Print the summary and ask "Looks good?"; No goes round again with the answers pre-filled.
+//   - Ask about Obmondo support once the summary is accepted.
+//
+// dockerErr is what CheckRequirements returned. When it isn't nil, providers
+// that need Docker stop right after the provider question.
+func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (result PromptResult, returnErr error) {
 	detected := autoDetect()
 	cfg := defaultPromptedConfig(detected)
 	cfg.ConfigsDirectory = configsDirectory
@@ -181,6 +192,9 @@ func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult
 		detected:         detected,
 		cfg:              cfg,
 		state:            state,
+		dockerErr:        dockerErr,
+		// --cluster-name only passes clusterdir's looser check, so a name the prompt would refuse is asked again.
+		askClusterName: clusterName == "" || ClusterName(clusterName) != nil,
 	}
 
 	// Catch huh's user-abort sentinel at the single ConfigFromPrompt
@@ -193,12 +207,12 @@ func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult
 	if err := session.loadExistingConfigIfRequested(); err != nil {
 		return PromptResult{}, err
 	}
-	if err := session.pickK8sProfileIfNeeded(); err != nil {
-		return PromptResult{}, err
-	}
 	if err := session.runPromptLoop(); err != nil {
 		return PromptResult{}, err
 	}
+
+	// Before expandPaths, so the printed paths keep their ~.
+	keys := keysToAdd(cfg)
 
 	// Expand tilde in all file paths so that paths are absolute.
 	expandPaths(cfg)
@@ -227,8 +241,11 @@ func ConfigFromPrompt(configsDirectory, clusterName string) (result PromptResult
 		return PromptResult{}, fmt.Errorf("removing prompt state: %w", err)
 	}
 
-	printWorkloadNetBirdNextSteps(cfg)
-
+	// The caller prints these as next steps, under what was written.
+	target.DeployKeysStep = deployKeysStep(cfg.KubeaidConfigForkURL, keys)
+	target.DeployKeysToAdd = len(keys)
+	target.NetBirdStep = netBirdPolicyStep(cfg)
+	target.PushWithAgent = cfg.UseSSHAgent
 	return target, nil
 }
 
@@ -237,7 +254,6 @@ func defaultPromptedConfig(detected *autoDetectedConfig) *PromptedConfig {
 		ClusterType:           constants.ClusterTypeWorkload,
 		SSHUsername:           "git",
 		KubeaidForkURL:        constants.KubeAidPublicHTTPSURL,
-		KubeaidConfigForkURL:  "git@github.com:Obmondo/kubeaid-config.git",
 		K8sVersion:            detected.K8sVersion,
 		KubePrometheusVersion: detected.KubePrometheusVersion,
 		KubeaidVersion:        detected.KubeAidVersion,
@@ -253,6 +269,11 @@ type promptSession struct {
 	detected         *autoDetectedConfig
 	cfg              *PromptedConfig
 	state            *promptState
+	dockerErr        error
+	// False when the cluster picker in config generate already asked for the name.
+	askClusterName bool
+	// The step whose header was printed last, so a step with several forms gets one header.
+	lastStep string
 }
 
 func (s *promptSession) loadExistingConfigIfRequested() error {
@@ -271,6 +292,7 @@ func (s *promptSession) loadExistingConfigIfRequested() error {
 		// instead of offering the old cluster as the answer — and the name
 		// they give then decides where this config is written.
 		s.cfg.ClusterName = ""
+		s.askClusterName = true
 		return nil
 	}
 
@@ -300,16 +322,34 @@ func (s *promptSession) pickK8sProfileIfNeeded() error {
 		return nil
 	}
 
-	pickedK8s, err := pickK8sProfile(s.detected)
+	s.beginStep(stepK8sVersion)
+	pickedK8s, err := pickK8sProfile(s.detected, s.cfg.K8sVersion)
 	if err != nil {
 		return fmt.Errorf("picking K8s profile: %w", err)
 	}
 	if pickedK8s != "" {
 		s.cfg.K8sVersion = pickedK8s
+		// Detected for the auto-detected K8s version, so it may not work with the one picked.
+		s.cfg.KubePrometheusVersion = kubePrometheusFor(pickedK8s, s.cfg.KubePrometheusVersion)
 	}
 	s.state.K8sProfile = true
 
 	return nil
+}
+
+// adjustLocalK8sVersion moves Local to the newest version K3s has released up to the one picked, and
+// says so, so general.yaml says what the cluster runs. Other providers keep the version picked.
+func (s *promptSession) adjustLocalK8sVersion() {
+	if !isLocal(s.cfg) {
+		return
+	}
+	version := localK8sVersion(s.cfg.K8sVersion)
+	if version == s.cfg.K8sVersion {
+		return
+	}
+	fmt.Printf("  Local runs Kubernetes %s: K3s has no image for %s yet.\n", version, s.cfg.K8sVersion)
+	s.cfg.K8sVersion = version
+	s.cfg.KubePrometheusVersion = kubePrometheusFor(version, s.cfg.KubePrometheusVersion)
 }
 
 func (s *promptSession) runPromptLoop() error {
@@ -333,13 +373,23 @@ func (s *promptSession) runPromptLoop() error {
 		// Operator picked No — loop back; all cfg fields carry the
 		// last-entered values so the form reopens pre-filled.
 		*s.state = promptState{}
+		s.askClusterName = true
+		s.lastStep = ""
 	}
 }
 
 func (s *promptSession) runPromptSteps() error {
+	// Every provider runs the same versions, so the version comes before the provider.
+	if err := s.pickK8sProfileIfNeeded(); err != nil {
+		return err
+	}
 	if err := s.collectBasicsIfNeeded(); err != nil {
 		return err
 	}
+	if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
+		return err
+	}
+	s.adjustLocalK8sVersion()
 	if err := s.collectClusterAuthIfNeeded(); err != nil {
 		return err
 	}
@@ -367,9 +417,6 @@ func (s *promptSession) runPromptSteps() error {
 		return err
 	}
 
-	if aws, ok := prompter.(*awsPrompter); ok {
-		aws.postProcess(s.cfg)
-	}
 	if azure, ok := prompter.(*azurePrompter); ok {
 		if err := azure.postProcess(s.cfg); err != nil {
 			return err
@@ -384,13 +431,24 @@ func (s *promptSession) collectBasicsIfNeeded() error {
 		return nil
 	}
 
-	if err := runBasicsForm(s.cfg); err != nil {
+	s.beginStep(stepBasics)
+	provider := s.cfg.CloudProvider
+	if err := runBasicsFormFn(s.cfg, s.askClusterName); err != nil {
 		return fmt.Errorf("collecting cluster basics: %w", err)
+	}
+	// The security answers' defaults depend on the provider, and Local isn't asked: a new provider
+	// starts from its own defaults, so Local doesn't silently keep what another provider turned on.
+	if provider != "" && s.cfg.CloudProvider != provider {
+		s.cfg.VulnerabilityScanning = nil
+		s.cfg.RuntimeDetection = nil
 	}
 	s.state.Basics = true
 
 	return nil
 }
+
+// runBasicsFormFn is the test seam for the cluster basics form.
+var runBasicsFormFn = runBasicsForm
 
 func (s *promptSession) collectClusterAuthIfNeeded() error {
 	if s.cfg.ClusterType == constants.ClusterTypeVPN {
@@ -421,6 +479,7 @@ func (s *promptSession) collectVPNNetBirdZoneIfNeeded() error {
 		return nil
 	}
 
+	s.beginStep(stepVPN)
 	if err := runNetBirdZoneForm(s.cfg); err != nil {
 		return fmt.Errorf("collecting NetBird mesh DNS zone: %w", err)
 	}
@@ -439,9 +498,16 @@ func (s *promptSession) collectWorkloadNetBirdIfNeeded() error {
 		return nil
 	}
 
-	joined, err := runNetBirdJoinForm(s.cfg)
-	if err != nil {
-		return fmt.Errorf("collecting NetBird mesh join: %w", err)
+	// A local cluster rarely joins a mesh, so it isn't asked about one it doesn't have. A mesh it does
+	// have, from general.yaml or an earlier answer, gets the join form pre-filled: a half-filled block
+	// is finished or cleared there, not kept.
+	joined := false
+	if !isLocal(s.cfg) || s.cfg.NetBirdDNS != "" {
+		s.beginStep(stepNetBird)
+		var err error
+		if joined, err = runNetBirdJoinForm(s.cfg); err != nil {
+			return fmt.Errorf("collecting NetBird mesh join: %w", err)
+		}
 	}
 	if !joined {
 		// Clear any values carried in from a resume / edit-loop redo so the
@@ -460,6 +526,7 @@ func (s *promptSession) collectWorkloadNetBirdIfNeeded() error {
 
 func (s *promptSession) collectVPNConfigIfNeeded() error {
 	if !s.state.VPNKeycloak || missingVPNKeycloak(s.cfg) {
+		s.beginStep(stepVPN)
 		if err := runVPNKeycloakForm(s.cfg); err != nil {
 			return fmt.Errorf("collecting VPN Keycloak setup: %w", err)
 		}
@@ -469,6 +536,7 @@ func (s *promptSession) collectVPNConfigIfNeeded() error {
 	applyVPNDefaults(s.cfg)
 
 	if !s.state.VPNEndpoints || missingVPNEndpoints(s.cfg) {
+		s.beginStep(stepVPN)
 		if err := runVPNEndpointsForm(s.cfg); err != nil {
 			return fmt.Errorf("collecting VPN endpoints: %w", err)
 		}
@@ -503,6 +571,7 @@ func (s *promptSession) collectWorkloadLockdownIfNeeded() error {
 		return nil
 	}
 
+	s.beginStep(stepSecurity)
 	if err := runLockdownForm(s.cfg); err != nil {
 		return fmt.Errorf("collecting lockdown config: %w", err)
 	}
@@ -516,6 +585,9 @@ func (s *promptSession) collectProviderCredentialsIfNeeded(prompter ProviderProm
 		return nil
 	}
 
+	if title := providerStepTitle(s.cfg.CloudProvider); title != "" {
+		s.beginStep(title)
+	}
 	if err := prompter.RunCredentialsForm(s.cfg, s.detected); err != nil {
 		return fmt.Errorf("collecting provider credentials: %w", err)
 	}
@@ -529,20 +601,34 @@ func (s *promptSession) collectGitSSHIfNeeded() error {
 		return nil
 	}
 
-	if err := runGitSSHForm(s.cfg, s.detected); err != nil {
-		return fmt.Errorf("collecting Git/SSH config: %w", err)
+	s.beginStep(stepGit)
+	for {
+		err := runGitSSHForm(s.cfg, s.detected)
+		// A full disk or read-only folder shouldn't cost the answers to every earlier step.
+		if errors.Is(err, errKeyNotWritten) {
+			fmt.Fprintf(os.Stderr, "\n  %v\n  Pick another path.\n", err)
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("collecting Git/SSH config: %w", err)
+		}
+		s.state.GitSSH = true
+		return nil
 	}
-	s.state.GitSSH = true
-
-	return nil
 }
 
 func (s *promptSession) collectObmondoSupportIfNeeded() error {
 	if s.state.ObmondoSupport && !missingObmondoSupportConfig(s.cfg) {
 		return nil
 	}
+	// Not asked for Local, unless general.yaml turns support on without the cert and key it needs.
+	if isLocal(s.cfg) && !missingObmondoSupportConfig(s.cfg) {
+		s.state.ObmondoSupport = true
+		return nil
+	}
 
-	if err := runObmondoSupportForm(s.cfg); err != nil {
+	s.beginStep(stepObmondo)
+	if err := runObmondoSupportFormFn(s.cfg); err != nil {
 		return fmt.Errorf("collecting Obmondo support config: %w", err)
 	}
 	s.state.ObmondoSupport = true
@@ -556,7 +642,15 @@ func (s *promptSession) collectSecurityIfNeeded() error {
 	if s.state.Security {
 		return nil
 	}
-
+	// Local doesn't ask: on a laptop both stay off, and general.yaml turns them on.
+	if isLocal(s.cfg) {
+		vulnerabilityScanning, runtimeDetection := securityDefaults(s.cfg)
+		s.cfg.VulnerabilityScanning = &vulnerabilityScanning
+		s.cfg.RuntimeDetection = &runtimeDetection
+		s.state.Security = true
+		return nil
+	}
+	s.beginStep(stepSecurity)
 	if err := runSecurityFormFn(s.cfg); err != nil {
 		return fmt.Errorf("collecting security config: %w", err)
 	}
@@ -568,6 +662,9 @@ func (s *promptSession) collectSecurityIfNeeded() error {
 // runSecurityFormFn is the test seam for the security form.
 var runSecurityFormFn = runSecurityForm
 
+// runObmondoSupportFormFn is the test seam for the Obmondo support form.
+var runObmondoSupportFormFn = runObmondoSupportForm
+
 // runSecurityForm asks which optional security Apps to deploy.
 //
 // Risk-exposure monitoring defaults to yes: it is two lightweight workloads
@@ -575,37 +672,46 @@ var runSecurityFormFn = runSecurityForm
 // Runtime detection defaults to no — Tetragon is a per-node DaemonSet and,
 // without TracingPolicy resources, produces an event stream rather than
 // alerts.
-func runSecurityForm(cfg *PromptedConfig) error {
-	vulnerabilityScanning := true
-	runtimeDetection := false
+// securityDefaults is where the security questions start: the config's answers when it has them,
+// else on for risk scans and off for Tetragon. Local isn't asked and keeps both off: on a laptop,
+// trivy-operator scanning every image and Tetragon watching every process cost more than most people want.
+func securityDefaults(cfg *PromptedConfig) (vulnerabilityScanning, runtimeDetection bool) {
+	vulnerabilityScanning = !isLocal(cfg)
+	if cfg.VulnerabilityScanning != nil {
+		vulnerabilityScanning = *cfg.VulnerabilityScanning
+	}
+	if cfg.RuntimeDetection != nil {
+		runtimeDetection = *cfg.RuntimeDetection
+	}
+	return vulnerabilityScanning, runtimeDetection
+}
 
-	if err := huh.NewForm(
+func runSecurityForm(cfg *PromptedConfig) error {
+	vulnerabilityScanning, runtimeDetection := securityDefaults(cfg)
+
+	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewNote().
-				Title("Risk exposure monitoring").
+			ui.NewConfirm().
+				Title("Enable risk exposure monitoring?").
 				Description("Deploys trivy-operator and version-checker together.\n"+
 					"Alerts when a running image has fixable Critical/High CVEs\n"+
 					"AND a newer tag exists upstream — so every alert has an\n"+
-					"upgrade you can actually apply."),
-			huh.NewConfirm().
-				Title("Enable risk exposure monitoring?").
+					"upgrade you can actually apply.").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&vulnerabilityScanning),
-		),
+		).Description(docsLink("reference/config-reference.md#securityconfig")),
 		huh.NewGroup(
-			huh.NewNote().
-				Title("Runtime detection (Tetragon)").
+			ui.NewConfirm().
+				Title("Enable runtime detection (Tetragon)?").
 				Description("eBPF process, network and file events from every node,\n"+
 					"exported to your log stack. Observability-only until you\n"+
 					"apply TracingPolicy resources.\n\n"+
-					"Needs a BTF-enabled kernel (>= 5.4) on every node."),
-			huh.NewConfirm().
-				Title("Enable runtime detection?").
+					"Needs a BTF-enabled kernel (>= 5.4) on every node.").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&runtimeDetection),
-		),
+		).Description(docsLink("reference/config-reference.md#securityconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -624,20 +730,18 @@ var runLockdownForm = runWorkloadLockdownForm
 // earlier by the NetBird join form, so this only records the lockdown choice.
 func runWorkloadLockdownForm(cfg *PromptedConfig) error {
 	lockdown := false
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewNote().
-				Title("Host Firewall (CCNP)").
-				Description("Lock this cluster down at the end of bootstrap: a host-firewall\n"+
-					"CiliumClusterwideNetworkPolicy restricts every node's public\n"+
-					"interface, and cluster access goes through the NetBird mesh\n"+
-					"(the netbird-operator clusterProxy)."),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Lock down this cluster with the Host Firewall (CCNP)?").
+				Description("Lock this cluster down at the end of bootstrap: a host-firewall\n" +
+					"CiliumClusterwideNetworkPolicy restricts every node's public\n" +
+					"interface, and cluster access goes through the NetBird mesh\n" +
+					"(the netbird-operator clusterProxy).").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&lockdown),
-		),
+		).Description(docsLink("reference/config-reference.md#clusterconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -646,32 +750,23 @@ func runWorkloadLockdownForm(cfg *PromptedConfig) error {
 	return nil
 }
 
-// printWorkloadNetBirdNextSteps prints the manual NetBird step left before
-// `kubeaid-cli bootstrap` on a locked-down workload cluster: configuring the
-// group ACL so the operator's laptop can reach the cluster over the mesh.
-// No-op for VPN clusters and workload clusters that didn't lock down.
-func printWorkloadNetBirdNextSteps(cfg *PromptedConfig) {
+// netBirdPolicyStep is the next step that lets the operator's laptop reach a locked-down workload
+// cluster over the NetBird mesh. nil for VPN clusters and workload clusters that didn't lock down.
+func netBirdPolicyStep(cfg *PromptedConfig) *ui.Step {
 	if cfg.ClusterType != constants.ClusterTypeWorkload || !cfg.LockdownValue() {
-		return
+		return nil
 	}
-
-	netbirdURL := "https://" + cfg.NetBirdDNS + "/"
-	clusterGroup := "k8s-" + cfg.ClusterName
-
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "──────────────────────────────────────────────────────────────────")
-	fmt.Fprintln(os.Stderr, "  One manual step before `kubeaid-cli bootstrap`:")
-	fmt.Fprintln(os.Stderr, "──────────────────────────────────────────────────────────────────")
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "  Configure NetBird group ACLs so your laptop can reach the new cluster:")
-	fmt.Fprintf(os.Stderr, "    In %s, ensure a policy lets your laptop's group reach\n", netbirdURL)
-	fmt.Fprintf(os.Stderr, "    the cluster's routing peers (typically the group %q) on TCP 6443.\n", clusterGroup)
-	fmt.Fprintln(os.Stderr)
-	fmt.Fprintln(os.Stderr, "──────────────────────────────────────────────────────────────────")
+	return &ui.Step{
+		Text: "Let your laptop reach the cluster through NetBird:",
+		Body: []string{
+			"     In https://" + cfg.NetBirdDNS + "/, add a policy that lets your laptop's group",
+			"     reach the cluster's routing peers, usually the group \"k8s-" + cfg.ClusterName + "\", on TCP 6443.",
+		},
+	}
 }
 
-// runBasicsForm shows Step 1 — provider, cluster name, and cluster kind.
-func runBasicsForm(cfg *PromptedConfig) error {
+// runBasicsForm asks for the provider, the cluster name unless askName is false, and the cluster kind.
+func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 	const (
 		optVPN      = "A new VPN cluster (Phase 0 — hosts Keycloak + NetBird mesh)"
 		optWorkload = "A workload cluster (joins a NetBird mesh; optional lockdown)"
@@ -690,29 +785,36 @@ func runBasicsForm(cfg *PromptedConfig) error {
 				huh.NewOption(optVPN, optVPN),
 			).
 			Value(&clusterKindChoice),
-	).WithHideFunc(func() bool {
+	).Description(docsLink("architecture/netbird-vpn-architecture.md")).WithHideFunc(func() bool {
 		// VPN clusters are only supported on Hetzner today.
 		return cfg.CloudProvider != constants.CloudProviderHetzner
 	})
 
-	err := huh.NewForm(
-		huh.NewGroup(
-			huh.NewSelect[string]().
-				Title("Cloud provider:").
-				Options(
-					huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
-					huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
-					huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
-					huh.NewOption(constants.CloudProviderBareMetal, constants.CloudProviderBareMetal),
-					huh.NewOption(constants.CloudProviderLocal, constants.CloudProviderLocal),
-				).
-				Value(&cfg.CloudProvider),
-			huh.NewInput().
-				Title("Cluster name:").
-				Description("Lowercase letters, digits and '-'. No dots — the name becomes a DNS label (NetBird peer k8s-<name>, HCloud / Robot resource names).").
-				Value(&cfg.ClusterName).
-				Validate(clusterName),
-		).Title("Cluster basics").Description("Step 1/4"),
+	basics := []huh.Field{
+		huh.NewSelect[string]().
+			Title("Cloud provider:").
+			Options(
+				huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
+				huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
+				huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
+				// BYOH: Bring Your Own Host. clusteraid installs Kubernetes on the operator's own machines.
+				huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
+				huh.NewOption(constants.CloudProviderLocalLabel+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
+				// Last: nobody should pick it for a new cluster.
+				huh.NewOption(constants.CloudProviderBareMetal+" (KubeOne, deprecated)", constants.CloudProviderBareMetal),
+			).
+			Value(&cfg.CloudProvider),
+	}
+	if askName {
+		basics = append(basics, huh.NewInput().
+			Title("Cluster name:").
+			Description("Lowercase letters, digits and '-'. No dots — the name becomes a DNS label (NetBird peer k8s-<name>, HCloud / Robot resource names).").
+			Value(&cfg.ClusterName).
+			Validate(clusterName))
+	}
+
+	err := ui.NewForm(
+		huh.NewGroup(basics...).Description(docsLink("setup/README.md")),
 		clusterKindGroup,
 	).Run()
 	if err != nil {
@@ -752,10 +854,10 @@ func applyVPNDefaults(cfg *PromptedConfig) {
 	}
 }
 
-// runVPNKeycloakForm shows Step 2a — Keycloak mode and DNS.
+// runVPNKeycloakForm asks for the Keycloak mode and DNS.
 func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	const (
-		optManaged  = "managed (kubeaid-cli installs Keycloak on this cluster)"
+		optManaged  = "managed (clusteraid installs Keycloak on this cluster)"
 		optExternal = "external (use my existing Keycloak elsewhere)"
 	)
 
@@ -781,10 +883,10 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	// Only show the client-secret field when external mode is selected; we
 	// can't use WithHideFunc here because it's per-group not per-field, so
 	// we collect the secret in a separate one-field form run after mode is known.
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(fields...).
 			Title("VPN — Keycloak setup").
-			Description("Step 2a/4"),
+			Description(docsLink("architecture/keycloak-bootstrap.md")),
 	).Run()
 	if err != nil {
 		return err
@@ -799,7 +901,7 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 	// Collect the external client secret in its own run so it can be
 	// shown only when the mode is external — huh has no per-field hide.
 	if cfg.KeycloakMode == constants.KeycloakModeExternal {
-		return huh.NewForm(
+		return ui.NewForm(
 			huh.NewGroup(
 				huh.NewNote().
 					Title("External Keycloak as NetBird's IdP").
@@ -811,17 +913,17 @@ func runVPNKeycloakForm(cfg *PromptedConfig) error {
 					EchoMode(huh.EchoModePassword).
 					Value(&cfg.NetBirdBackendClientSecret).
 					Validate(nonEmpty),
-			).Title("VPN — external Keycloak secret").Description("Step 2a/4 (cont.)"),
+			).Title("VPN — external Keycloak secret").Description(docsLink("architecture/keycloak-bootstrap.md")),
 		).Run()
 	}
 
 	return nil
 }
 
-// runVPNEndpointsForm shows Step 2b — NetBird DNS, CP endpoint, ACME email.
+// runVPNEndpointsForm asks for the NetBird DNS, control plane endpoint and ACME email.
 // These are pre-filled by applyVPNDefaults before this form renders.
 func runVPNEndpointsForm(cfg *PromptedConfig) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("NetBird Mgmt DNS (e.g. netbird.vpn.acme.com):").
@@ -835,7 +937,7 @@ func runVPNEndpointsForm(cfg *PromptedConfig) error {
 				Title("ACME email for Let's Encrypt (e.g. ops@acme.com):").
 				Value(&cfg.ACMEEmail).
 				Validate(nonEmpty),
-		).Title("VPN — endpoints").Description("Step 2b/4"),
+		).Title("VPN — endpoints").Description(docsLink("architecture/hetzner-hcloud-vpn-cluster.md")),
 	).Run()
 }
 
@@ -875,7 +977,7 @@ func netBirdZoneValidator(cfg *PromptedConfig) func(string) error {
 // runNetBirdDNSZoneForm asks a VPN cluster for the required mesh DNS zone
 // (NetBird --dns-domain). Operator-supplied, no pre-filled default.
 func runNetBirdDNSZoneForm(cfg *PromptedConfig) error {
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Internal domain for apps on the VPN (e.g. mesh.acme.com):").
@@ -894,19 +996,17 @@ func runNetBirdDNSZoneForm(cfg *PromptedConfig) error {
 // no netbird-operator. Returns whether the cluster joined.
 func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 	joining := netBirdJoinDefault(cfg)
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewNote().
-				Title("NetBird mesh").
-				Description("Join this cluster to an existing NetBird mesh so the\n"+
-					"netbird-operator can reach and expose it over the VPN.\n"+
-					"Skip this if the cluster isn't on a NetBird mesh."),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Is this cluster joining a NetBird mesh?").
+				Description("Join this cluster to an existing NetBird mesh so the\n" +
+					"netbird-operator can reach and expose it over the VPN.\n" +
+					"Skip this if the cluster isn't on a NetBird mesh.").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&joining),
-		),
+		).Description(docsLink("architecture/netbird-vpn-architecture.md")),
 	).Run(); err != nil {
 		return false, err
 	}
@@ -915,7 +1015,7 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 	}
 
 	steps := fmt.Sprintf(
-		"kubeaid-cli needs your NetBird Management endpoint and a service-user\n"+
+		"clusteraid needs your NetBird Management endpoint and a service-user\n"+
 			"API token so the netbird-operator can join this cluster to the mesh.\n\n"+
 			"Create the token in the NetBird dashboard:\n"+
 			"  https://<netbird-mgmt-dns>/  →  Team  →  Service Users  →  + Create Service User\n"+
@@ -925,7 +1025,7 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 			"    (the token is shown only once — copy it)",
 		cfg.ClusterName,
 	)
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("NetBird operator API key").
@@ -944,7 +1044,7 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 				EchoMode(huh.EchoModePassword).
 				Value(&cfg.NetBirdAPIKey).
 				Validate(nonEmpty),
-		).Title("NetBird — mesh join"),
+		).Title("NetBird — mesh join").Description(docsLink("architecture/netbird-vpn-architecture.md")),
 	).Run(); err != nil {
 		return false, err
 	}
@@ -952,29 +1052,14 @@ func runWorkloadNetBirdJoinForm(cfg *PromptedConfig) (bool, error) {
 	return true, nil
 }
 
-// runGitSSHForm shows Step 4 — ArgoCD deploy key, config repo URL, and (when
-// no SSH agent is available) a separate Git SSH private key.
-//
-// kubeaid-cli pushes to the kubeaid-config fork, so the URL must be SSH form —
-// the auth resolver in pkg/utils/git/auth.go only speaks SSH (agent or key file),
-// not PAT-based HTTPS. The default and description below reflect that constraint.
-//
-// The deploy key label clarifies it must be read-only (ArgoCD in-cluster clone);
-// the optional SSH key label clarifies it needs write access (kubeaid-cli push).
 // gitSSHFormPlan is which of the step's key questions are still open.
 type gitSSHFormPlan struct {
 	deployKey bool
-	gitKey    bool
+	pushKey   bool
 }
 
-// planGitSSHForm decides what the Git/SSH step still has to ask for, before any
-// auto-detected default is filled in — a detected path is a suggestion to
-// confirm, a configured one is already an answer.
-//
-// The step re-runs whenever any single one of its fields is missing, so
-// without this every re-run dragged the whole form back onto the screen and
-// asked again for keys general.yaml already named.
-func planGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (gitSSHFormPlan, error) {
+// planGitSSHForm skips the key questions general.yaml already answers, since the step re-runs when any field is missing.
+func planGitSSHForm(cfg *PromptedConfig) (gitSSHFormPlan, error) {
 	deployKeyConfigured, err := configuredSSHKeyPath(
 		"cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath",
 		cfg.KubeaidConfigDeployKeyPath,
@@ -983,74 +1068,178 @@ func planGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) (gitSSHFo
 		return gitSSHFormPlan{}, err
 	}
 
-	gitKeyConfigured, err := configuredSSHKeyPath("git.privateKeyFilePath", cfg.SSHKeyPath)
+	pushKeyConfigured, err := configuredSSHKeyPath("git.privateKeyFilePath", cfg.SSHKeyPath)
 	if err != nil {
 		return gitSSHFormPlan{}, err
 	}
 
 	return gitSSHFormPlan{
 		deployKey: !deployKeyConfigured,
-		// An agent operator never supplies a key file at all.
-		gitKey: !detected.SSHAgentAvail && !gitKeyConfigured,
+		pushKey:   !cfg.UseSSHAgent && !pushKeyConfigured,
 	}, nil
 }
 
-func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
-	cfg.UseSSHAgent = detected.SSHAgentAvail
+// keyChoice offers a key left by an earlier run as the existing key, instead of creating it again.
+func keyChoice(newKeyPath, configuredPath string) (choice, existingPath string) {
+	if configuredPath == "" && validateNewKeyPath(newKeyPath) != nil {
+		return keyExisting, newKeyPath
+	}
+	return keyCreate, configuredPath
+}
 
-	plan, err := planGitSSHForm(cfg, detected)
+// freeKeyPath is keyPath-2, keyPath-3 and so on, the first that no file has taken.
+func freeKeyPath(keyPath string) string {
+	for i := 2; i < 100; i++ {
+		if candidate := fmt.Sprintf("%s-%d", keyPath, i); validateNewKeyPath(candidate) == nil {
+			return candidate
+		}
+	}
+	return keyPath
+}
+
+// keyOptions marks the option keyChoice picked as recommended. A key found at the default path is named,
+// so it's clear why the cursor starts on it.
+func keyOptions(choice, foundPath string) []huh.Option[string] {
+	if choice == keyExisting {
+		return []huh.Option[string]{
+			huh.NewOption("Create a new key", keyCreate),
+			huh.NewOption("Use the key at "+foundPath+" (recommended)", keyExisting),
+		}
+	}
+	return []huh.Option[string]{
+		huh.NewOption("Create a new key (recommended)", keyCreate),
+		huh.NewOption("Use a key file I already have", keyExisting),
+	}
+}
+
+func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitle string,
+	validateNew, validateExisting func(string) error,
+) []*huh.Group {
+	return []*huh.Group{
+		huh.NewGroup(
+			huh.NewInput().
+				Title(newTitle).
+				Description("Any folder works, /root/.ssh too when you run as root. Keep the file: clusteraid reads it at bootstrap and later.").
+				Value(newPath).
+				Validate(validateNew),
+		).WithHideFunc(func() bool { return *choice != keyCreate }),
+		huh.NewGroup(
+			huh.NewInput().
+				Title(existingTitle).
+				Value(existingPath).
+				Validate(validateExisting),
+		).WithHideFunc(func() bool { return *choice != keyExisting }),
+	}
+}
+
+// runGitSSHForm asks for the repo and keys. Both keys are deploy keys of the one repo, so no key with access to the whole account is needed.
+func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
+	plan, err := planGitSSHForm(cfg)
 	if err != nil {
 		return err
 	}
 
-	// Pre-fill defaults before the inputs are built: huh seeds each field from
-	// the value its pointer holds at construction, so a path assigned after
-	// that never reaches the screen.
-	if plan.gitKey {
-		cfg.SSHKeyPath = detectSSHKeyPath()
+	// huh seeds each field from the value its pointer holds when the field is
+	// built, so the defaults are set first.
+	newDeployKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "argocd")
+	deployKeyChoice, existingDeployKeyPath := keyChoice(newDeployKeyPath, cfg.KubeaidConfigDeployKeyPath)
+	newPushKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "push")
+	pushKeyChoice, existingPushKeyPath := keyChoice(newPushKeyPath, cfg.SSHKeyPath)
+	// The default path holds the key from an earlier run, so a new key gets a free one.
+	if deployKeyChoice == keyExisting {
+		newDeployKeyPath = freeKeyPath(newDeployKeyPath)
 	}
-	if plan.deployKey {
-		cfg.KubeaidConfigDeployKeyPath = detectSSHKeyPath()
+	if pushKeyChoice == keyExisting {
+		newPushKeyPath = freeKeyPath(newPushKeyPath)
 	}
 
-	// This step re-runs whenever any one of its fields is missing, so every
-	// field left on the screen is one the operator answers again. Leaving out
-	// the keys the config already supplies means only the open questions —
-	// the fork host, and a key that genuinely has not been given — remain.
-	fields := []huh.Field{}
-	if plan.deployKey {
-		// ArgoCD deploy key: read-only SSH key for in-cluster clone.
-		// MUST NOT have write access — GitHub Deploy Keys are read-only
-		// by default, which is the correct posture here.
-		fields = append(fields, huh.NewInput().
-			Title("ArgoCD deploy key — read-only SSH key for in-cluster clone (private key file path):").
-			Value(&cfg.KubeaidConfigDeployKeyPath).
-			Validate(validateSSHKeyPath))
+	// The push key fields come after the ArgoCD ones, so they check against its answer.
+	argoCDKeyPath := func() string {
+		switch {
+		case !plan.deployKey:
+			return cfg.KubeaidConfigDeployKeyPath
+		case deployKeyChoice == keyCreate:
+			return newDeployKeyPath
+		default:
+			return existingDeployKeyPath
+		}
 	}
-	fields = append(fields, huh.NewInput().
-		Title("KubeAid Config fork URL:").
-		// Not "the key collected below" — that field is skipped when the
-		// config already supplies one, and it never appears for an agent.
-		Description("SSH form — uses your yubikey via SSH agent, or your configured SSH key.").
-		Value(&cfg.KubeaidConfigForkURL).
-		Validate(sshGitURL))
+	notArgoCDKey := func(validate func(string) error) func(string) error {
+		return func(keyPath string) error {
+			if utils.SamePath(keyPath, argoCDKeyPath()) {
+				return errSameKey
+			}
+			return validate(keyPath)
+		}
+	}
+
+	fields := []huh.Field{
+		huh.NewInput().
+			Title("Your kubeaid-config repo (SSH URL):").
+			Description("A repo you own: a new, empty one, or one you already use. clusteraid only changes k8s/<cluster>/ in it.").
+			Placeholder("git@github.com:YOUR_USER/kubeaid-config.git").
+			Value(&cfg.KubeaidConfigForkURL).
+			Validate(validateKubeaidConfigRepoURL),
+	}
+	if plan.deployKey {
+		fields = append(fields, huh.NewSelect[string]().
+			Title("ArgoCD deploy key:").
+			Description("ArgoCD reads the repo with its own read-only key. It lives in the cluster, so it can't be your SSH agent or YubiKey.").
+			Options(keyOptions(deployKeyChoice, existingDeployKeyPath)...).
+			Value(&deployKeyChoice))
+	}
+	if plan.pushKey {
+		options := keyOptions(pushKeyChoice, existingPushKeyPath)
+		if detected.SSHAgentAvail {
+			options = append(options, huh.NewOption("Use my SSH agent", keyAgent))
+		}
+		fields = append(fields, huh.NewSelect[string]().
+			Title("Push key:").
+			Description("clusteraid pushes with a deploy key that can write to this repo only, not with your account's key.").
+			Options(options...).
+			Value(&pushKeyChoice))
+	}
 
 	groups := []*huh.Group{
-		huh.NewGroup(fields...).Title("Git / SSH").Description("Step 4/4"),
+		huh.NewGroup(fields...).Title("Git / SSH").Description(docsLink("setup/git-ssh-keys.md")),
 	}
-	if plan.gitKey {
-		groups = append(groups, huh.NewGroup(
-			huh.NewInput().
-				Title("Your SSH private key (with write access to kubeaid-config — used by kubeaid-cli to push):").
-				Value(&cfg.SSHKeyPath).
-				Validate(validateSSHKeyPath),
-		))
+	if plan.deployKey {
+		groups = append(groups, keyPathGroups(&deployKeyChoice, &newDeployKeyPath, &existingDeployKeyPath,
+			"Save the new ArgoCD deploy key as:", "ArgoCD deploy key's private key file:",
+			validateNewKeyPath, validateDeployKeyPath)...)
+	}
+	if plan.pushKey {
+		groups = append(groups, keyPathGroups(&pushKeyChoice, &newPushKeyPath, &existingPushKeyPath,
+			"Save the new push key as:", "Push key's private key file:",
+			notArgoCDKey(validateNewKeyPath), notArgoCDKey(validatePushKeyPath))...)
 	}
 
-	if err := huh.NewForm(groups...).Run(); err != nil {
+	if err := ui.NewForm(groups...).Run(); err != nil {
 		return err
 	}
 
+	if plan.deployKey {
+		cfg.KubeaidConfigDeployKeyPath = existingDeployKeyPath
+		if deployKeyChoice == keyCreate {
+			if err := createClusterKey(newDeployKeyPath, clusterKeyName(cfg.ClusterName, "argocd")); err != nil {
+				return err
+			}
+			cfg.KubeaidConfigDeployKeyPath = newDeployKeyPath
+		}
+	}
+	if plan.pushKey {
+		cfg.SSHKeyPath = existingPushKeyPath
+		switch pushKeyChoice {
+		case keyCreate:
+			if err := createClusterKey(newPushKeyPath, clusterKeyName(cfg.ClusterName, "push")); err != nil {
+				return err
+			}
+			cfg.SSHKeyPath = newPushKeyPath
+		case keyAgent:
+			cfg.UseSSHAgent = true
+			cfg.SSHKeyPath = ""
+		}
+	}
 	// Auto-populate git.knownHosts for self-hosted forge URLs whose
 	// host keys aren't shipped in the embedded common-providers
 	// list. Silent for HTTPS / public-forge URLs.
@@ -1061,14 +1250,14 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 
 func runObmondoSupportForm(cfg *PromptedConfig) error {
 	obmondoSupport := obmondoSupportEnabled(cfg)
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Do you want Obmondo support?").
 				Affirmative("Yes").
 				Negative("No").
 				Value(&obmondoSupport),
-		).Title("Obmondo support").Description("Step 5/5"),
+		).Description(docsLink("reference/config-reference.md#generalconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -1080,7 +1269,7 @@ func runObmondoSupportForm(cfg *PromptedConfig) error {
 	obmondo := ensureObmondoConfig(cfg)
 	obmondo.Monitoring = true
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Obmondo mTLS cert path:").
@@ -1092,7 +1281,7 @@ func runObmondoSupportForm(cfg *PromptedConfig) error {
 				Validate(func(keyPath string) error {
 					return validateObmondoKeyPath(obmondo.CertPath, keyPath)
 				}),
-		).Title("Obmondo support details").Description("Step 5/5"),
+		).Title("Obmondo support details").Description(docsLink("reference/config-reference.md#generalconfig")),
 	).Run()
 }
 
@@ -1110,9 +1299,9 @@ func ensureObmondoConfig(cfg *PromptedConfig) *configpkg.ObmondoConfig {
 // runConfirm shows the "Looks good?" confirm and returns the operator's choice.
 func runConfirm() (bool, error) {
 	confirmed := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Looks good?").
 				Value(&confirmed),
 		),
@@ -1141,4 +1330,108 @@ func writeConfigFiles(configsDirectory string, cfg *PromptedConfig) error {
 	}
 
 	return nil
+}
+
+func isLocal(cfg *PromptedConfig) bool {
+	return cfg.CloudProvider == constants.CloudProviderLocal
+}
+
+const docsBaseURL = "https://github.com/Obmondo/clusteraid/blob/main/docs/"
+
+// docsPages names each docs page the questions link to, so the link reads as a title, not a URL.
+var docsPages = map[string]string{
+	"setup/README.md":       "Setup guide",
+	"setup/git-ssh-keys.md": "Git and SSH keys",
+	"setup/local-k3d.md#reach-the-cluster-from-your-lan": "Reach the cluster from your LAN",
+	"reference/kubernetes-version-support.md":            "Kubernetes versions",
+	"reference/config-reference.md#awsconfig":            "AWS settings",
+	"reference/config-reference.md#azureconfig":          "Azure settings",
+	"reference/config-reference.md#hetznerconfig":        "Hetzner settings",
+	"reference/config-reference.md#securityconfig":       "Security settings",
+	"reference/config-reference.md#clusterconfig":        "Cluster settings",
+	"reference/config-reference.md#generalconfig":        "Config reference",
+	"architecture/keycloak-bootstrap.md":                 "Keycloak setup",
+	"architecture/hetzner-hcloud-vpn-cluster.md":         "VPN cluster on Hetzner",
+	"architecture/netbird-vpn-architecture.md":           "NetBird and VPN clusters",
+}
+
+// docsLink goes in a question group's description: the page's title, as a link terminals open on
+// Ctrl/Cmd+click. A terminal without link support shows just the title.
+func docsLink(path string) string {
+	title, ok := docsPages[path]
+	if !ok {
+		title = path
+	}
+	return "Docs: " + ui.Link(docsBaseURL+path, title+" ↗")
+}
+
+const (
+	stepBasics     = "Cluster basics"
+	stepK8sVersion = "Kubernetes version"
+	stepVPN        = "VPN cluster"
+	stepNetBird    = "NetBird mesh"
+	stepSecurity   = "Security"
+	stepGit        = "Git repo and keys"
+	stepObmondo    = "Obmondo support"
+)
+
+// providerStepTitle is "" for a provider with no questions of its own.
+func providerStepTitle(provider string) string {
+	switch provider {
+	case constants.CloudProviderAWS:
+		return "AWS settings"
+	case constants.CloudProviderAzure:
+		return "Azure settings"
+	case constants.CloudProviderHetzner:
+		return "Hetzner settings"
+	case constants.CloudProviderBareMetal:
+		return "Bare metal hosts"
+	case constants.CloudProviderBYOH:
+		return "BYOH hosts"
+	case constants.CloudProviderLocal:
+		return "Local cluster access"
+	}
+	return ""
+}
+
+// promptSteps lists the steps this provider and cluster kind go through, in order.
+func promptSteps(cfg *PromptedConfig) []string {
+	steps := []string{stepK8sVersion, stepBasics}
+	switch {
+	case cfg.ClusterType == constants.ClusterTypeVPN:
+		steps = append(steps, stepVPN)
+	case !isLocal(cfg):
+		steps = append(steps, stepNetBird)
+	}
+	if title := providerStepTitle(cfg.CloudProvider); title != "" {
+		steps = append(steps, title)
+	}
+	if !isLocal(cfg) {
+		steps = append(steps, stepSecurity)
+	}
+	steps = append(steps, stepGit)
+	if !isLocal(cfg) {
+		steps = append(steps, stepObmondo)
+	}
+	return steps
+}
+
+// stepHeader is "● [3/7] Hetzner settings" and a rule under it, like bootstrap's steps. The first two
+// steps have no count until the provider is picked, and neither does a step outside the plan, like
+// NetBird on Local when a mesh is already set.
+func stepHeader(cfg *PromptedConfig, step string) string {
+	steps := promptSteps(cfg)
+	if cfg.CloudProvider == "" || !slices.Contains(steps, step) {
+		return progress.StepHeader(0, 0, step)
+	}
+	return progress.StepHeader(slices.Index(steps, step)+1, len(steps), step)
+}
+
+func (s *promptSession) beginStep(step string) {
+	if step == s.lastStep {
+		return
+	}
+	s.lastStep = step
+	fmt.Println()
+	fmt.Println(stepHeader(s.cfg, step))
 }

@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
 )
 
 func TestGetRepoDir(t *testing.T) {
@@ -28,10 +28,10 @@ func TestGetRepoDir(t *testing.T) {
 	}{
 		{
 			name:      "github HTTPS URL with .git suffix",
-			url:       "https://github.com/Obmondo/kubeaid-cli.git",
+			url:       "https://github.com/Obmondo/clusteraid.git",
 			wantHost:  "github.com",
 			wantOwner: "Obmondo",
-			wantRepo:  "kubeaid-cli",
+			wantRepo:  "clusteraid",
 		},
 		{
 			name:      "github SCP-style SSH URL",
@@ -93,8 +93,8 @@ func TestOriginShortName(t *testing.T) {
 		},
 		{
 			name:      "HTTPS origin",
-			originURL: "https://github.com/Obmondo/kubeaid-cli.git",
-			want:      "Obmondo/kubeaid-cli",
+			originURL: "https://github.com/Obmondo/clusteraid.git",
+			want:      "Obmondo/clusteraid",
 		},
 	}
 

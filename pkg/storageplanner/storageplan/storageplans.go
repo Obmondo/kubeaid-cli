@@ -16,8 +16,8 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 type (
@@ -559,7 +559,7 @@ func (s *StoragePlans) GetApproval(ctx context.Context) {
 	// directly, after which deferred funcs would not run. Explicit
 	// Resume at both exit points keeps the lifecycle obvious.
 	bar := progress.FromCtx(ctx)
-	bar.Pause()
+	bar.PauseForInput()
 
 	s.PrettyPrint()
 

@@ -5,14 +5,15 @@ package git
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	gossh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
 )
 
 // gitAuthMode reports which transport-auth construction path
@@ -52,26 +53,28 @@ func gitAuthModeFor(gitConfig config.GitConfig) gitAuthMode {
 	return gitAuthModeAgent
 }
 
-// Returns the Git authentication method which KubeAid CLI will use to interact with the
-// KubeAid Config and / or KubeAid repositories.
+// UsesSSHAgent reports whether clusteraid pushes with the SSH agent rather than a key file.
+func UsesSSHAgent(gitConfig config.GitConfig) bool {
+	return gitAuthModeFor(gitConfig) == gitAuthModeAgent
+}
+
+// Returns the Git authentication method which ClusterAid will use to interact with the
+// KubeAid Config and / or KubeAid repositories. It stops the run when that fails.
 //
-// The operator-supplied private key (file path) is expected to be
-// UNENCRYPTED — we pass an empty passphrase to gossh.NewPublicKeysFromFile.
-// Encrypted keys (BEGIN OPENSSH ENCRYPTED ...) fail at construction
-// time. Operators who need a passphrased key should use the SSH agent
-// path instead, which holds the decrypted material in memory.
-//
-// TODO : Support passphrased private keys by prompting the operator
-// at runtime via golang.org/x/term.ReadPassword (no echo) and passing
-// the captured passphrase to gossh.NewPublicKeysFromFile. Setup-time
-// validation in pkg/config/prompt/prompt_helper.go:validateSSHPrivateKey
-// already accepts encrypted keys ("the passphrase will be supplied
-// later") but the runtime never wires up the prompt — encrypted keys
-// pass setup and then fail at first git op. Adding the prompt here
-// closes that gap without storing the passphrase in general.yaml.
-//
-//nolint:godox
+// The config parser refuses a key file with a passphrase; such keys go through the SSH agent.
 func GetGitAuthMethod(ctx context.Context) transport.AuthMethod {
+	authMethod, err := GitAuthMethod(ctx)
+	var setupErr *authSetupError
+	if errors.As(err, &setupErr) {
+		assert.AssertErrNil(ctx, setupErr.err, setupErr.message)
+	}
+	assert.AssertErrNil(ctx, err, "Failed setting up Git authentication")
+	return authMethod
+}
+
+// GitAuthMethod is GetGitAuthMethod returning the error, for config check, which
+// reports it with every other check instead of stopping.
+func GitAuthMethod(ctx context.Context) (transport.AuthMethod, error) {
 	slog.InfoContext(ctx, "Determining Git auth method")
 
 	gitConfig := config.ParsedGeneralConfig.Git
@@ -82,34 +85,42 @@ func GetGitAuthMethod(ctx context.Context) transport.AuthMethod {
 	createKnownHostsFile(ctx)
 
 	knownHostsCallback, err := gossh.NewKnownHostsCallback(constants.OutputPathKnownHostsFile)
-	assert.AssertErrNil(ctx, err, "Failed creating known hosts callback")
+	if err != nil {
+		return nil, &authSetupError{message: "Failed creating known hosts callback", err: err}
+	}
 
-	var authMethod transport.AuthMethod
-	switch gitAuthModeFor(gitConfig) {
-	case gitAuthModePrivateKeyFile:
+	if gitAuthModeFor(gitConfig) == gitAuthModePrivateKeyFile {
 		publicKeysAuthMethod, err := gossh.NewPublicKeysFromFile(
 			gitConfig.SSHUsername,
 			gitConfig.PrivateKeyFilePath,
 			"",
 		)
-		assert.AssertErrNil(ctx, err, "Failed generating SSH public key from SSH private key")
-
+		if err != nil {
+			return nil, &authSetupError{message: "Failed generating SSH public key from SSH private key", err: err}
+		}
 		publicKeysAuthMethod.HostKeyCallback = knownHostsCallback
 
-		authMethod = publicKeysAuthMethod
-
 		slog.InfoContext(ctx, "Using SSH private key")
-
-	case gitAuthModeAgent:
-		sshAgentAuthMethod, err := gossh.NewSSHAgentAuth(gitConfig.SSHUsername)
-		assert.AssertErrNil(ctx, err, "SSH agent failed")
-
-		sshAgentAuthMethod.HostKeyCallback = knownHostsCallback
-
-		authMethod = sshAgentAuthMethod
-
-		slog.InfoContext(ctx, "Using SSH agent")
+		return publicKeysAuthMethod, nil
 	}
 
-	return authMethod
+	// The other mode: the SSH agent.
+
+	sshAgentAuthMethod, err := gossh.NewSSHAgentAuth(gitConfig.SSHUsername)
+	if err != nil {
+		return nil, &authSetupError{message: "SSH agent failed", err: err}
+	}
+	sshAgentAuthMethod.HostKeyCallback = knownHostsCallback
+
+	slog.InfoContext(ctx, "Using SSH agent")
+	return sshAgentAuthMethod, nil
 }
+
+// authSetupError reads as what failed, and keeps the cause for the log and errors.Is.
+type authSetupError struct {
+	message string
+	err     error
+}
+
+func (e *authSetupError) Error() string { return e.message + ": " + e.err.Error() }
+func (e *authSetupError) Unwrap() error { return e.err }

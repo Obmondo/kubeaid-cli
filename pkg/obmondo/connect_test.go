@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	testToken = "tok_9f3c1a7e5b2d4088"
+	testToken = "tok_9f3c1a7e5b2d4088" // betterleaks:allow (fake token, only sent to the httptest server)
 
 	// testCertname is the <cluster>.<customer-id> the token was issued for.
 	// Sent on every redemption: the API refuses one whose certname disagrees
@@ -406,7 +406,7 @@ func TestRenderSecretsNoticeProseFitsAnEightyColumnTerminal(t *testing.T) {
 // across two lines cannot be copy-pasted, which is the whole point of
 // printing it.
 func TestRenderSecretsNoticeNeverWrapsALongPath(t *testing.T) {
-	base := "/home/a-long-user-name/.config/kubeaid-cli/production-cluster-01/configs"
+	base := "/home/a-long-user-name/.config/clusteraid/production-cluster-01/configs"
 
 	got := renderSecretsNotice(&WrittenPaths{
 		Secrets: base + "/secrets.yaml",

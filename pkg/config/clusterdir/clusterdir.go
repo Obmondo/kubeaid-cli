@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: AGPL3
 
 // Package clusterdir owns the per-cluster config directory convention:
-// <user config dir>/kubeaid-cli/<cluster>/configs, which is
-// ~/.config/kubeaid-cli/<cluster>/configs on Linux.
+// <user config dir>/clusteraid/<cluster>/configs, which is
+// ~/.config/clusteraid/<cluster>/configs on Linux.
 //
 // Deliberately NOT the working-directory-relative "outputs/configs" that
 // --configs-directory defaults to. secrets.yaml holds cloud credentials and
-// an mTLS private key, and an operator running kubeaid-cli inside a checkout
+// an mTLS private key, and an operator running clusteraid inside a checkout
 // — the likely case, since they have a kubeaid-config repo — would leave
 // those one `git add .` away from being committed.
 //
@@ -18,14 +18,18 @@ package clusterdir
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
 )
 
 // dirName is the per-user root every cluster's config directory sits under.
-const dirName = "kubeaid-cli"
+const dirName = "clusteraid"
 
 // configsSubdir keeps the config files in their own directory so a cluster's
 // root stays free for anything else that later belongs to it.
@@ -217,4 +221,48 @@ func List() []string {
 
 	sort.Strings(names)
 	return names
+}
+
+// Command is a clusteraid command line for the cluster whose config is in configsDirectory.
+// A config under the per-user root is found by its name, and the name is only needed when
+// several clusters have one there. Anywhere else, the command needs --configs-directory.
+func Command(command, configsDirectory, clusterName string) string {
+	command = cliName() + " " + command
+	if dir, err := For(clusterName); clusterName != "" && err == nil &&
+		filepath.Clean(dir) == filepath.Clean(configsDirectory) {
+		if len(List()) > 1 {
+			return command + " --" + constants.FlagNameClusterName + " " + clusterName
+		}
+		return command
+	}
+	return command + " --" + constants.FlagNameConfigsDirectory + " " + utils.ShellQuote(configsDirectory)
+}
+
+// cliName is how to run this clusteraid: "clusteraid" when that's what PATH finds, else this
+// binary's path, so a printed command doesn't run another build. Test binaries say "clusteraid".
+func cliName() string {
+	executable, err := os.Executable()
+	if err != nil {
+		return cliCommandName
+	}
+	onPath, _ := exec.LookPath(cliCommandName)
+	return cliNameFor(executable, onPath)
+}
+
+const cliCommandName = "clusteraid"
+
+// cliNameFor is cliName for the running binary at executable, and onPath what PATH finds ("" for nothing).
+// A 'go run' binary is gone once it exits, so it says "clusteraid" too.
+func cliNameFor(executable, onPath string) string {
+	if filepath.Base(executable) != cliCommandName || strings.Contains(executable, string(filepath.Separator)+"go-build") ||
+		(onPath != "" && sameFile(executable, onPath)) {
+		return cliCommandName
+	}
+	return utils.ShellQuote(executable)
+}
+
+func sameFile(a, b string) bool {
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
 }

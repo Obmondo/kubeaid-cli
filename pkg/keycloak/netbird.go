@@ -10,7 +10,7 @@ import (
 
 // NetBirdSpec describes the realm-side resources NetBird needs in
 // the customer's Keycloak realm. Populated from cluster.keycloak.*
-// + the pre-generated netbird-backend secret kubeaid-cli also
+// + the pre-generated netbird-backend secret clusteraid also
 // templates into the SealedSecret consumed by NetBird Mgmt.
 type NetBirdSpec struct {
 	// Realm is the Keycloak realm name (typically derived from the
@@ -27,7 +27,7 @@ type NetBirdSpec struct {
 
 	// NetBirdBackendSecret is the pre-generated client secret to
 	// assign to `netbird-backend` on create. Pre-setting avoids a
-	// second git push: kubeaid-cli renders the SealedSecret with
+	// second git push: clusteraid renders the SealedSecret with
 	// this value before ever calling the Keycloak admin API, then
 	// hands the same value to ReconcileClient via spec.Secret.
 	NetBirdBackendSecret string
@@ -70,13 +70,19 @@ const netBirdGroupsMapperName = "groups"
 //	"Audience":     "{{ .IDP_CLIENT_ID }}"
 //
 // IDP_CLIENT_ID resolves to "netbird-client" via the
-// netbird/idpClientID Secret kubeaid-cli renders, so the api scope's
+// netbird/idpClientID Secret clusteraid renders, so the api scope's
 // audience ProtocolMapper has to insert this literal value into the
 // JWT `aud` claim — anything else (e.g. the public NetBird Mgmt URL,
 // which earlier revisions used) causes NetBird Mgmt to reject the
 // CLI's tokens with "validate access token failed with error:
 // invalid JWT token audience field".
 const netBirdClientID = "netbird-client"
+
+// netBirdPKCERedirectURI is the localhost callback the NetBird mobile
+// and desktop apps listen on during the PKCE login flow. It must match
+// PKCEAuthorizationFlow.ProviderConfig.RedirectURLs in
+// values-netbird.yaml.tmpl; Keycloak rejects the login otherwise.
+const netBirdPKCERedirectURI = "http://localhost:53000"
 
 // netBirdAudienceMapperName is the human-readable name of the
 // audience ProtocolMapper attached to the api ClientScope.
@@ -121,14 +127,18 @@ func (r *Reconciler) ReconcileNetBird(ctx context.Context, spec NetBirdSpec) err
 
 	netBirdBackendID := "netbird-backend"
 
+	netBirdRedirectURIs := []string{spec.NetBirdMgmtURL + "/*", netBirdPKCERedirectURI}
 	if _, err := r.ReconcileClient(ctx, spec.Realm, ClientSpec{
 		ClientID:                        netBirdClientID,
 		PublicClient:                    true,
 		StandardFlowEnabled:             true,
 		DeviceAuthorizationGrantEnabled: true,
-		RedirectURIs:                    []string{spec.NetBirdMgmtURL + "/*"},
+		RedirectURIs:                    netBirdRedirectURIs,
 		WebOrigins:                      []string{spec.NetBirdMgmtURL},
 	}); err != nil {
+		return err
+	}
+	if err := r.EnsureClientRedirectURIs(ctx, spec.Realm, netBirdClientID, netBirdRedirectURIs); err != nil {
 		return err
 	}
 	// Idempotent retro-fit for clusters where netbird-client already

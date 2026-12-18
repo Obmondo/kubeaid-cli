@@ -6,11 +6,15 @@ package k3d
 import (
 	"context"
 	"embed"
-	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
-	"net/http"
+	"net"
+	"net/url"
 	"os"
+	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/k3d-io/k3d/v5/cmd/cluster"
@@ -19,16 +23,20 @@ import (
 	k3dTypes "github.com/k3d-io/k3d/v5/pkg/types"
 	coreV1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/version"
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/clusteraid/pkg/cloud/azure"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	templateUtils "github.com/Obmondo/clusteraid/pkg/utils/templates"
 )
 
 //go:embed templates/*
@@ -43,7 +51,22 @@ type (
 		ControlPlaneHostname,
 		ControlPlaneLBBootstrapPublicIP string
 
+		// Empty keeps k3d's defaults.
+		APIHostIP,
+		APIHost string
+
 		WorkloadIdentity *WorkloadIdentity
+
+		// ExternalAPIServer publishes the Kubernetes API on a fixed port, with the given address in
+		// its certificate, for machines outside this one to reach (BYOH hosts).
+		ExternalAPIServer *ExternalAPIServer
+	}
+
+	ExternalAPIServer struct {
+		Host string
+		Port uint
+		// BindIP is the address of this machine the API listens on.
+		BindIP string
 	}
 
 	WorkloadIdentity struct {
@@ -57,7 +80,7 @@ type (
 type K3DRuntime interface {
 	ClusterList(ctx context.Context) ([]*k3dTypes.Cluster, error)
 	ClusterCreate(configPath string) error
-	ClusterDelete(configPath string) error
+	ClusterDelete(ctx context.Context, name string) error
 	WriteKubeconfig(ctx context.Context, clusterName, outputPath string) error
 }
 
@@ -81,10 +104,26 @@ func (dockerK3DRuntime) ClusterCreate(configPath string) error {
 	return err
 }
 
-func (dockerK3DRuntime) ClusterDelete(configPath string) error {
-	cmd := cluster.NewCmdClusterDelete()
-	cmd.SetArgs([]string{"--config", configPath})
-	return cmd.Execute()
+// Through k3d's library: its delete command exits the process on any error.
+func (dockerK3DRuntime) ClusterDelete(ctx context.Context, name string) error {
+	k3dCluster, err := k3dClient.ClusterGet(ctx, runtimes.Docker, &k3dTypes.Cluster{Name: name})
+	if errors.Is(err, k3dClient.ClusterGetNoNodesFoundError) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	err = k3dClient.ClusterDelete(ctx, runtimes.Docker, k3dCluster, k3dTypes.ClusterDeleteOpts{SkipRegistryCheck: false})
+	if err != nil {
+		return err
+	}
+
+	// Creating it added it to the default kubeconfig, as k3d does unless told not to.
+	if err := k3dClient.KubeconfigRemoveClusterFromDefaultConfig(ctx, k3dCluster); err != nil {
+		slog.WarnContext(ctx, "Failed removing the k3d cluster from the default kubeconfig", logger.Error(err))
+	}
+	return nil
 }
 
 func (dockerK3DRuntime) WriteKubeconfig(ctx context.Context, clusterName, outputPath string) error {
@@ -104,6 +143,8 @@ type createK3DClusterParams struct {
 	ConfigPath              string
 	HostKubeconfigPath      string
 	ContainerKubeconfigPath string
+	// Empty unless the cluster can have a LAN address.
+	LANKubeconfigPath string
 }
 
 /*
@@ -125,26 +166,25 @@ Keep in mind :
 	(1) From inside the container, we can access the K3D cluster's API server using
 	    https://k3d-management-cluster-server-0:6443.
 
-	(2) And from outside the container, we can use https://0.0.0.0:<whatever the random port is>.
+	(2) And from outside the container, we can use the address in the host kubeconfig.
 */
 func CreateK3DCluster(ctx context.Context, name string) error {
-	return createK3DClusterWithParams(ctx, name, &createK3DClusterParams{
+	params := &createK3DClusterParams{
 		Runtime:                 DockerRuntime,
 		ConfigPath:              constants.OutputPathManagementClusterK3DConfig,
 		HostKubeconfigPath:      constants.OutputPathManagementClusterHostKubeconfig,
 		ContainerKubeconfigPath: constants.OutputPathManagementClusterContainerKubeconfig,
-	})
+	}
+	if globals.CloudProviderName == constants.CloudProviderLocal {
+		params.LANKubeconfigPath = constants.OutputPathManagementClusterLANKubeconfig
+	}
+	return createK3DClusterWithParams(ctx, name, params)
 }
 
 func createK3DClusterWithParams(ctx context.Context, name string, params *createK3DClusterParams) error {
 	ctx = logger.AppendSlogAttributesToCtx(ctx, []slog.Attr{
 		slog.String("cluster-name", name),
 	})
-
-	// Generate the K3D cluster config file.
-	if err := generateK3DClusterConfigFile(ctx, name, params.ConfigPath); err != nil {
-		return fmt.Errorf("generating k3d cluster config file: %w", err)
-	}
 
 	// Ensure that the K3D cluster is created.
 	if err := createK3DCluster(ctx, name, params.ConfigPath, params.Runtime); err != nil {
@@ -156,10 +196,15 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 		return fmt.Errorf("creating intermediate dirs for k3d kubeconfig: %w", err)
 	}
 
-	// Create the K3D management cluster's host kubeconfig.
-	// Use https://0.0.0.0:<whatever the random port is> as the API server address.
+	// Create the K3D cluster's host kubeconfig.
+	// Its API server address is where the API is published : 127.0.0.1 or lanAddress on Local,
+	// BYOH's apiServerHost:apiServerPort, or else https://0.0.0.0:<random port>.
 	if err := params.Runtime.WriteKubeconfig(ctx, name, params.HostKubeconfigPath); err != nil {
 		return fmt.Errorf("writing k3d cluster kubeconfig: %w", err)
+	}
+
+	if err := splitLANKubeconfig(params.HostKubeconfigPath, params.LANKubeconfigPath, name); err != nil {
+		return fmt.Errorf("writing LAN kubeconfig: %w", err)
 	}
 
 	// For management cluster's in-container kubeconfig, copy and modify the
@@ -176,6 +221,52 @@ func createK3DClusterWithParams(ctx context.Context, name string, params *create
 	}
 
 	return nil
+}
+
+// The CLI uses 127.0.0.1, so it keeps working if the LAN address changes or stops resolving.
+func splitLANKubeconfig(hostPath, lanPath, clusterName string) error {
+	if lanPath == "" {
+		return nil
+	}
+
+	kubeConfig, err := clientcmd.LoadFromFile(hostPath)
+	if err != nil {
+		return fmt.Errorf("loading host kubeconfig %q: %w", hostPath, err)
+	}
+	cluster, ok := kubeConfig.Clusters["k3d-"+clusterName]
+	if !ok {
+		return nil
+	}
+	serverURL, err := url.Parse(cluster.Server)
+	if err != nil {
+		return fmt.Errorf("parsing server %q: %w", cluster.Server, err)
+	}
+	if !IsLANHost(serverURL.Hostname()) {
+		if err := os.Remove(lanPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("removing old LAN kubeconfig: %w", err)
+		}
+		return nil
+	}
+
+	if err := utils.CreateIntermediateDirsForFile(lanPath); err != nil {
+		return fmt.Errorf("creating intermediate dirs for LAN kubeconfig: %w", err)
+	}
+	if err := clientcmd.WriteToFile(*kubeConfig, lanPath); err != nil {
+		return fmt.Errorf("writing LAN kubeconfig to %q: %w", lanPath, err)
+	}
+
+	cluster.Server = "https://" + net.JoinHostPort("127.0.0.1", serverURL.Port())
+	return clientcmd.WriteToFile(*kubeConfig, hostPath)
+}
+
+// 0.0.0.0 counts as local: older clusters have it, and it only works on this machine.
+func IsLANHost(host string) bool {
+	switch host {
+	case "", "0.0.0.0", "localhost":
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
 }
 
 // writeContainerKubeconfig copies the host kubeconfig to a container-accessible
@@ -236,18 +327,23 @@ func fixControlPlaneNodeLabels(ctx context.Context, kubeconfigPath string) error
 	return nil
 }
 
-func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath string) error {
-	k3sVersion, err := getK3sVersion()
-	if err != nil {
-		return fmt.Errorf("getting k3s version: %w", err)
-	}
-
+// generateK3DClusterConfigFile writes the config of a K3D cluster running rancher/k3s:<k3sVersion>
+// to configPath.
+func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath, k3sVersion string) error {
 	k3dConfigTemplateValues := &K3DConfigTemplateValues{
 		Name:       clusterName,
 		K3sVersion: k3sVersion,
 
 		ControlPlaneHostname:            globals.ControlPlaneHostname,
 		ControlPlaneLBBootstrapPublicIP: globals.ControlPlaneLBBootstrapPublicIP,
+	}
+	// On Local, only this machine reaches the API unless there's a LAN address.
+	if globals.CloudProviderName == constants.CloudProviderLocal {
+		k3dConfigTemplateValues.APIHostIP = "127.0.0.1"
+		if lanAddress := config.ParsedGeneralConfig.Cloud.Local.LANAddress; lanAddress != "" {
+			k3dConfigTemplateValues.APIHostIP = "0.0.0.0"
+			k3dConfigTemplateValues.APIHost = lanAddress
+		}
 	}
 	// AKS clusters skip the workload-identity mounts : CAPZ authenticates with
 	// the AAD service principal directly, so the management cluster hosts no
@@ -278,6 +374,15 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath s
 		}
 	}
 
+	// The BYOH agent on every host talks to the management cluster's Kubernetes API.
+	if byohConfig := config.ParsedGeneralConfig.Cloud.BYOH; byohConfig != nil {
+		k3dConfigTemplateValues.ExternalAPIServer = &ExternalAPIServer{
+			Host:   byohConfig.ManagementCluster.APIServerHost,
+			Port:   byohConfig.ManagementCluster.APIServerPort,
+			BindIP: apiBindIP(ctx, byohConfig.ManagementCluster.APIServerHost),
+		}
+	}
+
 	k3dConfigAsBytes := templateUtils.ParseAndExecuteTemplate(ctx,
 		&templates, constants.TemplateNameK3DConfig, k3dConfigTemplateValues,
 	)
@@ -297,24 +402,71 @@ func generateK3DClusterConfigFile(ctx context.Context, clusterName, configPath s
 	return nil
 }
 
-// createK3DCluster creates the K3D cluster if it doesn't already exist.
+// apiBindIP is the address the management cluster's API listens on : only apiServerHost, the one
+// the hosts use, when it's an address of this machine. Otherwise (a host name, or an address that
+// NAT or a port forward maps to this machine), every address, as before.
+func apiBindIP(ctx context.Context, apiServerHost string) string {
+	const everyAddress = "0.0.0.0"
+
+	ip := net.ParseIP(apiServerHost)
+	if ip == nil || ip.To4() == nil { // k3d publishes the API on IPv4.
+		return everyAddress
+	}
+	addrs, err := localInterfaceAddrs()
+	if err != nil {
+		slog.WarnContext(ctx, "Couldn't list this machine's addresses : the management cluster's API listens on all of them",
+			logger.Error(err))
+		return everyAddress
+	}
+	for _, addr := range addrs {
+		if ipNet, ok := addr.(*net.IPNet); ok && ipNet.IP.Equal(ip) {
+			return apiServerHost
+		}
+	}
+	return everyAddress
+}
+
+// localInterfaceAddrs is a variable so tests can fake this machine's addresses.
+var localInterfaceAddrs = net.InterfaceAddrs
+
+// createK3DCluster writes the K3D config to configPath and creates the cluster, unless it exists.
+// An existing cluster is reused as it is: its K3s image isn't looked up, and its config isn't
+// rewritten.
 func createK3DCluster(ctx context.Context, name, configPath string, rt K3DRuntime) error {
 	exists, err := doesK3dClusterExist(ctx, name, rt)
 	if err != nil {
 		return fmt.Errorf("checking if k3d cluster exists: %w", err)
 	}
 
+	bar := progress.FromCtx(ctx)
+
 	if exists {
-		slog.InfoContext(ctx, "Skipped creating the K3D management cluster")
+		slog.InfoContext(ctx, "Skipped creating the K3D cluster, since it exists")
+		bar.Substep("Using the existing k3d cluster " + name)
 		return nil
 	}
 
-	slog.InfoContext(ctx, "Creating the K3D management cluster")
+	k3sImage, imageNote, err := getK3sImage(ctx)
+	if err != nil {
+		return err
+	}
+	if err := generateK3DClusterConfigFile(ctx, name, configPath, k3sImage); err != nil {
+		return fmt.Errorf("generating k3d cluster config file: %w", err)
+	}
 
-	if err := rt.ClusterCreate(configPath); err != nil {
+	slog.InfoContext(ctx, "Creating the K3D cluster", slog.String("k3sImage", k3sImage))
+
+	if imageNote != "" {
+		bar.Substep(imageNote)
+	}
+	release := bar.InProgress("Creating k3d cluster " + name + " (the first run downloads its images)")
+	err = rt.ClusterCreate(configPath)
+	release()
+	if err != nil {
 		return fmt.Errorf("creating k3d cluster: %w", err)
 	}
 
+	bar.Substep("Created k3d cluster " + name)
 	return nil
 }
 
@@ -333,72 +485,107 @@ func doesK3dClusterExist(ctx context.Context, name string, rt K3DRuntime) (bool,
 	return false, nil
 }
 
-// DeleteK3DCluster deletes the K3D management cluster.
-func DeleteK3DCluster(ctx context.Context) error {
-	return deleteK3DClusterWithRuntime(ctx, constants.OutputPathManagementClusterK3DConfig, DockerRuntime)
+// K3DClusterExists returns whether the named K3D cluster exists.
+func K3DClusterExists(ctx context.Context, name string) (bool, error) {
+	return doesK3dClusterExist(ctx, name, DockerRuntime)
 }
 
-func deleteK3DClusterWithRuntime(ctx context.Context, configPath string, rt K3DRuntime) error {
-	slog.InfoContext(ctx, "Deleting the K3D management cluster")
+// DeleteK3DCluster deletes the named K3D management cluster.
+func DeleteK3DCluster(ctx context.Context, name string) error {
+	return deleteK3DClusterWithRuntime(ctx, name, DockerRuntime)
+}
 
-	if err := rt.ClusterDelete(configPath); err != nil {
-		return fmt.Errorf("deleting k3d cluster: %w", err)
+// ConfiguredClusterName returns the k3d cluster's name in the k3d config file at configPath, or ""
+// when there's no such file.
+func ConfiguredClusterName(configPath string) (string, error) {
+	content, err := os.ReadFile(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading k3d config %s: %w", configPath, err)
+	}
+
+	var k3dConfig struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal(content, &k3dConfig); err != nil {
+		return "", fmt.Errorf("parsing k3d config %s: %w", configPath, err)
+	}
+	if k3dConfig.Metadata.Name == "" {
+		return "", fmt.Errorf("k3d config %s has no metadata.name", configPath)
+	}
+	return k3dConfig.Metadata.Name, nil
+}
+
+func deleteK3DClusterWithRuntime(ctx context.Context, name string, rt K3DRuntime) error {
+	slog.InfoContext(ctx, "Deleting the K3D management cluster", slog.String("name", name))
+
+	if err := rt.ClusterDelete(ctx, name); err != nil {
+		return fmt.Errorf("deleting k3d cluster %s: %w", name, err)
 	}
 
 	return nil
 }
 
-// Returns K3s version to be used for the cluster being spunup using K3D.
-func getK3sVersion() (string, error) {
-	// As you know : for the Local provider, we spinup a local K3s cluster, where the user can try
-	// out KubeAid.
-	// Just use the K8s version specified in the general.yaml file.
-	if globals.CloudProviderName == constants.CloudProviderLocal {
-		return fmt.Sprintf("%s-k3s1", config.ParsedGeneralConfig.Cluster.K8sVersion), nil
+// builtInK3sImagesFn returns the K3s images built into clusteraid. Tests replace it.
+var builtInK3sImagesFn = parser.BuiltInK3sImages
+
+// k8sVersionPattern matches K8s versions like v1.36.7, capturing the minor version, 1.36.
+var k8sVersionPattern = regexp.MustCompile(`^v(\d+\.\d+)\.\d+$`)
+
+// getK3sImage returns the rancher/k3s tag the K3D cluster runs. On Local, that's the image of
+// cluster.k8sVersion itself, so the cluster runs the version the prompt showed. A patch K3s has no
+// image for, because it's newer than clusteraid knows or K3s skipped it, runs the newest built-in
+// patch of its minor version, with a note saying so. A minor version without built-in images is an
+// error listing the versions this clusteraid runs. Elsewhere the K3D cluster is the temporary
+// management cluster, with its pinned image.
+func getK3sImage(ctx context.Context) (tag, note string, err error) {
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		return constants.ManagementClusterK3sVersion, "", nil
 	}
 
-	// Otherwise, just use the latest K3s version.
-	return getLatestK3sVersion()
-}
-
-// GetMaxK3sSupportedK8sVersion returns the max K8s version supported by K3s.
-func GetMaxK3sSupportedK8sVersion(ctx context.Context) (string, error) {
-	latestK3sVersion, err := getLatestK3sVersion()
+	images, err := builtInK3sImagesFn()
 	if err != nil {
-		return "", fmt.Errorf("getting latest k3s version: %w", err)
+		return "", "", err
 	}
 
-	// Extract the corresponding K8s version (before '-k3s').
-	i := strings.Index(latestK3sVersion, "-")
-	if i <= 0 {
-		return "", fmt.Errorf("extracting k8s version from k3s version %q: no '-' separator found", latestK3sVersion)
+	k8sVersion := config.ParsedGeneralConfig.Cluster.K8sVersion
+	minorVersion := ""
+	if parts := k8sVersionPattern.FindStringSubmatch(k8sVersion); parts != nil {
+		minorVersion = parts[1]
+	}
+	image, ok := images[minorVersion]
+	if !ok {
+		return "", "", fmt.Errorf("this clusteraid runs Kubernetes %s on Local; "+
+			"set cluster.k8sVersion to one of them, or update clusteraid", joinK8sVersions(images))
+	}
+	if tag, ok := image.Tags[k8sVersion]; ok {
+		return tag, "", nil
 	}
 
-	return latestK3sVersion[:i], nil
+	note = fmt.Sprintf("Running Kubernetes %s, the newest %s patch built into clusteraid: K3s has no image for %s",
+		image.K8sVersion, "v"+minorVersion, k8sVersion)
+	slog.InfoContext(ctx, "K3s has no image for the K8s version general.yaml asks for, running the newest built-in patch",
+		slog.String("k8sVersion", k8sVersion), slog.String("k3sImage", image.Tag))
+	return image.Tag, note, nil
 }
 
-type GitHubRelease struct {
-	TagName string `json:"tag_name"`
-}
-
-var k3sReleasesURL = constants.K3sReleasesAPIURL
-
-// getLatestK3sVersion returns the latest K3s version.
-func getLatestK3sVersion() (string, error) {
-	response, err := http.Get(k3sReleasesURL)
-	if err != nil {
-		return "", fmt.Errorf("fetching latest k3s release: %w", err)
+// joinK8sVersions lists the K8s versions the given K3s images run, oldest first, like
+// "v1.35.11, v1.36.7 or v1.37.3".
+func joinK8sVersions(images map[string]parser.K3sImage) string {
+	versions := make([]string, 0, len(images))
+	for _, image := range images {
+		versions = append(versions, image.K8sVersion)
 	}
-	if response.StatusCode != http.StatusOK {
-		response.Body.Close()
-		return "", fmt.Errorf("fetching latest k3s release: unexpected status %d", response.StatusCode)
-	}
-	defer response.Body.Close()
+	sort.Slice(versions, func(i, j int) bool {
+		return version.MustParseSemantic(versions[i]).LessThan(version.MustParseSemantic(versions[j]))
+	})
 
-	var release GitHubRelease
-	if err = json.NewDecoder(response.Body).Decode(&release); err != nil {
-		return "", fmt.Errorf("decoding k3s release JSON: %w", err)
+	if len(versions) < 2 {
+		return strings.Join(versions, "")
 	}
-
-	return strings.ReplaceAll(release.TagName, "+", "-"), nil
+	return strings.Join(versions[:len(versions)-1], ", ") + " or " + versions[len(versions)-1]
 }

@@ -1,6 +1,6 @@
-# KubeAid CLI Governance
+# ClusterAid Governance
 
-This document defines governance policies for the KubeAid CLI project.
+This document defines governance policies for the ClusterAid project.
 
 ## Our Mission
 
@@ -12,7 +12,7 @@ teams a single, consistent way to bootstrap, upgrade, recover, test, and delete
 clusters — on AWS, Azure, Hetzner, or generic bare metal — without hand-rolling
 Cluster API manifests or juggling provider-specific tooling.
 
-KubeAid CLI aims to make GitOps the default operating model for cluster
+ClusterAid aims to make GitOps the default operating model for cluster
 lifecycle management, not an advanced add-on: every change it makes lands as a
 Git commit, reconciled by ArgoCD, so a cluster's entire history is auditable and
 reproducible.
@@ -20,7 +20,7 @@ reproducible.
 ## Core Values
 
 We believe a healthy open-source project is built on trust, merit, and
-accountability. KubeAid CLI embraces the following values:
+accountability. ClusterAid embraces the following values:
 
 * **Technical Excellence:** We aim to make the safest, most predictable path
   to a production Kubernetes cluster available on any supported provider.
@@ -37,7 +37,7 @@ accountability. KubeAid CLI embraces the following values:
 
 ## Maintainers
 
-Maintainers are the stewards of KubeAid CLI. Being a maintainer is a
+Maintainers are the stewards of ClusterAid. Being a maintainer is a
 privilege that comes with responsibility — it is reserved for individuals who
 have demonstrated sustained commitment to the project's health and growth.
 
@@ -51,11 +51,36 @@ to:
 
 All current maintainers are listed in [MAINTAINERS.md](MAINTAINERS.md).
 
+### Teams and review
+
+Maintainers are responsible for the whole project. The teams below give people
+a clear first place to review and maintain. They are not exclusive ownership
+and they do not change repository permissions.
+
+* **Core maintainers:** shared design, configuration rendering, GitOps and
+  Argo CD integration, governance, and architecture decisions.
+* **Provider teams:** AWS/CAPA, Azure/CAPZ, Hetzner/CAPH, and generic bare
+  metal/KubeOne code and tests.
+* **Technical team:** shared tooling, tests, security, and cross-provider
+  work.
+* **Documentation and release team:** user and contributor documentation,
+  release notes, and release-process changes.
+
+Ask for review from the team affected by a change. A core maintainer must also
+review changes to shared configuration or lifecycle behavior, GitOps/Argo CD,
+security-sensitive code, or more than one provider.
+
 ### Changes in Leadership
 
 The maintainer group is self-governing. New maintainers must be nominated by
 an existing maintainer. Both appointments and removals are decided by a
 **two-thirds (⅔) majority vote** of current maintainers.
+
+Team assignments are recorded in [MAINTAINERS.md](MAINTAINERS.md). Core
+maintainers review assignment changes and announce them publicly.
+
+People listed as maintainer nominees are awaiting the required vote. They are
+not maintainers and do not receive maintainer permissions before approval.
 
 A maintainer who steps down, or is removed by vote, is acknowledged for their
 past contributions in the project's history and release notes.
@@ -76,7 +101,7 @@ described below.
 
 ## Code of Conduct Enforcement
 
-KubeAid CLI follows the [CNCF Community Code of Conduct](CODE_OF_CONDUCT.md).
+ClusterAid follows the [CNCF Community Code of Conduct](CODE_OF_CONDUCT.md).
 Reports concerning general community members are reviewed and resolved by the
 maintainers.
 

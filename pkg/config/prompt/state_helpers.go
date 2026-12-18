@@ -3,7 +3,7 @@
 
 package prompt
 
-import "github.com/Obmondo/kubeaid-cli/pkg/constants"
+import "github.com/Obmondo/clusteraid/pkg/constants"
 
 type promptState struct {
 	K8sProfile   bool `yaml:"k8sProfile"`
@@ -66,6 +66,13 @@ func missingProviderPromptConfig(cfg *PromptedConfig) bool {
 			cfg.BareMetalEndpointHost == "" ||
 			cfg.BareMetalEndpointPort == "" ||
 			len(cfg.BareMetalControlPlaneHosts) == 0
+	case constants.CloudProviderBYOH:
+		return cfg.BareMetalSSHPort == "" ||
+			cfg.BareMetalEndpointHost == "" ||
+			cfg.BareMetalEndpointPort == "" ||
+			len(cfg.BareMetalControlPlaneHosts) == 0 ||
+			cfg.BYOHManagementAPIHost == "" ||
+			cfg.BYOHOSVersion == ""
 	case constants.CloudProviderLocal:
 		return false
 	default:
@@ -77,7 +84,9 @@ func missingAWSPromptConfig(cfg *PromptedConfig) bool {
 	return cfg.AWSRegion == "" ||
 		cfg.AWSCPInstanceType == "" ||
 		cfg.AWSCPReplicas == "" ||
-		cfg.AWSAMIID == ""
+		cfg.AWSAMIID == "" ||
+		// EKS workers are keyless.
+		(!cfg.AWSEKS && cfg.AWSSSHKeyName == "")
 }
 
 func missingAzureCredentials(cfg *PromptedConfig) bool {
@@ -101,7 +110,7 @@ func missingHetznerCredentials(cfg *PromptedConfig) bool {
 	if cfg.HetznerAPIToken == "" {
 		return true
 	}
-	if !cfg.UseSSHAgent && cfg.HetznerSSHKeyPath == "" {
+	if !cfg.HetznerUseSSHAgent && cfg.HetznerSSHKeyPath == "" {
 		return true
 	}
 	if missingHetznerRobotCredentials(cfg) {

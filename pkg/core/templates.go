@@ -8,17 +8,18 @@ import (
 	"embed"
 	"log/slog"
 	"os"
+	"strconv"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cert"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	corenetbird "github.com/Obmondo/kubeaid-cli/pkg/core/netbird"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/cert"
+	"github.com/Obmondo/clusteraid/pkg/cloud/aws"
+	"github.com/Obmondo/clusteraid/pkg/cloud/azure"
+	"github.com/Obmondo/clusteraid/pkg/cloud/hetzner"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	corenetbird "github.com/Obmondo/clusteraid/pkg/core/netbird"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 )
 
 //go:embed templates/*
@@ -60,6 +61,11 @@ type TemplateValues struct {
 
 	BareMetalConfig *config.BareMetalConfig
 
+	// BYOHConfig and BYOHVersion (the BYOH controller version KubeAid's capi-cluster chart
+	// installs, which must match the agent clusteraid puts on the hosts).
+	BYOHConfig  *config.BYOHConfig
+	BYOHVersion string
+
 	/*
 		There are scenarios when we know the control-plane endpoint before the cluster is provisioned :
 
@@ -68,7 +74,7 @@ type TemplateValues struct {
 		  (2) When provisioning a Bare Metal / Hetzner Bare Metal cluster; the user specifies it.
 
 		For Hetzner HCloud / hybrid VPN clusters, the endpoint is either the pre-provisioned
-		LB private IP, or a configured hostname. When a hostname is configured, kubeaid-cli
+		LB private IP, or a configured hostname. When a hostname is configured, clusteraid
 		renders the hostname and manages bootstrap/private DNS mapping separately.
 
 		Otherwise, we need to wait until the cluster has been provisioned. Once the cluster is
@@ -213,7 +219,7 @@ type TemplateValues struct {
 	// capi-cluster Helm values. Empty for dev/local builds so the chart
 	// falls back to its own `latest` logic; set to globals.KubeaidCLIVersion
 	// for release builds so each bare-metal node downloads the storagectl
-	// binary that matches the kubeaid-cli release that bootstrapped it.
+	// binary that matches the clusteraid release that bootstrapped it.
 	KubeaidStoragectlVersion string
 
 	// HetznerBareMetalFirewallEnabled is true when the cluster is a Hetzner
@@ -241,10 +247,10 @@ func operatorStoragectlVersionOverride() string {
 //
 //  1. Operator override from general.yaml's
 //     `kubeaidStoragectl.version`. Wins over everything when set —
-//     lets an operator pin against a tag newer/older than kubeaid-cli
-//     for testing a fix, roll back without re-releasing kubeaid-cli,
+//     lets an operator pin against a tag newer/older than clusteraid
+//     for testing a fix, roll back without re-releasing clusteraid,
 //     or point at an unreleased dev build during `go run` bootstrap.
-//  2. kubeaid-cli's own KubeaidCLIVersion. The default and almost-
+//  2. clusteraid's own KubeaidCLIVersion. The default and almost-
 //     always-right answer — every node downloads the storagectl that
 //     ships with the release that bootstrapped it.
 //  3. Empty string when neither is meaningful (dev builds with no
@@ -294,6 +300,9 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 		HCloudSingleNodePublic: config.HCloudSingleNodePublic(),
 
 		BareMetalConfig: config.ParsedGeneralConfig.Cloud.BareMetal,
+
+		BYOHConfig:  config.ParsedGeneralConfig.Cloud.BYOH,
+		BYOHVersion: constants.BYOHVersion,
 
 		DisasterRecoveryConfig: config.ParsedGeneralConfig.Cloud.DisasterRecovery,
 
@@ -374,12 +383,12 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 
 		// postgresDSN is CNPG-generated and only available in-cluster
 		// after the netbird-pgsql Cluster CR is reconciled. On the
-		// first kubeaid-cli run the Secret doesn't have the key yet
+		// first clusteraid run the Secret doesn't have the key yet
 		// → render an empty string; bootstrap_cluster.go's
 		// netbird.WaitAndPatchPostgresDSN step fills it in post-sync. On
 		// re-runs the patched value is read back here so the
 		// SealedSecret in git stays in sync. This is the only field
-		// that genuinely needs a cluster read — kubeaid-cli has no
+		// that genuinely needs a cluster read — clusteraid has no
 		// way to know CNPG's randomly-generated password ahead of
 		// the cluster being up.
 		clusterClient, _ := kubernetes.CreateKubernetesClient(ctx,
@@ -452,7 +461,7 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 		case config.HCloudSingleNodePublic():
 			templateValues.ControlPlaneEndpoint = config.ParsedGeneralConfig.Cloud.Hetzner.ControlPlane.HCloud.LoadBalancer.Endpoint
 
-		// HCloud / Hetzner hybrid clusters where kubeaid-cli pre-
+		// HCloud / Hetzner hybrid clusters where clusteraid pre-
 		// provisions the control-plane LB. Endpoint is the hostname
 		// when configured (clients resolve via CoreDNS to the LB
 		// private IP), else the private IP directly. Two cases land
@@ -484,6 +493,13 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 	// Bare Metal cluster; the user specifies it.
 	case constants.CloudProviderBareMetal:
 		templateValues.ControlPlaneEndpoint = config.ParsedGeneralConfig.Cloud.BareMetal.ControlPlane.Endpoint.Host
+
+	case constants.CloudProviderBYOH:
+		// The control-plane endpoint is the kube-vip virtual IP from general.yaml, known before any
+		// host joins.
+		endpoint := config.ParsedGeneralConfig.Cloud.BYOH.ControlPlane.Endpoint
+		templateValues.ControlPlaneEndpoint = endpoint.Host
+		templateValues.ControlPlaneEndpointPort = strconv.FormatUint(uint64(endpoint.Port), 10)
 
 	default:
 		// For local/dev clusters, the main cluster endpoint may not be available yet.
@@ -590,93 +606,7 @@ func getEmbeddedNonSecretTemplateNames() []string {
 		)
 	}
 
-	// Add cloud provider specific templates.
-	switch globals.CloudProviderName {
-	case constants.CloudProviderAWS:
-		embeddedTemplateNames = append(embeddedTemplateNames, awsNonSecretTemplateNames()...)
-
-		// Add Disaster Recovery related templates, if the user wants disaster recovery.
-		if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil {
-			embeddedTemplateNames = append(embeddedTemplateNames,
-				constants.AWSDisasterRecoverySpecificNonSecretTemplateNames...,
-			)
-		}
-
-	case constants.CloudProviderAzure:
-		embeddedTemplateNames = append(embeddedTemplateNames, azureNonSecretTemplateNames()...)
-
-		// Add Disaster Recovery related templates, if the user wants disaster
-		// recovery. Validation rejects the DR block for AKS clusters.
-		if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil {
-			embeddedTemplateNames = append(embeddedTemplateNames,
-				constants.AzureDisasterRecoverySpecificNonSecretTemplateNames...,
-			)
-		}
-
-	case constants.CloudProviderHetzner:
-		// CCM selection by mode — mirrors the postKubeadm helm blocks in
-		// argocd-helm-charts/capi-cluster/charts/hetzner/templates/KubeadmControlPlane.yaml:
-		//   hcloud    → ccm-hcloud only (networking=true, robot=false, owns LBs + routes)
-		//   bare-metal → ccm-hetzner only (robot=true, no networking)
-		//   hybrid    → both (ccm-hcloud for HCloud nodes + LBs, ccm-hetzner for Robot nodes)
-		if config.UsingHCloud() {
-			embeddedTemplateNames = append(embeddedTemplateNames,
-				constants.HCloudCCMNonSecretTemplateNames...,
-			)
-		}
-		if config.UsingHetznerBareMetal() {
-			embeddedTemplateNames = append(embeddedTemplateNames,
-				constants.HetznerCCMNonSecretTemplateNames...,
-			)
-		}
-
-		if config.UsingHetznerBareMetal() {
-			embeddedTemplateNames = append(embeddedTemplateNames,
-				constants.HetznerBareMetalSpecificNonSecretTemplateNames...,
-			)
-
-			// Rook Ceph is rendered only when the cluster has enough bare-metal
-			// worker nodes to form a healthy CephCluster (see config.RookCephEnabled).
-			//
-			// NOTE: if a cluster that already runs Ceph is later re-bootstrapped
-			// below the threshold, the rook-ceph App drops out of the rendered set
-			// and becomes orphaned from the root App. kubeaid-cli never prunes it
-			// automatically (no automated / prune sync policy), but an operator who
-			// then deletes it must pass --cascade=false to avoid destroying live
-			// Ceph data.
-			if config.RookCephEnabled() {
-				embeddedTemplateNames = append(embeddedTemplateNames,
-					constants.RookCephTemplateNames...,
-				)
-			}
-
-			// When the control-plane is in Hetzner Bare Metal, and we're using a Failover IP,
-			// we need the hetzner-robot ArgoCD App. It'll be responsible for switching the Failover IP
-			// to a healthy master node, in a failover scenario.
-			if config.ControlPlaneInHetznerBareMetal() &&
-				config.ParsedGeneralConfig.Cloud.Hetzner.ControlPlane.BareMetal.Endpoint.IsFailoverIP {
-
-				embeddedTemplateNames = append(embeddedTemplateNames,
-					"argocd-apps/templates/hetzner-robot.yaml.tmpl",
-					"argocd-apps/values-hetzner-robot.yaml.tmpl",
-				)
-			}
-		}
-
-		if config.UsingHCloud() {
-			embeddedTemplateNames = append(embeddedTemplateNames,
-				constants.HCloudSpecificNonSecretTemplateNames...,
-			)
-		}
-
-	case constants.CloudProviderBareMetal:
-		embeddedTemplateNames = append(constants.CommonNonSecretTemplateNames,
-			constants.BareMetalSpecificNonSecretTemplateNames...,
-		)
-
-	case constants.CloudProviderLocal:
-		embeddedTemplateNames = constants.CommonNonSecretTemplateNames
-	}
+	embeddedTemplateNames = appendCloudProviderNonSecretTemplateNames(embeddedTemplateNames)
 
 	// VPN cluster (any Keycloak mode): traefik for the NetBird Mgmt
 	// Ingress (and Keycloak ingress when managed), CloudNativePG
@@ -705,7 +635,7 @@ func getEmbeddedNonSecretTemplateNames() []string {
 	//     operator can drive CRs against the in-cluster API).
 	// Values overlay is intentionally empty for now; managementURL /
 	// netbirdAPI.keyFromSecret wiring lands in a follow-up (see
-	// docs/TODO.md "Wire netbird-operator on both workload and VPN
+	// docs/development/TODO.md "Wire netbird-operator on both workload and VPN
 	// clusters"). Until then the operator pod runs with chart
 	// defaults; CRDs are registered and an operator can apply
 	// hand-rolled CRs.
@@ -724,7 +654,7 @@ func getEmbeddedNonSecretTemplateNames() []string {
 		)
 	}
 
-	// Managed Keycloak only: kubeaid-cli installs the keycloakx
+	// Managed Keycloak only: clusteraid installs the keycloakx
 	// chart on this cluster and runs the gocloak realm reconciler
 	// post-sync. External-mode VPN clusters skip this — the
 	// operator's existing Keycloak handles it.
@@ -743,6 +673,87 @@ func getEmbeddedNonSecretTemplateNames() []string {
 	}
 
 	return embeddedTemplateNames
+}
+
+func appendCloudProviderNonSecretTemplateNames(templateNames []string) []string {
+	switch globals.CloudProviderName {
+	case constants.CloudProviderAWS:
+		return appendAWSNonSecretTemplateNames(templateNames)
+	case constants.CloudProviderAzure:
+		return appendAzureNonSecretTemplateNames(templateNames)
+	case constants.CloudProviderHetzner:
+		return appendHetznerNonSecretTemplateNames(templateNames)
+	case constants.CloudProviderBareMetal:
+		return append(constants.CommonNonSecretTemplateNames,
+			constants.BareMetalSpecificNonSecretTemplateNames...,
+		)
+	case constants.CloudProviderBYOH:
+		// The common cloud-specific templates (Cilium, Cluster API) are already in the list.
+		return append(templateNames, constants.BYOHSpecificNonSecretTemplateNames...)
+	case constants.CloudProviderLocal:
+		return constants.CommonNonSecretTemplateNames
+	default:
+		return templateNames
+	}
+}
+
+func appendAWSNonSecretTemplateNames(templateNames []string) []string {
+	templateNames = append(templateNames, awsNonSecretTemplateNames()...)
+	templateNames = append(templateNames, constants.SnapshotControllerTemplateNames...)
+	if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil {
+		templateNames = append(templateNames,
+			constants.AWSDisasterRecoverySpecificNonSecretTemplateNames...,
+		)
+	}
+	return templateNames
+}
+
+func appendAzureNonSecretTemplateNames(templateNames []string) []string {
+	templateNames = append(templateNames, azureNonSecretTemplateNames()...)
+	if !config.AKSEnabled() {
+		templateNames = append(templateNames, constants.SnapshotControllerTemplateNames...)
+	}
+	if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil {
+		templateNames = append(templateNames,
+			constants.AzureDisasterRecoverySpecificNonSecretTemplateNames...,
+		)
+	}
+	return templateNames
+}
+
+func appendHetznerNonSecretTemplateNames(templateNames []string) []string {
+	if config.UsingHCloud() {
+		templateNames = append(templateNames, constants.HCloudCCMNonSecretTemplateNames...)
+	}
+	if config.UsingHetznerBareMetal() {
+		templateNames = append(templateNames, constants.HetznerCCMNonSecretTemplateNames...)
+		templateNames = append(templateNames, constants.HetznerBareMetalSpecificNonSecretTemplateNames...)
+		templateNames = appendHetznerBareMetalRookCephTemplateNames(templateNames)
+		templateNames = appendHetznerFailoverIPTemplateNames(templateNames)
+	}
+	if config.UsingHCloud() {
+		templateNames = append(templateNames, constants.HCloudSpecificNonSecretTemplateNames...)
+	}
+	return templateNames
+}
+
+func appendHetznerBareMetalRookCephTemplateNames(templateNames []string) []string {
+	if !config.RookCephEnabled() {
+		return templateNames
+	}
+	templateNames = append(templateNames, constants.RookCephTemplateNames...)
+	return append(templateNames, constants.SnapshotControllerTemplateNames...)
+}
+
+func appendHetznerFailoverIPTemplateNames(templateNames []string) []string {
+	if !config.ControlPlaneInHetznerBareMetal() ||
+		!config.ParsedGeneralConfig.Cloud.Hetzner.ControlPlane.BareMetal.Endpoint.IsFailoverIP {
+		return templateNames
+	}
+	return append(templateNames,
+		"argocd-apps/templates/hetzner-robot.yaml.tmpl",
+		"argocd-apps/values-hetzner-robot.yaml.tmpl",
+	)
 }
 
 // acmeDNS01Enabled reports whether the cluster's ClusterIssuer uses a
@@ -779,7 +790,7 @@ func hetznerBareMetalFirewallEnabled() bool {
 	return enabled == nil || *enabled
 }
 
-// hcloudControlPlaneEndpointSet reports whether kubeaid-cli should
+// hcloudControlPlaneEndpointSet reports whether clusteraid should
 // render the cluster-side coredns-custom ConfigMap for resolving
 // the apiserver endpoint. True only when the operator configured
 // loadBalancer.endpoint AND the LB has been pre-provisioned (i.e.,
@@ -796,7 +807,7 @@ func hcloudControlPlaneEndpointSet() bool {
 	return globals.ControlPlaneLBPrivateIP != ""
 }
 
-// hetznerControlPlaneLBPreProvisioned reports whether kubeaid-cli
+// hetznerControlPlaneLBPreProvisioned reports whether clusteraid
 // pre-creates the HCloud control-plane LB (so globals.ControlPlaneLB*
 // are populated by template-render time). Mirrors the Hetzner-side
 // gate in prerequisite_infrastructure.go's shouldPreCreateControlPlaneLB:
@@ -868,14 +879,11 @@ func getEmbeddedSecretTemplateNames() []string {
 		embeddedTemplateNames = append(embeddedTemplateNames,
 			constants.ObmondoClientCertSecretTemplateNames...,
 		)
-		embeddedTemplateNames = append(embeddedTemplateNames,
-			constants.AlertmanagerMainSecretTemplateName,
-		)
 	}
 
 	// VPN cluster (any Keycloak mode): netbird + netbird-turn-credentials
 	// SealedSecrets always. The OIDC client secret inside the
-	// netbird Secret is generated by kubeaid-cli when managed,
+	// netbird Secret is generated by clusteraid when managed,
 	// supplied by the operator via secrets.yaml when external.
 	if config.VPNClusterEnabled() {
 		embeddedTemplateNames = append(embeddedTemplateNames,

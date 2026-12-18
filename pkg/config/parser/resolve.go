@@ -10,9 +10,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 // ResolveConfigsDirectory resolves the configs directory from a local path
@@ -67,7 +67,7 @@ func ResolveConfigsDirectory(ctx context.Context) error {
 func noConfigSourceError(available []string) error {
 	if len(available) == 0 {
 		return fmt.Errorf(
-			"no config source: run `kubeaid-cli config generate` first, then re-run with --%s <name> (or --%s <path>)",
+			"no config source: run `clusteraid config generate` first, then re-run with --%s <name> (or --%s <path>)",
 			constants.FlagNameClusterName, constants.FlagNameConfigsDirectory,
 		)
 	}

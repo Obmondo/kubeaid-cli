@@ -24,8 +24,9 @@ func TestDetectProtocol(t *testing.T) {
 		// to SCP, which is the only scheme-less format. Parse rejects
 		// empty input before the protocol matters, and malformed input
 		// fails there too.
-		{name: "uppercase HTTPS not matched", url: "HTTPS://github.com/org/repo.git", want: ProtocolSCP},
-		{name: "leading whitespace not stripped", url: " https://github.com/org/repo.git", want: ProtocolSCP},
+		{name: "uppercase HTTPS", url: "HTTPS://github.com/org/repo.git", want: ProtocolHTTPs},
+		{name: "leading whitespace", url: " https://github.com/org/repo.git", want: ProtocolHTTPs},
+		{name: "uppercase SSH", url: "SSH://git@gitea.example.com:2222/org/repo.git", want: ProtocolSSH},
 		{name: "scheme-like prefix without colon-slashes", url: "httpsfoo://example", want: ProtocolSCP},
 		{name: "scheme inside path is not a prefix match", url: "git+http://example", want: ProtocolSCP},
 		{name: "empty string", url: "", want: ProtocolSCP},

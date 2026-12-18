@@ -1,8 +1,8 @@
-# E2E Test Plan for kubeaid-cli
+# E2E Test Plan for clusteraid
 
 ## Overview
 
-E2E tests for kubeaid-cli across four provider targets: Local (K3D), Hetzner, AWS, and Azure. Tests use Go's `testing` package with `//go:build e2e` build tag.
+E2E tests for clusteraid across four provider targets: Local (K3D), Hetzner, AWS, and Azure. Tests use Go's `testing` package with `//go:build e2e` build tag.
 
 ## Directory Structure
 
@@ -60,7 +60,7 @@ e2e/
 
 ### Chaos Engineering Parameters
 
-- Vary `Cluster.K8sVersion` (e.g., v1.33.x, v1.34.x)
+- Vary `Cluster.K8sVersion` (e.g., v1.35.x, v1.36.x)
 - Toggle `SkipMonitoringSetup`
 - Toggle `SkipPRWorkflow`
 - Kill ArgoCD pods mid-sync, verify recovery

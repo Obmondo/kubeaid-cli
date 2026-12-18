@@ -11,8 +11,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 // resetFlags restores the globals both flags write into, so one case cannot
@@ -36,7 +36,7 @@ func TestResolveConfigsDirectoryUsesClusterNameWhenTheDirectoryIsDefault(t *test
 
 	require.NoError(t, ResolveConfigsDirectory(context.Background()))
 
-	require.Contains(t, globals.ConfigsDirectory, filepath.Join("kubeaid-cli", "demo-01"))
+	require.Contains(t, globals.ConfigsDirectory, filepath.Join("clusteraid", "demo-01"))
 	require.True(t, filepath.IsAbs(globals.ConfigsDirectory))
 }
 
@@ -61,7 +61,7 @@ func TestResolveConfigsDirectoryAutoSelectsTheOnlySavedCluster(t *testing.T) {
 
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
-	dir := filepath.Join(configHome, "kubeaid-cli", "prod-eu", "configs")
+	dir := filepath.Join(configHome, "clusteraid", "prod-eu", "configs")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	require.NoError(t, os.WriteFile(
 		filepath.Join(dir, "general.yaml"), []byte("cluster:\n  name: prod-eu\n"), 0o600))
@@ -91,7 +91,7 @@ func TestResolveConfigsDirectoryRefusalListsTheSavedClusters(t *testing.T) {
 	configHome := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", configHome)
 	for _, cluster := range []string{"prod-eu", "staging-01"} {
-		dir := filepath.Join(configHome, "kubeaid-cli", cluster, "configs")
+		dir := filepath.Join(configHome, "clusteraid", cluster, "configs")
 		require.NoError(t, os.MkdirAll(dir, 0o700))
 		require.NoError(t, os.WriteFile(
 			filepath.Join(dir, "general.yaml"), []byte("cluster:\n  name: "+cluster+"\n"), 0o600))

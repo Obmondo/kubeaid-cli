@@ -1,8 +1,8 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="Obmondo/kubeaid-cli"
-BIN_NAME="kubeaid-cli"
+REPO="Obmondo/clusteraid"
+BIN_NAME="clusteraid"
 INSTALL_DIR="/usr/local/bin"
 
 fail() {
@@ -18,7 +18,7 @@ else
   fail "curl or wget is required to fetch the latest version"
 fi
 
-[ -n "$VERSION" ] || fail "Could not resolve kubeaid-cli version"
+[ -n "$VERSION" ] || fail "Could not resolve clusteraid version"
 
 UNAME_S="$(uname -s)"
 UNAME_M="$(uname -m)"
@@ -54,7 +54,7 @@ if ! command -v tar >/dev/null 2>&1; then
   fail "tar is required to unpack ${ASSET}"
 fi
 
-TMP_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t kubeaid-cli)"
+TMP_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t clusteraid)"
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 ARCHIVE_PATH="${TMP_DIR}/${ASSET}"
