@@ -64,12 +64,15 @@ The prompt asks these questions, in this order:
 | Cloud provider | `local-k3d (K3s in Docker, on this machine)` |
 | Cluster name | Any name, for example `kubeaid-demo` |
 | Who should reach the cluster's API? | **Only this machine**. See [Reach the cluster from your LAN](#reach-the-cluster-from-your-lan) |
-| Your kubeaid-config repo (SSH URL) | `git@github.com:YOUR_GITHUB_USER/kubeaid-config.git` |
-| ArgoCD deploy key | **Create a new key** |
-| Push key | **Create a new key** |
-| Save the new ArgoCD deploy key as | Keep the default, `~/.ssh/kubeaid-demo-argocd` |
-| Save the new push key as | Keep the default, `~/.ssh/kubeaid-demo-push` |
+| Git host for kubeaid-config: | **GitHub**. The first time, enter the code it shows at github.com/login/device |
+| kubeaid-config repo: | Your `kubeaid-config` repository, or **Create a new private repo…** |
+| Deploy keys | **Create new keys and add them for me** |
 | Looks good? | Yes |
+
+A build of your own has no GitHub App, so it asks for the SSH URL
+(`git@github.com:YOUR_GITHUB_USER/kubeaid-config.git`) and for each key
+instead: pick **Create a new key** for both and keep the default paths,
+`~/.ssh/kubeaid-demo-argocd` and `~/.ssh/kubeaid-demo-push`.
 
 The `local` provider doesn't ask about a NetBird mesh, the security apps or
 Obmondo support, and leaves them out. To join a mesh, set `cluster.netbird` in
@@ -131,8 +134,13 @@ clusteraid releases.
 
 ## 3. Add the deploy keys
 
-On GitHub, open your `kubeaid-config` repository, go to **Settings** →
-**Deploy keys** → **Add deploy key**, and add each key the CLI printed:
+With a release build of clusteraid, skip this step: `config generate` added
+both keys after the review, and its closing screen lists them. See
+[GitHub App login](../architecture/github-app-login.md).
+
+With a build of your own, open your `kubeaid-config` repository on GitHub,
+go to **Settings** → **Deploy keys** → **Add deploy key**, and add each key
+the CLI printed:
 
 | Title | Key | Allow write access |
 |---|---|---|
@@ -175,12 +183,13 @@ What happens:
 1. The CLI clones your config repository and creates the K3D cluster.
 2. It installs Sealed Secrets, renders the cluster's configuration into the
    clone, and pushes it to a new branch named `kubeaid-<cluster>-<timestamp>`.
-3. It prints a box with a GitHub compare URL and waits. Open the URL, create
-   the pull request, merge it with **Create a merge commit**, then press
-   ENTER in the terminal. The CLI checks that its commit is on the default
-   branch and asks again if it is not. **Squash and merge** and **Rebase and
-   merge** put new commits on the default branch instead, so the check never
-   passes.
+3. It opens the pull request on GitHub and merges it. When it can't, for
+   example with a build of your own or when the branch needs a review, it
+   prints a box with the link and waits. Open the link, merge the pull request
+   with **Create a merge commit**, then press ENTER in the terminal. The CLI
+   checks that its commit is on the default branch and asks again if it is
+   not. **Squash and merge** and **Rebase and merge** put new commits on the
+   default branch instead, so the check never passes.
 4. It installs Argo CD, which reads the merged configuration with the deploy
    key and syncs the applications.
 

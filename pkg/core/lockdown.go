@@ -456,7 +456,9 @@ func raiseLockdownPR(ctx context.Context, authMethod transport.AuthMethod, acces
 		return nil
 	}
 
-	prURL := gitUtils.BuildPRCompareURL(repo, defaultBranch, branchName)
+	// Opened, not merged: the operator reviews the firewall change first.
+	title, _, _ := gostrings.Cut(commitMsg, "\n")
+	prURL := gitUtils.OpenPR(ctx, repo, defaultBranch, branchName, title)
 	slog.InfoContext(ctx, "Lockdown PR branch pushed",
 		slog.String("branch", branchName),
 		slog.String("pr_url", prURL))

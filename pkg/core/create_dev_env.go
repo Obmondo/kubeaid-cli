@@ -10,9 +10,11 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/Obmondo/clusteraid/pkg/cloud/aws"
 	"github.com/Obmondo/clusteraid/pkg/config"
@@ -21,6 +23,7 @@ import (
 	"github.com/Obmondo/clusteraid/pkg/utils"
 	"github.com/Obmondo/clusteraid/pkg/utils/assert"
 	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/githubapp"
 	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k3d"
 	"github.com/Obmondo/clusteraid/pkg/utils/progress"
@@ -144,21 +147,66 @@ func checkGitAccess(ctx context.Context) transport.AuthMethod {
 }
 
 // Without this check, a missing deploy key shows up only after the PR is merged, as an ArgoCD sync that never finishes.
+// On GitHub, a key the server refuses is added, and a key that can push is made read-only. config check
+// runs the same checks, but changes nothing.
 func checkArgoCDDeployKey(ctx context.Context) {
 	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
 	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
 	auth, err := argoCDDeployKeyReadAccess(ctx)
+	if keyRefused(err) && addKeyOnGitHub(ctx, repoURL, deployKey, "argocd", true) {
+		auth, err = argoCDDeployKeyReadAccess(ctx)
+	}
 	assertAccess(ctx, err, slog.String("deploy-key", deployKey.PrivateKeyFilePath))
 	bar := progress.FromCtx(ctx)
 	bar.Substep("ArgoCD's deploy key can read kubeaid-config")
 
-	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own GitOps repo.
-	if gitUtils.CheckCanPush(ctx, repoURL, auth) == nil {
+	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own
+	// GitOps repo. When clusteraid pushes with the same key, making it read-only would stop those pushes.
+	if gitUtils.CheckCanPush(ctx, repoURL, auth) != nil {
+		return
+	}
+	warning := ""
+	switch {
+	case argoCDKeyIsPushKey(deployKey):
+		warning = "ArgoCD's deploy key is also clusteraid's push key, so it stays writable, and the cluster can write to " +
+			repoURL + ". Use a separate push key."
+	case !makeReadOnlyOnGitHub(ctx, repoURL, deployKey):
+		warning = argoCDKeyCanPushWarning()
+	}
+	if warning != "" {
 		bar.Pause()
-		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ ArgoCD's deploy key can push to "+repoURL+
-			". It goes into the cluster, so turn its write access off in the repo's deploy key settings."))
+		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+warning))
 		bar.Resume()
 	}
+}
+
+// argoCDKeyIsPushKey is true when clusteraid pushes with ArgoCD's key: the push key file is the same
+// key, or pushes go through the SSH agent and it holds that key.
+func argoCDKeyIsPushKey(deployKey *config.SSHKeyPairConfig) bool {
+	argoCD := githubapp.KeyBlob(strings.TrimSpace(deployKey.PublicKey))
+	gitConfig := config.ParsedGeneralConfig.Git
+	if gitUtils.UsesSSHAgent(gitConfig) {
+		return slices.ContainsFunc(agentPublicKeysFn(), func(key string) bool { return githubapp.KeyBlob(key) == argoCD })
+	}
+	return gitConfig.SSHKeyPairConfig != nil && githubapp.KeyBlob(strings.TrimSpace(gitConfig.PublicKey)) == argoCD
+}
+
+// agentPublicKeysFn lists the SSH agent's keys as authorized_keys lines. Tests replace it.
+var agentPublicKeysFn = func() []string {
+	conn, err := net.Dial("unix", os.Getenv(constants.EnvNameSSHAuthSock))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = conn.Close() }()
+	keys, err := agent.NewClient(conn).List()
+	if err != nil {
+		return nil
+	}
+	lines := make([]string, 0, len(keys))
+	for _, key := range keys {
+		lines = append(lines, key.String())
+	}
+	return lines
 }
 
 // argoCDDeployKeyReadAccess returns ArgoCD's key, or an error saying what to do when it can't read kubeaid-config.
@@ -198,7 +246,16 @@ func argoCDKeyCanPushWarning() string {
 }
 
 func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
-	assertAccess(ctx, pushKeyAccess(ctx, gitAuthMethod))
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	gitConfig := config.ParsedGeneralConfig.Git
+	err := pushKeyAccess(ctx, gitAuthMethod)
+	// An agent key may be on the operator's account already, and GitHub won't take it twice.
+	// UsesSSHAgent first: SSHKeyPairConfig is nil when general.yaml's git block has neither key field.
+	if keyRefused(err) && !gitUtils.UsesSSHAgent(gitConfig) &&
+		addKeyOnGitHub(ctx, repoURL, gitConfig.SSHKeyPairConfig, "push", false) {
+		err = pushKeyAccess(ctx, gitAuthMethod)
+	}
+	assertAccess(ctx, err)
 	progress.FromCtx(ctx).Substep("clusteraid can push to kubeaid-config")
 }
 
@@ -236,6 +293,79 @@ func assertAccess(ctx context.Context, err error, attributes ...any) {
 		assert.AssertErrNil(ctx, accessErr.err, accessErr.message, attributes...)
 	}
 	assert.AssertErrNil(ctx, err, "Failed checking access to kubeaid-config", attributes...)
+}
+
+// makeReadOnlyOnGitHub replaces ArgoCD's deploy key with a read-only copy on GitHub. It's false when
+// it couldn't, for example when the key is on the operator's account rather than the repo.
+func makeReadOnlyOnGitHub(ctx context.Context, repoURL string, deployKey *config.SSHKeyPairConfig) bool {
+	if !githubapp.Enabled(repoURL) {
+		return false
+	}
+	title := config.DeployKeyTitle(deployKey.PrivateKeyFilePath, config.ParsedGeneralConfig.Cluster.Name, "argocd")
+	result, err := githubapp.EnsureDeployKey(ctx, repoURL, title, strings.TrimSpace(deployKey.PublicKey), true)
+	if err != nil {
+		slog.WarnContext(ctx, "Couldn't make ArgoCD's deploy key read-only on GitHub", slog.Any("error", err))
+		// GitHub may have deleted the writable key and then refused the read-only one: stop if it's gone.
+		_, readErr := argoCDDeployKeyReadAccess(ctx)
+		assertAccess(ctx, readErr, slog.String("deploy-key", deployKey.PrivateKeyFilePath))
+		return false
+	}
+	if result != githubapp.KeyReplaced {
+		return false
+	}
+	progress.FromCtx(ctx).Substep("Made ArgoCD's deploy key " + title + " read-only on GitHub")
+	return true
+}
+
+// keyRefused tells a key the server refused from errors a new deploy key can't fix: an unknown host
+// key or no network. Same order of checks as explainAccessError.
+func keyRefused(err error) bool {
+	if err == nil {
+		return false
+	}
+	// An access error reads as advice: the cause is git's own error inside it.
+	var accessErr *accessError
+	if errors.As(err, &accessErr) {
+		err = accessErr.err
+	}
+	message := strings.ToLower(err.Error())
+	var networkErr net.Error
+	switch {
+	case strings.Contains(message, "knownhosts"), strings.Contains(message, "host key"):
+		return false
+	case strings.Contains(message, "unable to authenticate"):
+		return true
+	case errors.As(err, &networkErr), strings.Contains(message, "ssh: handshake failed"):
+		return false
+	default:
+		return true
+	}
+}
+
+// addKeyOnGitHub adds the key to the repo through the clusteraid GitHub App. It's false when the
+// repo isn't on github.com, the build has no app, or GitHub said no, and the caller then gives the
+// manual steps as before.
+func addKeyOnGitHub(ctx context.Context, repoURL string, key *config.SSHKeyPairConfig, use string, readOnly bool) bool {
+	title := config.DeployKeyTitle(key.PrivateKeyFilePath, config.ParsedGeneralConfig.Cluster.Name, use)
+	result, err := githubapp.EnsureDeployKey(ctx, repoURL, title, strings.TrimSpace(key.PublicKey), readOnly)
+	switch {
+	case err == nil && result == githubapp.KeyReplaced:
+		progress.FromCtx(ctx).Substep("Fixed the access of deploy key " + title + " on GitHub")
+		return true
+	case err == nil && result == githubapp.KeyAdded:
+		progress.FromCtx(ctx).Substep("Added deploy key " + title + " on GitHub")
+		return true
+	// The key is on the repo already, so a new check would fail the same way.
+	case err == nil, errors.Is(err, githubapp.ErrNotGitHub), errors.Is(err, githubapp.ErrNotConfigured),
+		errors.Is(err, githubapp.ErrNoLogin):
+	default:
+		slog.WarnContext(ctx, "Couldn't add the deploy key on GitHub", slog.String("key", title), slog.Any("error", err))
+		bar := progress.FromCtx(ctx)
+		bar.Pause()
+		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+err.Error()))
+		bar.Resume()
+	}
+	return false
 }
 
 // explainAccessError tells a refused key apart from a wrong URL, an unknown host key or a network problem.

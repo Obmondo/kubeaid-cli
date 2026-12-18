@@ -128,15 +128,17 @@ on GitHub. It can be empty. clusteraid and Argo CD reach it with two deploy keys
 | Push key | The CLI, to clone and push the repository | Read and write |
 | Argo CD deploy key | Argo CD inside the cluster, to read the repository | Read only |
 
-`config generate` creates both keys and prints them. You add them to the repository as deploy keys, and
-bootstrap checks they work before it creates anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
+`config generate` creates both keys. On GitHub it logs in once with a code you enter at github.com/login/device, lets you pick the repository from a
+list and adds the keys to it. Elsewhere you add them as deploy keys. Either way bootstrap checks they work before
+it creates anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
 
 To try it on your own machine first, without a cloud account, follow the
 [Local K3D cluster](docs/setup/local-k3d.md) guide.
 
 ## Quick start
 
-1. Create a private repository for the cluster's configuration, for example `kubeaid-config`. It can be empty.
+1. Have a private repository for the cluster's configuration, for example `kubeaid-config`. It can be empty. On
+   GitHub, `config generate` can create it with you.
 
 2. Answer the prompt:
 
@@ -157,9 +159,10 @@ To try it on your own machine first, without a cloud account, follow the
    > to your chosen repository and pinned revision. Your KubeAid and KubeAid
    > Config repositories must be on the same Git server.
 
-3. Add the two public keys the prompt printed to your repository as deploy keys: the `argocd` key with write
-   access off, the `push` key with write access on. [Git and SSH keys](docs/setup/git-ssh-keys.md) shows where.
-   Run `clusteraid config check` to check the config, Docker and both keys before you bootstrap.
+3. Not on GitHub: add the two public keys the prompt printed to your repository as deploy keys, the `argocd`
+   key with write access off, the `push` key with write access on. [Git and SSH keys](docs/setup/git-ssh-keys.md)
+   shows where, and `clusteraid config check` checks the config, Docker and both keys before you bootstrap. On
+   GitHub, `config generate` added them already.
 
 4. Bootstrap the cluster:
 
@@ -171,9 +174,10 @@ To try it on your own machine first, without a cloud account, follow the
    a config kept somewhere else, pass `--configs-directory <path>`. The CLI never reads a config from the
    working directory on its own.
 
-   Bootstrap pushes a branch to your `kubeaid-config` repository and waits. Open the URL it prints, create the
-   pull request, merge it with **Create a merge commit**, then press Enter. The CLI looks for its own commit on
-   the default branch, so a squash or rebase merge doesn't count.
+   Bootstrap pushes a branch to your `kubeaid-config` repository. On GitHub it opens the pull request and
+   merges it. Otherwise, or when GitHub won't merge it (a required review, for example), it waits: open the URL
+   it prints, merge the pull request with **Create a merge commit**, then press Enter. The CLI looks for its own
+   commit on the default branch, so a squash or rebase merge doesn't count.
 
 5. Use the cluster. Bootstrap ends with the `export KUBECONFIG=...` line for your system. Copy it from there.
    On Linux it looks like this:

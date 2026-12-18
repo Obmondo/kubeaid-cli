@@ -5,6 +5,7 @@ package prompt
 
 import (
 	"bufio"
+	"cmp"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/Obmondo/clusteraid/pkg/constants"
 	"github.com/Obmondo/clusteraid/pkg/utils"
 	"github.com/Obmondo/clusteraid/pkg/utils/failure"
+	"github.com/Obmondo/clusteraid/pkg/utils/githubapp"
 	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
@@ -131,8 +133,15 @@ type PromptResult struct {
 	DeployKeysToAdd int
 	// NetBirdStep lets the operator's laptop through NetBird before bootstrap, nil when it isn't needed.
 	NetBirdStep *ui.Step
-	// PushWithAgent is set when clusteraid pushes with the SSH agent, so bootstrap waits for ENTER after the merge.
-	PushWithAgent bool
+	// GitHubApp is set when clusteraid adds the deploy keys and merges its pull requests on GitHub.
+	GitHubApp bool
+	// KeysOnRepo lists the deploy keys config generate put on the repo, or found there already.
+	KeysOnRepo []string
+	// RepoName is the kubeaid-config repo as owner/repo.
+	RepoName string
+	// AgentNote says which of the SSH agent's keys clusteraid pushes with, when config generate
+	// checked it on GitHub.
+	AgentNote string
 }
 
 // resolveWriteTarget decides where this config is written and what the cluster
@@ -241,11 +250,17 @@ func ConfigFromPrompt(configsDirectory, clusterName string, dockerErr error) (re
 		return PromptResult{}, fmt.Errorf("removing prompt state: %w", err)
 	}
 
+	// With the GitHub App, the keys go on the repo now, so bootstrap finds them there.
+	target.GitHubApp = githubapp.Enabled(cfg.KubeaidConfigForkURL) && !cfg.KeysByHand
+	if target.GitHubApp {
+		target.KeysOnRepo, target.AgentNote, keys = addKeysOnGitHub(cfg, keys)
+	}
+
 	// The caller prints these as next steps, under what was written.
 	target.DeployKeysStep = deployKeysStep(cfg.KubeaidConfigForkURL, keys)
 	target.DeployKeysToAdd = len(keys)
+	target.RepoName = repoDisplayName(cfg.KubeaidConfigForkURL)
 	target.NetBirdStep = netBirdPolicyStep(cfg)
-	target.PushWithAgent = cfg.UseSSHAgent
 	return target, nil
 }
 
@@ -598,6 +613,7 @@ func (s *promptSession) collectProviderCredentialsIfNeeded(prompter ProviderProm
 
 func (s *promptSession) collectGitSSHIfNeeded() error {
 	if s.state.GitSSH && !missingGitSSH(s.cfg) {
+		s.cfg.KeysByHand, s.cfg.AgentPushKey = s.state.KeysByHand, s.state.AgentPushKey
 		return nil
 	}
 
@@ -613,6 +629,7 @@ func (s *promptSession) collectGitSSHIfNeeded() error {
 			return fmt.Errorf("collecting Git/SSH config: %w", err)
 		}
 		s.state.GitSSH = true
+		s.state.KeysByHand, s.state.AgentPushKey = s.cfg.KeysByHand, s.cfg.AgentPushKey
 		return nil
 	}
 }
@@ -1079,12 +1096,13 @@ func planGitSSHForm(cfg *PromptedConfig) (gitSSHFormPlan, error) {
 	}, nil
 }
 
-// keyChoice offers a key left by an earlier run as the existing key, instead of creating it again.
-func keyChoice(newKeyPath, configuredPath string) (choice, existingPath string) {
+// foundKey is the key file an earlier run left at newKeyPath, "" when there's none or the config
+// names its own key.
+func foundKey(newKeyPath, configuredPath string) string {
 	if configuredPath == "" && validateNewKeyPath(newKeyPath) != nil {
-		return keyExisting, newKeyPath
+		return newKeyPath
 	}
-	return keyCreate, configuredPath
+	return ""
 }
 
 // freeKeyPath is keyPath-2, keyPath-3 and so on, the first that no file has taken.
@@ -1097,18 +1115,17 @@ func freeKeyPath(keyPath string) string {
 	return keyPath
 }
 
-// keyOptions marks the option keyChoice picked as recommended. A key found at the default path is named,
-// so it's clear why the cursor starts on it.
-func keyOptions(choice, foundPath string) []huh.Option[string] {
-	if choice == keyExisting {
-		return []huh.Option[string]{
-			huh.NewOption("Create a new key", keyCreate),
-			huh.NewOption("Use the key at "+foundPath+" (recommended)", keyExisting),
-		}
+// keyOptions always recommends a new key. It works with any repo, and an earlier run's key may still
+// be sealed in an old cluster, which could then read the new repo. A key an earlier run left at the
+// default path comes second, for a re-run against a repo that has it already.
+func keyOptions(foundPath string) []huh.Option[string] {
+	existing := "Use a key file I already have"
+	if foundPath != "" {
+		existing = "Use the key from an earlier run: " + foundPath
 	}
 	return []huh.Option[string]{
 		huh.NewOption("Create a new key (recommended)", keyCreate),
-		huh.NewOption("Use a key file I already have", keyExisting),
+		huh.NewOption(existing, keyExisting),
 	}
 }
 
@@ -1133,23 +1150,68 @@ func keyPathGroups(choice, newPath, existingPath *string, newTitle, existingTitl
 }
 
 // runGitSSHForm asks for the repo and keys. Both keys are deploy keys of the one repo, so no key with access to the whole account is needed.
+// With the GitHub App in the build, a repo on GitHub is picked from a list and its keys made for the operator.
 func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	plan, err := planGitSSHForm(cfg)
 	if err != nil {
 		return err
 	}
+	if githubapp.ClientID != "" {
+		onGitHub, err := runGitHubForm(cfg, detected, plan)
+		if err != nil {
+			return err
+		}
+		if onGitHub {
+			populateGitKnownHosts(cfg)
+			return nil
+		}
+	}
+	if err := runRepoAndKeysForm(cfg, detected, plan, true); err != nil {
+		return err
+	}
+	// Auto-populate git.knownHosts for self-hosted forge URLs whose
+	// host keys aren't shipped in the embedded common-providers
+	// list. Silent for HTTPS / public-forge URLs.
+	populateGitKnownHosts(cfg)
+	return nil
+}
 
+// repoURLField asks for the repo's SSH URL.
+func repoURLField(cfg *PromptedConfig) huh.Field {
+	description := "No repo yet? Create an empty, private one: " + keysLinkStyle.Render("https://github.com/new") + "\n" +
+		"Then paste its SSH URL here."
+	placeholder := "git@github.com:YOUR_USER/kubeaid-config.git"
+	// With the GitHub App, the operator who gets here said the repo is on another server.
+	if githubapp.ClientID != "" {
+		description = "Create an empty, private repo there first, then paste its SSH URL. You need to be its admin."
+		placeholder = "git@gitlab.example.com:YOUR_USER/kubeaid-config.git"
+	}
+	return huh.NewInput().
+		Title("Your kubeaid-config repo:").
+		Description(description).
+		Placeholder(placeholder).
+		Value(&cfg.KubeaidConfigForkURL).
+		Validate(validateKubeaidConfigRepoURL)
+}
+
+// runRepoAndKeysForm asks for the repo's SSH URL when askRepo is set, and the key files the plan needs.
+// Without askRepo it's the GitHub path's "Choose the key files myself", where the SSH agent has its own
+// option already.
+func runRepoAndKeysForm(cfg *PromptedConfig, detected *autoDetectedConfig, plan gitSSHFormPlan, askRepo bool) error {
 	// huh seeds each field from the value its pointer holds when the field is
 	// built, so the defaults are set first.
-	newDeployKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "argocd")
-	deployKeyChoice, existingDeployKeyPath := keyChoice(newDeployKeyPath, cfg.KubeaidConfigDeployKeyPath)
-	newPushKeyPath := "~/.ssh/" + clusterKeyName(cfg.ClusterName, "push")
-	pushKeyChoice, existingPushKeyPath := keyChoice(newPushKeyPath, cfg.SSHKeyPath)
-	// The default path holds the key from an earlier run, so a new key gets a free one.
-	if deployKeyChoice == keyExisting {
+	deployKeyChoice, pushKeyChoice := keyCreate, keyCreate
+	newDeployKeyPath := "~/.ssh/" + configpkg.ClusterKeyName(cfg.ClusterName, "argocd")
+	foundDeployKey := foundKey(newDeployKeyPath, cfg.KubeaidConfigDeployKeyPath)
+	existingDeployKeyPath := cmp.Or(foundDeployKey, cfg.KubeaidConfigDeployKeyPath)
+	newPushKeyPath := "~/.ssh/" + configpkg.ClusterKeyName(cfg.ClusterName, "push")
+	foundPushKey := foundKey(newPushKeyPath, cfg.SSHKeyPath)
+	existingPushKeyPath := cmp.Or(foundPushKey, cfg.SSHKeyPath)
+	// An earlier run's key holds the default path, so a new key gets a free one.
+	if foundDeployKey != "" {
 		newDeployKeyPath = freeKeyPath(newDeployKeyPath)
 	}
-	if pushKeyChoice == keyExisting {
+	if foundPushKey != "" {
 		newPushKeyPath = freeKeyPath(newPushKeyPath)
 	}
 
@@ -1173,36 +1235,37 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 		}
 	}
 
-	fields := []huh.Field{
-		huh.NewInput().
-			Title("Your kubeaid-config repo (SSH URL):").
-			Description("A repo you own: a new, empty one, or one you already use. clusteraid only changes k8s/<cluster>/ in it.").
-			Placeholder("git@github.com:YOUR_USER/kubeaid-config.git").
-			Value(&cfg.KubeaidConfigForkURL).
-			Validate(validateKubeaidConfigRepoURL),
+	var fields []huh.Field
+	if askRepo {
+		fields = append(fields, repoURLField(cfg))
 	}
 	if plan.deployKey {
 		fields = append(fields, huh.NewSelect[string]().
 			Title("ArgoCD deploy key:").
-			Description("ArgoCD reads the repo with its own read-only key. It lives in the cluster, so it can't be your SSH agent or YubiKey.").
-			Options(keyOptions(deployKeyChoice, existingDeployKeyPath)...).
+			Description("ArgoCD's own read-only key. It's stored in the cluster, so not your SSH agent.").
+			Options(keyOptions(foundDeployKey)...).
 			Value(&deployKeyChoice))
 	}
 	if plan.pushKey {
-		options := keyOptions(pushKeyChoice, existingPushKeyPath)
-		if detected.SSHAgentAvail {
+		options := keyOptions(foundPushKey)
+		if askRepo && detected.SSHAgentAvail {
 			options = append(options, huh.NewOption("Use my SSH agent", keyAgent))
 		}
 		fields = append(fields, huh.NewSelect[string]().
 			Title("Push key:").
-			Description("clusteraid pushes with a deploy key that can write to this repo only, not with your account's key.").
+			Description("clusteraid pushes with a key that can write to this repo only.").
 			Options(options...).
 			Value(&pushKeyChoice))
 	}
 
-	groups := []*huh.Group{
-		huh.NewGroup(fields...).Title("Git / SSH").Description(docsLink("setup/git-ssh-keys.md")),
+	if len(fields) == 0 {
+		return nil
 	}
+	firstGroup := huh.NewGroup(fields...).Title("Key files")
+	if askRepo {
+		firstGroup = huh.NewGroup(fields...).Title("Git / SSH").Description(docsLink("setup/git-ssh-keys.md"))
+	}
+	groups := []*huh.Group{firstGroup}
 	if plan.deployKey {
 		groups = append(groups, keyPathGroups(&deployKeyChoice, &newDeployKeyPath, &existingDeployKeyPath,
 			"Save the new ArgoCD deploy key as:", "ArgoCD deploy key's private key file:",
@@ -1217,11 +1280,13 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 	if err := ui.NewForm(groups...).Run(); err != nil {
 		return err
 	}
+	// A GitHub address from the browser becomes its SSH URL. An SSH URL stays as it is.
+	cfg.KubeaidConfigForkURL = sshRepoURL(cfg.KubeaidConfigForkURL)
 
 	if plan.deployKey {
 		cfg.KubeaidConfigDeployKeyPath = existingDeployKeyPath
 		if deployKeyChoice == keyCreate {
-			if err := createClusterKey(newDeployKeyPath, clusterKeyName(cfg.ClusterName, "argocd")); err != nil {
+			if err := createClusterKey(newDeployKeyPath, configpkg.DeployKeyTitle(newDeployKeyPath, cfg.ClusterName, "argocd")); err != nil {
 				return err
 			}
 			cfg.KubeaidConfigDeployKeyPath = newDeployKeyPath
@@ -1231,7 +1296,7 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 		cfg.SSHKeyPath = existingPushKeyPath
 		switch pushKeyChoice {
 		case keyCreate:
-			if err := createClusterKey(newPushKeyPath, clusterKeyName(cfg.ClusterName, "push")); err != nil {
+			if err := createClusterKey(newPushKeyPath, configpkg.DeployKeyTitle(newPushKeyPath, cfg.ClusterName, "push")); err != nil {
 				return err
 			}
 			cfg.SSHKeyPath = newPushKeyPath
@@ -1240,11 +1305,6 @@ func runGitSSHForm(cfg *PromptedConfig, detected *autoDetectedConfig) error {
 			cfg.SSHKeyPath = ""
 		}
 	}
-	// Auto-populate git.knownHosts for self-hosted forge URLs whose
-	// host keys aren't shipped in the embedded common-providers
-	// list. Silent for HTTPS / public-forge URLs.
-	populateGitKnownHosts(cfg)
-
 	return nil
 }
 

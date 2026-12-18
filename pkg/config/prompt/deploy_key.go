@@ -18,7 +18,9 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"golang.org/x/crypto/ssh"
 
+	configpkg "github.com/Obmondo/clusteraid/pkg/config"
 	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/utils/githubapp"
 	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
@@ -40,7 +42,23 @@ var (
 // Matches git@host:owner/repo and scheme://... URLs.
 var repoURLPattern = regexp.MustCompile(`^([\w.-]+@[\w.-]+:|\w+://)`)
 
+// sshRepoURL turns a github.com address copied from the browser, like https://github.com/you/repo,
+// into the SSH URL clusteraid and ArgoCD reach the repo with. Anything else comes back as typed: a
+// self-hosted server's SSH port can't be told from its web address, and GitLab's subgroups don't
+// fit owner/repo.
+func sshRepoURL(repoURL string) string {
+	repoURL = strings.TrimSpace(repoURL)
+	if !repourl.UsingHTTPBasedProtocol(repoURL) {
+		return repoURL
+	}
+	if parsed, ok := gitHubRepo(repoURL); ok {
+		return "git@github.com:" + parsed.Owner + "/" + parsed.Repository + ".git"
+	}
+	return repoURL
+}
+
 func validateKubeaidConfigRepoURL(repoURL string) error {
+	repoURL = sshRepoURL(repoURL)
 	if err := sshGitURL(repoURL); err != nil {
 		return err
 	}
@@ -48,10 +66,6 @@ func validateKubeaidConfigRepoURL(repoURL string) error {
 		return fmt.Errorf("not a repository URL: %w", err)
 	}
 	return nil
-}
-
-func clusterKeyName(clusterName, use string) string {
-	return "kubeaid-" + strings.TrimPrefix(clusterName, "kubeaid-") + "-" + use
 }
 
 func validateDeployKeyPath(keyPath string) error {
@@ -136,39 +150,55 @@ func writeNewFile(filePath string, content []byte, perm os.FileMode) error {
 	return file.Close()
 }
 
-func deployKeySettingsURL(repoURL string) string {
+// gitHubRepo parses repoURL, and is false when the repo isn't on github.com.
+func gitHubRepo(repoURL string) (*repourl.Parsed, bool) {
 	parsed, err := repourl.Parse(repoURL)
-	if err != nil || parsed.Host != "github.com" {
+	return parsed, err == nil && parsed.Host == "github.com"
+}
+
+func deployKeySettingsURL(repoURL string) string {
+	parsed, ok := gitHubRepo(repoURL)
+	if !ok {
 		return ""
 	}
 	return fmt.Sprintf("https://github.com/%s/%s/settings/keys/new", parsed.Owner, parsed.Repository)
 }
 
+// newRepoURL is GitHub's new repository page with the owner and name filled in, "" off GitHub.
+func newRepoURL(repoURL string) string {
+	parsed, ok := gitHubRepo(repoURL)
+	if !ok {
+		return ""
+	}
+	return githubapp.NewRepoURL(parsed.Owner, parsed.Repository)
+}
+
 type newDeployKey struct {
 	name          string
 	authorizedKey string
-	// pubFile is "" when there's no .pub file for gh to read.
-	pubFile string
-	write   bool
-	agent   bool
+	write         bool
+	agent         bool
 }
 
-// keysToAdd reads the keys from the config, so a resumed or re-run prompt lists them too.
+// keysToAdd lists the keys that go on the repo. It reads them from the config, so a resumed or re-run
+// prompt lists them too. With the SSH agent, it's every key the agent holds.
 func keysToAdd(cfg *PromptedConfig) []newDeployKey {
 	var keys []newDeployKey
-	if key, ok := keyFromFile(cfg.KubeaidConfigDeployKeyPath, clusterKeyName(cfg.ClusterName, "argocd"), false); ok {
+	argoCDTitle := configpkg.DeployKeyTitle(cfg.KubeaidConfigDeployKeyPath, cfg.ClusterName, "argocd")
+	if key, ok := keyFromFile(cfg.KubeaidConfigDeployKeyPath, argoCDTitle, false); ok {
+		keys = append(keys, key)
+	}
+	pushTitle := configpkg.DeployKeyTitle(cfg.SSHKeyPath, cfg.ClusterName, "push")
+	if key, ok := keyFromFile(cfg.SSHKeyPath, pushTitle, true); ok && !cfg.UseSSHAgent {
 		keys = append(keys, key)
 	}
 	if !cfg.UseSSHAgent {
-		if key, ok := keyFromFile(cfg.SSHKeyPath, clusterKeyName(cfg.ClusterName, "push"), true); ok {
-			keys = append(keys, key)
-		}
 		return keys
 	}
 
 	for _, authorizedKey := range agentPublicKeys() {
 		keys = append(keys, newDeployKey{
-			name: clusterKeyName(cfg.ClusterName, "push"), authorizedKey: authorizedKey, write: true, agent: true,
+			name: configpkg.ClusterKeyName(cfg.ClusterName, "push"), authorizedKey: authorizedKey, write: true, agent: true,
 		})
 	}
 	return keys
@@ -188,27 +218,11 @@ func keyFromFile(keyPath, name string, write bool) (newDeployKey, bool) {
 		return newDeployKey{}, false
 	}
 
-	key := newDeployKey{
+	return newDeployKey{
 		name:          name,
 		authorizedKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))) + " " + name,
 		write:         write,
-	}
-	if _, err := os.Stat(expandTilde(keyPath) + ".pub"); err == nil {
-		key.pubFile = keyPath + ".pub"
-	}
-	return key, true
-}
-
-// shellPath quotes a path for the shell, leaving a leading ~/ outside the quotes so it still expands.
-func shellPath(p string) string {
-	if !strings.ContainsAny(p, " \t'\"$`\\!*?[]{}()&;|<>#") {
-		return p
-	}
-	prefix := ""
-	if rest, ok := strings.CutPrefix(p, "~/"); ok {
-		prefix, p = "~/", rest
-	}
-	return prefix + "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+	}, true
 }
 
 var (
@@ -226,53 +240,82 @@ func repoDisplayName(repoURL string) string {
 	return repoURL
 }
 
-// deployKeysStep is the next step that adds the keys to the repo: the deploy key page, each key, and
-// the gh commands for the ones with a .pub file. nil when there's no key to add. The keys sit
-// unstyled at column 0, so a triple-click copies exactly one.
+// deployKeyHowTo is where a host keeps a repo's deploy keys, and what it calls the write access box.
+type deployKeyHowTo struct {
+	steps      []string
+	writeLabel string
+}
+
+func deployKeyHowToFor(repoURL string) deployKeyHowTo {
+	parsed, err := repourl.Parse(repoURL)
+	host := ""
+	if err == nil {
+		host = parsed.Host
+	}
+	switch host {
+	case "github.com":
+		return deployKeyHowTo{
+			steps: []string{
+				"Open the repo's deploy keys:",
+				"     " + keysLinkStyle.Render(deployKeySettingsURL(repoURL)),
+				"     For each key below: paste its title and key, tick Allow write access only where it says yes,",
+				"     and click Add key.",
+				keysHintStyle.Render("     No repo yet? Create it first, empty and private:"),
+				"     " + keysLinkStyle.Render(newRepoURL(repoURL)),
+			},
+			writeLabel: "Allow write access",
+		}
+	case "gitlab.com":
+		return deployKeyHowTo{
+			steps: []string{
+				"In the project, open Settings → Repository → Deploy keys → Add new key.",
+				"     For each key below, paste its title and key, tick Grant write permissions to this key only",
+				"     where it says yes, then click Add key. Create the project first if it doesn't exist.",
+			},
+			writeLabel: "Grant write permissions",
+		}
+	default:
+		return deployKeyHowTo{
+			steps: []string{
+				"In the repo's settings, open its deploy keys:",
+				"       Gitea, Forgejo:  Settings → Deploy Keys → Add Deploy Key",
+				"       GitLab:          Settings → Repository → Deploy keys → Add new key",
+				"     For each key below, paste its title and key, and allow write access only where it says yes.",
+				keysHintStyle.Render("     Create the repo first if it doesn't exist."),
+			},
+			writeLabel: "Write access",
+		}
+	}
+}
+
+// deployKeysStep is the next step that adds the keys to the repo by hand: where, how, and each key.
+// nil when there's no key to add. The keys sit unstyled at column 0, so a triple-click copies exactly
+// one.
 func deployKeysStep(repoURL string, keys []newDeployKey) *ui.Step {
 	if len(keys) == 0 {
 		return nil
 	}
 	repoName := repoDisplayName(repoURL)
-	parsed, err := repourl.Parse(repoURL)
-	onGitHub := err == nil && parsed.Host == "github.com"
+	howTo := deployKeyHowToFor(repoURL)
 
 	step := &ui.Step{Text: "Add the deploy keys to " + repoName + ". Skip any you've already added."}
 	if len(keys) == 1 {
 		step.Text = "Add the deploy key to " + repoName + ", unless you've already added it."
 	}
-	if onGitHub {
-		step.Body = append(step.Body, "     "+keysLinkStyle.Render(deployKeySettingsURL(repoURL)))
-	} else {
-		step.Body = append(step.Body, keysHintStyle.Render("     In the repo's deploy key settings."))
-	}
+	step.Body = append(step.Body, "     "+howTo.steps[0])
+	step.Body = append(step.Body, howTo.steps[1:]...)
 
+	width := 0
 	for _, key := range keys {
-		writeAccess := keysHintStyle.Render("write access: off")
-		if key.write {
-			writeAccess = keysWriteOnStyle.Render("write access: ON")
-		}
-		step.Body = append(step.Body, "", "     "+keysNameStyle.Render(key.name)+"   "+writeAccess, key.authorizedKey)
+		width = max(width, len(key.name))
 	}
-
-	if onGitHub {
-		for _, key := range keys {
-			if key.pubFile == "" {
-				continue
-			}
-			command := fmt.Sprintf("gh repo deploy-key add %s -R %s -t %s", shellPath(key.pubFile), repoName, key.name)
-			if key.write {
-				command += " --allow-write"
-			}
-			step.Commands = append(step.Commands, command)
+	for _, key := range keys {
+		writeAccess := keysHintStyle.Render(howTo.writeLabel + ": no")
+		if key.write {
+			writeAccess = howTo.writeLabel + ": " + keysWriteOnStyle.Render("yes")
 		}
-		switch len(step.Commands) {
-		case 0:
-		case 1:
-			step.Body = append(step.Body, "", keysHintStyle.Render("     Or add it with the GitHub CLI:"))
-		default:
-			step.Body = append(step.Body, "", keysHintStyle.Render("     Or add them with the GitHub CLI:"))
-		}
+		title := keysHintStyle.Render("Title: ") + keysNameStyle.Render(fmt.Sprintf("%-*s", width, key.name))
+		step.Body = append(step.Body, "", "     "+title+"   "+writeAccess, key.authorizedKey)
 	}
 
 	agentKeys := 0

@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 func TestExplainAccessError(t *testing.T) {
@@ -37,6 +39,33 @@ func TestExplainAccessError(t *testing.T) {
 	assert.Contains(t, explainAccessError(dnsFailure, keyAdvice), "couldn't reach")
 	assert.Contains(t, explainAccessError(errors.New("ssh: handshake failed: EOF"), keyAdvice), "couldn't reach")
 	assert.Empty(t, explainAccessError(nil, keyAdvice))
+}
+
+// Only a refused key gets a new deploy key on GitHub. A host key or network problem doesn't.
+func TestKeyRefused(t *testing.T) {
+	dnsFailure := &net.OpError{
+		Op: "dial", Net: "tcp",
+		Err: &net.DNSError{Err: "no such host", Name: "acme.com", IsNotFound: true},
+	}
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "no error", err: nil, want: false},
+		{name: "unknown host key", err: errors.New("ssh: handshake failed: knownhosts: key is unknown"), want: false},
+		{name: "host key mismatch", err: errors.New("ssh: handshake failed: host key mismatch"), want: false},
+		{name: "key refused", err: errors.New("ssh: handshake failed: ssh: unable to authenticate, attempted methods [none publickey]"), want: true},
+		{name: "no network", err: dnsFailure, want: false},
+		{name: "connection dropped", err: errors.New("ssh: handshake failed: EOF"), want: false},
+		{name: "read-only key", err: errors.New("ERROR: The key you are authenticating with has been marked as read only."), want: true},
+		{name: "inside an access error", err: &accessError{message: "advice", err: dnsFailure}, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, keyRefused(tt.err))
+		})
+	}
 }
 
 // The errors go-git returns for what servers really send, not hand-typed ones.
@@ -96,4 +125,27 @@ func pushCheckAgainst(t *testing.T, stdout, stderr string) error {
 	_, err = session.AdvertisedReferences()
 	require.Error(t, err)
 	return err
+}
+
+// Making ArgoCD's key read-only would stop clusteraid's own pushes when it pushes with the same key.
+func TestArgoCDKeyIsPushKey(t *testing.T) {
+	const argoCDKey = "ssh-ed25519 AAAAargocd kubeaid-demo-argocd\n"
+	deployKey := &config.SSHKeyPairConfig{PublicKey: argoCDKey}
+	oldGit, oldAgent := config.ParsedGeneralConfig.Git, agentPublicKeysFn
+	t.Cleanup(func() { config.ParsedGeneralConfig.Git, agentPublicKeysFn = oldGit, oldAgent })
+
+	pushWith := func(keyPair *config.SSHKeyPairConfig, agentKeys ...string) bool {
+		config.ParsedGeneralConfig.Git.SSHKeyPairConfig = keyPair
+		agentPublicKeysFn = func() []string { return agentKeys }
+		return argoCDKeyIsPushKey(deployKey)
+	}
+	keyFile := func(publicKey string) *config.SSHKeyPairConfig {
+		return &config.SSHKeyPairConfig{PrivateKeyFilePath: "/keys/push", PublicKey: publicKey}
+	}
+	agentOnly := &config.SSHKeyPairConfig{UseSSHAgent: true}
+
+	assert.True(t, pushWith(keyFile("ssh-ed25519 AAAAargocd other-comment")), "the push key file is the same key")
+	assert.False(t, pushWith(keyFile("ssh-ed25519 AAAApush kubeaid-demo-push")), "a separate push key")
+	assert.True(t, pushWith(agentOnly, "ssh-rsa AAAAyubi cardno:1", "ssh-ed25519 AAAAargocd"), "the agent holds it")
+	assert.False(t, pushWith(agentOnly, "ssh-rsa AAAAyubi cardno:1"), "the agent holds other keys only")
 }
