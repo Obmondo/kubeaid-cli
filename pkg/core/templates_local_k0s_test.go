@@ -33,3 +33,22 @@ func TestLocalK0sTemplates(t *testing.T) {
 	assert.Equal(t, "---\n", renderEmbeddedTemplate(t, values, TemplateValues{}), "BYOH and bare metal keep the chart's default")
 }
 
+// Local has no Cilium or Cluster API, but keeps the security Apps general.yaml turns on.
+func TestLocalTemplatesKeepTheSecurityApps(t *testing.T) {
+	// Mutates globals — sequential only.
+	origConfig, origProvider := config.ParsedGeneralConfig, globals.CloudProviderName
+	t.Cleanup(func() { config.ParsedGeneralConfig, globals.CloudProviderName = origConfig, origProvider })
+	globals.CloudProviderName = constants.CloudProviderLocal
+	config.ParsedGeneralConfig = &config.GeneralConfig{}
+	config.ParsedGeneralConfig.Cluster.Security = config.SecurityConfig{VulnerabilityScanning: true, RuntimeDetection: true}
+
+	for _, distribution := range []string{constants.LocalDistributionK3d, constants.LocalDistributionK0s} {
+		config.ParsedGeneralConfig.Cloud.Local = &config.LocalConfig{Distribution: distribution}
+		names := getEmbeddedNonSecretTemplateNames()
+		assert.Subset(t, names, constants.VulnerabilityScanningTemplateNames, distribution)
+		assert.Subset(t, names, constants.RuntimeDetectionTemplateNames, distribution)
+		for _, name := range constants.CommonCloudSpecificNonSecretTemplateNames {
+			assert.NotContains(t, names, name, distribution)
+		}
+	}
+}

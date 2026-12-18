@@ -697,11 +697,15 @@ func appendCloudProviderNonSecretTemplateNames(templateNames []string) []string 
 		// The common cloud-specific templates (Cilium, Cluster API) are already in the list.
 		return append(templateNames, constants.BYOHSpecificNonSecretTemplateNames...)
 	case constants.CloudProviderLocal:
+		// No Cilium or Cluster API on Local. The rest stays : the security Apps, the Git CA bundle.
+		templateNames = slices.DeleteFunc(slices.Clone(templateNames), func(name string) bool {
+			return slices.Contains(constants.CommonCloudSpecificNonSecretTemplateNames, name)
+		})
 		// K3s brings its own StorageClass, k0s doesn't.
 		if config.LocalK0sEnabled() {
-			return slices.Concat(constants.CommonNonSecretTemplateNames, constants.LocalPVProvisionerTemplateNames)
+			return slices.Concat(templateNames, constants.LocalPVProvisionerTemplateNames)
 		}
-		return constants.CommonNonSecretTemplateNames
+		return templateNames
 	default:
 		return templateNames
 	}
