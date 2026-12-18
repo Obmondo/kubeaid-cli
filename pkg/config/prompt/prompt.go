@@ -12,9 +12,11 @@ import (
 	"io"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/charmbracelet/huh"
 
 	configpkg "github.com/Obmondo/clusteraid/pkg/config"
@@ -352,17 +354,26 @@ func (s *promptSession) pickK8sProfileIfNeeded() error {
 	return nil
 }
 
-// adjustLocalK8sVersion moves Local to the newest version K3s has released up to the one picked, and
-// says so, so general.yaml says what the cluster runs. Other providers keep the version picked.
+// adjustLocalK8sVersion moves Local to the newest version K3s has released up to the one picked, or
+// local-k0s from a .0 to the .1, and says so, so general.yaml says what the cluster runs. Other
+// providers keep the version picked.
 func (s *promptSession) adjustLocalK8sVersion() {
 	if !isLocal(s.cfg) {
 		return
 	}
-	version := localK8sVersion(s.cfg.K8sVersion)
+	label, version := "Local", localK8sVersion(s.cfg.K8sVersion)
+	why := "K3s has no image for " + s.cfg.K8sVersion + " yet"
+	if isLocalK0s(s.cfg) {
+		label, version = constants.CloudProviderLocalK0sLabel, k0sK8sVersion(s.cfg.K8sVersion)
+		why = "k0s hasn't released " + s.cfg.K8sVersion + " yet"
+		if v, err := semver.NewVersion(s.cfg.K8sVersion); err == nil && v.Patch() == 0 {
+			why = "k0s releases each Kubernetes version from .1, not " + s.cfg.K8sVersion
+		}
+	}
 	if version == s.cfg.K8sVersion {
 		return
 	}
-	fmt.Printf("  Local runs Kubernetes %s: K3s has no image for %s yet.\n", version, s.cfg.K8sVersion)
+	fmt.Printf("  %s runs Kubernetes %s: %s.\n", label, version, why)
 	s.cfg.K8sVersion = version
 	s.cfg.KubePrometheusVersion = kubePrometheusFor(version, s.cfg.KubePrometheusVersion)
 }
@@ -401,8 +412,11 @@ func (s *promptSession) runPromptSteps() error {
 	if err := s.collectBasicsIfNeeded(); err != nil {
 		return err
 	}
-	if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
-		return err
+	// Local k0s creates no K3D cluster, like bare metal : Docker only builds KubePrometheus.
+	if !isLocalK0s(s.cfg) {
+		if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
+			return err
+		}
 	}
 	s.adjustLocalK8sVersion()
 	if err := s.collectClusterAuthIfNeeded(); err != nil {
@@ -794,6 +808,11 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 		clusterKindChoice = optVPN
 	}
 
+	providerChoice := cfg.CloudProvider
+	if isLocalK0s(cfg) {
+		providerChoice = localK0sChoice
+	}
+
 	clusterKindGroup := huh.NewGroup(
 		huh.NewSelect[string]().
 			Title("What are you setting up?").
@@ -804,23 +823,31 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 			Value(&clusterKindChoice),
 	).Description(docsLink("architecture/netbird-vpn-architecture.md")).WithHideFunc(func() bool {
 		// VPN clusters are only supported on Hetzner today.
-		return cfg.CloudProvider != constants.CloudProviderHetzner
+		return providerChoice != constants.CloudProviderHetzner
 	})
+
+	providerOptions := []huh.Option[string]{
+		huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
+		huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
+		huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
+		// BYOH: Bring Your Own Host. clusteraid installs Kubernetes on the operator's own machines.
+		huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
+		huh.NewOption(constants.CloudProviderLocalLabel+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
+	}
+	// k0s runs on Linux only.
+	if hostOS == "linux" {
+		providerOptions = append(providerOptions,
+			huh.NewOption(constants.CloudProviderLocalK0sLabel+" ("+constants.CloudProviderLocalK0sDescription+")", localK0sChoice))
+	}
+	// Last: nobody should pick it for a new cluster.
+	providerOptions = append(providerOptions,
+		huh.NewOption(constants.CloudProviderBareMetal+" (KubeOne, deprecated)", constants.CloudProviderBareMetal))
 
 	basics := []huh.Field{
 		huh.NewSelect[string]().
 			Title("Cloud provider:").
-			Options(
-				huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
-				huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
-				huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
-				// BYOH: Bring Your Own Host. clusteraid installs Kubernetes on the operator's own machines.
-				huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
-				huh.NewOption(constants.CloudProviderLocalLabel+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
-				// Last: nobody should pick it for a new cluster.
-				huh.NewOption(constants.CloudProviderBareMetal+" (KubeOne, deprecated)", constants.CloudProviderBareMetal),
-			).
-			Value(&cfg.CloudProvider),
+			Options(providerOptions...).
+			Value(&providerChoice),
 	}
 	if askName {
 		basics = append(basics, huh.NewInput().
@@ -836,6 +863,11 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 	).Run()
 	if err != nil {
 		return err
+	}
+
+	cfg.CloudProvider, cfg.LocalDistribution = providerChoice, ""
+	if providerChoice == localK0sChoice {
+		cfg.CloudProvider, cfg.LocalDistribution = constants.CloudProviderLocal, constants.LocalDistributionK0s
 	}
 
 	switch {
@@ -1396,6 +1428,16 @@ func isLocal(cfg *PromptedConfig) bool {
 	return cfg.CloudProvider == constants.CloudProviderLocal
 }
 
+// localK0sChoice is Local k0s in the provider question : cloud.local with distribution k0s.
+const localK0sChoice = constants.CloudProviderLocalK0sLabel
+
+// hostOS is the OS clusteraid runs on. Tests replace it.
+var hostOS = runtime.GOOS
+
+func isLocalK0s(cfg *PromptedConfig) bool {
+	return isLocal(cfg) && cfg.LocalDistribution == constants.LocalDistributionK0s
+}
+
 const docsBaseURL = "https://github.com/Obmondo/clusteraid/blob/main/docs/"
 
 // docsPages names each docs page the questions link to, so the link reads as a title, not a URL.
@@ -1413,6 +1455,7 @@ var docsPages = map[string]string{
 	"architecture/keycloak-bootstrap.md":                 "Keycloak setup",
 	"architecture/hetzner-hcloud-vpn-cluster.md":         "VPN cluster on Hetzner",
 	"architecture/netbird-vpn-architecture.md":           "NetBird and VPN clusters",
+	"setup/local-k0s.md#reach-the-cluster-from-your-lan": "Reach the cluster from your LAN",
 }
 
 // docsLink goes in a question group's description: the page's title, as a link terminals open on

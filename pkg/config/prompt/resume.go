@@ -290,6 +290,7 @@ func applyCloudConfigToPromptedConfig(cloud *config.CloudConfig, cfg *PromptedCo
 		applyBYOHConfigToPromptedConfig(cfg, cloud.BYOH)
 	case cloud.Local != nil:
 		cfg.CloudProvider = constants.CloudProviderLocal
+		cfg.LocalDistribution = cloud.Local.Distribution
 		cfg.LocalLANAddress = cloud.Local.LANAddress
 	}
 }

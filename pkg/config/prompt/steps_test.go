@@ -4,6 +4,7 @@
 package prompt
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -217,4 +218,25 @@ func TestAdjustLocalK8sVersion(t *testing.T) {
 	aws := &promptSession{cfg: &PromptedConfig{CloudProvider: constants.CloudProviderAWS, K8sVersion: "v1.36.8"}}
 	aws.adjustLocalK8sVersion()
 	assert.Equal(t, "v1.36.8", aws.cfg.K8sVersion)
+
+	// k0s doesn't use the K3s images, releases each minor version from .1, and each patch a few
+	// days after upstream.
+	orig := k0sNewestReleasedPatchFn
+	t.Cleanup(func() { k0sNewestReleasedPatchFn = orig })
+	k0sNewestReleasedPatchFn = func(_ context.Context, version string) string {
+		if version == "v1.36.9" {
+			return "v1.36.8"
+		}
+		return version
+	}
+	k0s := func(version string) string {
+		s := &promptSession{cfg: &PromptedConfig{
+			CloudProvider: constants.CloudProviderLocal, LocalDistribution: constants.LocalDistributionK0s, K8sVersion: version,
+		}}
+		s.adjustLocalK8sVersion()
+		return s.cfg.K8sVersion
+	}
+	assert.Equal(t, "v1.37.1", k0s("v1.37.0"), "Bleeding Edge's .0 moves to .1")
+	assert.Equal(t, "v1.36.8", k0s("v1.36.8"), "a later patch is kept, K3s image or not")
+	assert.Equal(t, "v1.36.8", k0s("v1.36.9"), "not released by k0s yet: the newest it has")
 }

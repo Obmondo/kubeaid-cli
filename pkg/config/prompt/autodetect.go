@@ -23,6 +23,7 @@ import (
 	"github.com/Obmondo/clusteraid/pkg/config/parser"
 	"github.com/Obmondo/clusteraid/pkg/constants"
 	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k0s"
 )
 
 // autoDetectedConfig holds values resolved automatically without user interaction.
@@ -139,6 +140,19 @@ func kubePrometheusFor(k8sVersion, current string) string {
 
 // builtInK3sImagesFn returns the K3s images built into clusteraid. Tests replace it.
 var builtInK3sImagesFn = parser.BuiltInK3sImages
+
+// k0sNewestReleasedPatchFn is k0s.NewestReleasedPatch. Tests replace it.
+var k0sNewestReleasedPatchFn = k0s.NewestReleasedPatch
+
+// k0sK8sVersion is the version local-k0s runs for version: k0s releases each Kubernetes minor
+// version from .1, so a .0 moves to the .1, and a patch k0s hasn't released yet moves to the
+// newest one it has.
+func k0sK8sVersion(version string) string {
+	if v, err := semver.NewVersion(version); err == nil && v.Patch() == 0 {
+		version = fmt.Sprintf("v%d.%d.1", v.Major(), v.Minor())
+	}
+	return k0sNewestReleasedPatchFn(context.Background(), version)
+}
 
 // localK8sVersion is the version Local runs for version: version itself when K3s has released it,
 // else the newest one K3s has released before it. Upstream ships a patch, or a minor version, days

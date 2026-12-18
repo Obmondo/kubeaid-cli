@@ -24,6 +24,13 @@ func newLocalProvider() *localPrompter {
 }
 
 func (p *localPrompter) SummaryLines(cfg *PromptedConfig) []string {
+	// k0s's API listens on every interface, like any Kubernetes node's : only the kubeconfigs differ.
+	if isLocalK0s(cfg) {
+		if cfg.LocalLANAddress == "" {
+			return []string{"  API access:    port 6443 on every interface, kubeconfig for this machine"}
+		}
+		return []string{"  API access:    port 6443 on every interface, kubeconfigs for this machine and the LAN, at " + cfg.LocalLANAddress}
+	}
 	if cfg.LocalLANAddress == "" {
 		return []string{"  API access:    only this machine"}
 	}
@@ -39,16 +46,24 @@ func (p *localPrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 		address = detectLANAddress()
 	}
 
+	docs := docsLink("setup/local-k3d.md#reach-the-cluster-from-your-lan")
+	title := "Who should reach the cluster's API?"
+	// k0s's API listens on every interface either way : the question is who gets a kubeconfig.
+	if isLocalK0s(cfg) {
+		docs = docsLink("setup/local-k0s.md#reach-the-cluster-from-your-lan")
+		title = "Who gets a kubeconfig for the cluster?"
+	}
+
 	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
-				Title("Who should reach the cluster's API?").
+				Title(title).
 				Options(
 					huh.NewOption("Only this machine", localAPIAccessThisMachine),
 					huh.NewOption("This machine and others on the LAN", localAPIAccessLAN),
 				).
 				Value(&access),
-		).Description(docsLink("setup/local-k3d.md#reach-the-cluster-from-your-lan")),
+		).Description(docs),
 		huh.NewGroup(
 			huh.NewInput().
 				Title("LAN address of this machine:").

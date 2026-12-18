@@ -54,9 +54,32 @@ func TestBareMetal_ContinuesWithoutDocker(t *testing.T) {
 	c.acceptDefault()
 
 	c.expectString("Cloud provider:")
-	c.selectOption(5) // bare-metal
+	c.selectOption(bareMetalOption())
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-no-docker")
 
 	c.expectString("joining a NetBird mesh")
+}
+
+// Local k0s runs no K3D cluster, so like bare metal its questions carry on without Docker.
+func TestLocalK0s_ContinuesWithoutDocker(t *testing.T) {
+	if !localK0sOffered() {
+		t.Skip("local-k0s is offered on Linux only")
+	}
+	t.Setenv(dockerErrorEnv, "docker isn't running")
+	binary := buildTestBinary(t)
+	c, cmd := newConsole(t, binary, t.TempDir())
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+	c.expectString("Cloud provider:")
+	c.selectOption(5) // local-k0s
+	c.expectString("Cluster name:")
+	c.sendLine("e2e-no-docker")
+
+	c.expectString("Who gets a kubeconfig for the cluster?")
 }

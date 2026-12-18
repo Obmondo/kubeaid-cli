@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -337,4 +338,17 @@ func readGeneratedFile(t *testing.T, outputDir, filename string) string {
 	data, err := os.ReadFile(filepath.Join(outputDir, filename))
 	require.NoError(t, err, "generated %s must exist", filename)
 	return string(data)
+}
+
+// localK0sOffered says whether the provider question offers local-k0s, which runs on Linux only.
+func localK0sOffered() bool {
+	return runtime.GOOS == "linux"
+}
+
+// bareMetalOption is bare-metal's index in the provider question : local-k0s may come before it.
+func bareMetalOption() int {
+	if localK0sOffered() {
+		return 6
+	}
+	return 5
 }

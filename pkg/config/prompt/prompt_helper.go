@@ -26,7 +26,10 @@ import (
 // printSummary renders the configuration summary box, in sections, before "Looks good?".
 func printSummary(cfg *PromptedConfig, state *promptState) {
 	provider := cfg.CloudProvider
-	if isLocal(cfg) {
+	switch {
+	case isLocalK0s(cfg):
+		provider = constants.CloudProviderLocalK0sLabel + " (" + constants.CloudProviderLocalK0sDescription + ")"
+	case isLocal(cfg):
 		provider = constants.CloudProviderLocalLabel + " (" + constants.CloudProviderLocalDescription + ")"
 	}
 	name := cfg.ClusterName
