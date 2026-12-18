@@ -68,7 +68,8 @@ On GitHub:
    written and the keys go on the repository. `EnsureDeployKey` is safe to
    repeat: a key that's there already is left alone, and one with the wrong
    access is deleted and added again with the right one, because GitHub can't
-   change a deploy key's access in place. The closing screen lists the keys on
+   change a deploy key's access in place. If GitHub refuses the new one, the old
+   key goes back, so the repository keeps the access it had. The closing screen lists the keys on
    the repository, and only keys GitHub refused are left to add by hand.
 
 Ctrl+C during the login or a wait ends the prompt the same way it does in a
@@ -91,6 +92,7 @@ sequenceDiagram
   Note over CLI,GH: a refused key is added here too, for configs written by hand
   CLI->>GH: push the branch (SSH)
   CLI->>GH: POST /repos/{owner}/{repo}/pulls
+  CLI->>GH: GET /repos/{owner}/{repo}/pulls/{n} (mergeable_state)
   CLI->>GH: PUT /repos/{owner}/{repo}/pulls/{n}/merge (merge commit, else squash)
   CLI->>GH: fetch the default branch, look for its commit
 ```
@@ -99,15 +101,19 @@ sequenceDiagram
    refuses, when the error isn't a network or host key problem, is added and
    checked again. This covers a `general.yaml` written by hand or by an older
    build. When Argo CD's key can push, clusteraid makes it read-only on the
-   repository: the key is sealed into the cluster.
+   repository: the key is sealed into the cluster. When it's also the push key,
+   as a file or in the SSH agent, it stays writable, and bootstrap warns.
 2. After the push, `WaitUntilPRMerged` opens the pull request and merges it
    with a merge commit, or a squash merge when the repository allows no merge
    commits. Then it fetches the default branch and checks that its changes are
    there.
-3. If GitHub won't merge, for example when branch protection wants a review,
-   the operator sees GitHub's reason, then the pull request's link: merge it,
-   then press ENTER. Only "not mergeable", which GitHub says while it's still
-   working out the pull request, is tried again.
+3. Before merging, clusteraid reads the pull request's `mergeable_state`. A
+   repository admin's token gets past classic branch protection, so a `blocked`,
+   `behind`, `dirty` or `draft` pull request is left to the operator, as is
+   anything GitHub refuses. The operator sees the reason, then the pull
+   request's link: merge it, then press ENTER. Only `unknown` and "not
+   mergeable", which GitHub says while it's still working out the pull
+   request, are tried again.
 
 Bootstrap, upgrade, sync, recover and dev env all go through
 `WaitUntilPRMerged`. `cluster lockdown` opens its pull request the same way but
@@ -131,15 +137,22 @@ on this machine, so it works the same on a laptop, over SSH and in a container.
 
 A run asks for a login at most once. If it fails or the operator presses
 Ctrl+C, the rest of the run uses the manual steps. In bootstrap and the other
-commands, Ctrl+C there skips GitHub instead of ending the command.
+commands, Ctrl+C there skips GitHub instead of ending the command. Without a
+terminal on stdin and stderr, like in CI, there's no login: nobody could enter
+the code.
 
 If GitHub answers 401, the saved token was revoked. clusteraid deletes it and
 logs in once more. To log out, delete the token file.
 
-If GitHub answers 404 (a private repository) or 403 (a public one) and the
-repository isn't in the app's installations, the app isn't installed on it.
+If GitHub answers 404 (a private repository) or 403 (a public one), clusteraid
+checks whether the app is installed on that repository. The app's token sees a
+private repository only through an installation, so a visible private one is
+installed; for a public one it checks the owner's installation. If it isn't,
 clusteraid opens the app's install page and checks every 3 seconds, for up to
-10 minutes, until it is. In an organization, a member's install request waits for an
+10 minutes. Ctrl+C skips the wait, and a run waits for a repository once: later
+calls fall back to the manual steps at once. A repository that doesn't exist
+looks the same to the token as a private one without the app, so a mistyped
+URL waits too. In an organization, a member's install request waits for an
 owner to approve it.
 
 ## Why a GitHub App and not an OAuth app

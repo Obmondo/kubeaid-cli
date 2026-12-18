@@ -6,6 +6,7 @@ package githubapp
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -43,29 +44,38 @@ func EnsureDeployKey(ctx context.Context, repoURL, title, publicKey string, read
 	}
 	result := KeyAdded
 	err = call(ctx, repo, func(client *github.Client) error {
-		result = KeyAdded
 		keys, err := allPages(func(opts *github.ListOptions) ([]*github.Key, *github.Response, error) {
 			return client.Repositories.ListKeys(ctx, repo.owner, repo.name, opts)
 		})
 		if err != nil {
 			return err
 		}
+		var old *github.Key
 		for _, key := range keys {
-			if KeyBlob(key.GetKey()) != KeyBlob(publicKey) {
-				continue
+			if KeyBlob(key.GetKey()) == KeyBlob(publicKey) {
+				old = key
+				break
 			}
-			if key.GetReadOnly() == readOnly {
-				result = KeyAlreadyThere
-				return nil
-			}
-			if _, err := client.Repositories.DeleteKey(ctx, repo.owner, repo.name, key.GetID()); err != nil {
+		}
+		switch {
+		case old == nil:
+			result = KeyAdded
+		case old.GetReadOnly() == readOnly:
+			result = KeyAlreadyThere
+			return nil
+		default:
+			result = KeyReplaced
+			if _, err := client.Repositories.DeleteKey(ctx, repo.owner, repo.name, old.GetID()); err != nil {
 				return err
 			}
-			result = KeyReplaced
 		}
+
 		_, _, err = client.Repositories.CreateKey(ctx, repo.owner, repo.name, &github.Key{
 			Title: &title, Key: &publicKey, ReadOnly: &readOnly,
 		})
+		if err != nil && old != nil {
+			restoreKey(ctx, client, repo, old)
+		}
 		return err
 	})
 
@@ -79,6 +89,18 @@ func EnsureDeployKey(ctx context.Context, repoURL, title, publicKey string, read
 			"run config generate again and create a new key, or remove it there", title, reason(err))
 	default:
 		return 0, fmt.Errorf("GitHub didn't add %s: %s", title, reason(err))
+	}
+}
+
+// restoreKey adds a deleted key back with its old title and access, after GitHub refused its
+// replacement, so the repo keeps the access it had.
+func restoreKey(ctx context.Context, client *github.Client, repo repoRef, old *github.Key) {
+	title, key, readOnly := old.GetTitle(), old.GetKey(), old.GetReadOnly()
+	_, _, err := client.Repositories.CreateKey(ctx, repo.owner, repo.name, &github.Key{
+		Title: &title, Key: &key, ReadOnly: &readOnly,
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "Couldn't put the old deploy key back", slog.String("key", title), slog.Any("error", err))
 	}
 }
 

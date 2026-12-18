@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 func TestExplainAccessError(t *testing.T) {
@@ -123,4 +125,27 @@ func pushCheckAgainst(t *testing.T, stdout, stderr string) error {
 	_, err = session.AdvertisedReferences()
 	require.Error(t, err)
 	return err
+}
+
+// Making ArgoCD's key read-only would stop clusteraid's own pushes when it pushes with the same key.
+func TestArgoCDKeyIsPushKey(t *testing.T) {
+	const argoCDKey = "ssh-ed25519 AAAAargocd kubeaid-demo-argocd\n"
+	deployKey := &config.SSHKeyPairConfig{PublicKey: argoCDKey}
+	oldGit, oldAgent := config.ParsedGeneralConfig.Git, agentPublicKeysFn
+	t.Cleanup(func() { config.ParsedGeneralConfig.Git, agentPublicKeysFn = oldGit, oldAgent })
+
+	pushWith := func(keyPair *config.SSHKeyPairConfig, agentKeys ...string) bool {
+		config.ParsedGeneralConfig.Git.SSHKeyPairConfig = keyPair
+		agentPublicKeysFn = func() []string { return agentKeys }
+		return argoCDKeyIsPushKey(deployKey)
+	}
+	keyFile := func(publicKey string) *config.SSHKeyPairConfig {
+		return &config.SSHKeyPairConfig{PrivateKeyFilePath: "/keys/push", PublicKey: publicKey}
+	}
+	agentOnly := &config.SSHKeyPairConfig{UseSSHAgent: true}
+
+	assert.True(t, pushWith(keyFile("ssh-ed25519 AAAAargocd other-comment")), "the push key file is the same key")
+	assert.False(t, pushWith(keyFile("ssh-ed25519 AAAApush kubeaid-demo-push")), "a separate push key")
+	assert.True(t, pushWith(agentOnly, "ssh-rsa AAAAyubi cardno:1", "ssh-ed25519 AAAAargocd"), "the agent holds it")
+	assert.False(t, pushWith(agentOnly, "ssh-rsa AAAAyubi cardno:1"), "the agent holds other keys only")
 }

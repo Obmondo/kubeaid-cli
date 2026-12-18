@@ -16,7 +16,11 @@ type promptState struct {
 	Security            bool `yaml:"security"`
 	ProviderCredentials bool `yaml:"providerCredentials"`
 	GitSSH              bool `yaml:"gitSSH"`
-	ObmondoSupport      bool `yaml:"obmondoSupport"`
+	// KeysByHand and AgentPushKey are Git step answers general.yaml doesn't hold, so a resumed run
+	// gets them from here.
+	KeysByHand     bool   `yaml:"keysByHand,omitempty"`
+	AgentPushKey   string `yaml:"agentPushKey,omitempty"`
+	ObmondoSupport bool   `yaml:"obmondoSupport"`
 	// NetBirdDNSZone marks the NetBird step done: the vpn zone form, or the
 	// workload join gate (set even when a workload declines the mesh).
 	NetBirdDNSZone bool `yaml:"netbirdDNSZone"`

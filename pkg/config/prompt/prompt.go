@@ -613,6 +613,7 @@ func (s *promptSession) collectProviderCredentialsIfNeeded(prompter ProviderProm
 
 func (s *promptSession) collectGitSSHIfNeeded() error {
 	if s.state.GitSSH && !missingGitSSH(s.cfg) {
+		s.cfg.KeysByHand, s.cfg.AgentPushKey = s.state.KeysByHand, s.state.AgentPushKey
 		return nil
 	}
 
@@ -628,6 +629,7 @@ func (s *promptSession) collectGitSSHIfNeeded() error {
 			return fmt.Errorf("collecting Git/SSH config: %w", err)
 		}
 		s.state.GitSSH = true
+		s.state.KeysByHand, s.state.AgentPushKey = s.cfg.KeysByHand, s.cfg.AgentPushKey
 		return nil
 	}
 }

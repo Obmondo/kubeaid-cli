@@ -86,6 +86,9 @@ func startFakeGitHub(t *testing.T) (*fakeGitHub, *httptest.Server) {
 				repos += fmt.Sprintf(`,{"full_name":"e2e/kubeaid-old-%02d","ssh_url":"git@github.com:e2e/kubeaid-old-%02d.git","size":10}`, i, i)
 			}
 			reply(w, http.StatusOK, `{"repositories":[`+repos+`]}`)
+		case "GET /api/repos/e2e/REPO":
+			// A private repo the app's token can see is one the app is installed on.
+			reply(w, http.StatusOK, `{"name":"kubeaid-config","private":true}`)
 		case "GET /api/repos/e2e/REPO/keys":
 			reply(w, http.StatusOK, `[]`)
 		case "POST /api/repos/e2e/REPO/keys":

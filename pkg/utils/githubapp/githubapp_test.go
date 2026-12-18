@@ -6,6 +6,7 @@ package githubapp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,16 +24,18 @@ import (
 // useTestApp points the package at a temp token file and resets the token, and undoes it after the test.
 func useTestApp(t *testing.T) {
 	t.Helper()
-	oldID, oldWebURL, oldOpen, oldFile := ClientID, webURL, openBrowser, tokenFile
-	oldBase, oldPoll := apiBaseURL, pollInterval
+	oldID, oldWebURL, oldOpen, oldFile, oldTerminal := ClientID, webURL, openBrowser, tokenFile, hasTerminal
+	oldBase, oldPoll, oldWait := apiBaseURL, pollInterval, waitTimeout
 	t.Cleanup(func() {
-		ClientID, webURL, openBrowser, tokenFile = oldID, oldWebURL, oldOpen, oldFile
-		apiBaseURL, pollInterval = oldBase, oldPoll
-		current, noLogin = nil, false
+		ClientID, webURL, openBrowser, tokenFile, hasTerminal = oldID, oldWebURL, oldOpen, oldFile, oldTerminal
+		apiBaseURL, pollInterval, waitTimeout = oldBase, oldPoll, oldWait
+		current, noLogin, notInstalled = nil, false, map[repoRef]bool{}
 	})
 
 	ClientID = "test-client"
 	openBrowser = func(string) error { return nil }
+	hasTerminal = func() bool { return true }
+	notInstalled = map[repoRef]bool{}
 	path := filepath.Join(t.TempDir(), "github-token.json")
 	tokenFile = func() (string, error) { return path, nil }
 	pollInterval = time.Millisecond
@@ -90,6 +93,17 @@ func TestDeviceLogin(t *testing.T) {
 	assert.Equal(t, int32(1), codes.Load(), "the saved token is used, no second login")
 }
 
+// Without a terminal, like in CI, nobody can enter the code, so there's no login and no wait.
+func TestTokenWithoutTerminal(t *testing.T) {
+	useTestApp(t)
+	hasTerminal = func() bool { return false }
+	codes := fakeDeviceLogin(t, `{"access_token":"user-token","token_type":"bearer"}`)
+
+	_, err := Token(context.Background())
+	require.ErrorIs(t, err, ErrNoLogin)
+	assert.Equal(t, int32(0), codes.Load(), "no login code was asked for")
+}
+
 func TestTokenWithoutApp(t *testing.T) {
 	useTestApp(t)
 	ClientID = ""
@@ -135,8 +149,20 @@ func TestOpenAndMergePR(t *testing.T) {
 		wantCalls   int
 		// squashed is true when the repo allows no merge commits, so the second try is a squash merge.
 		squashed bool
+		// states are the pull request's mergeable_state, one per look, then "clean".
+		states []string
 	}{
-		{name: "merged", mergeStatus: http.StatusOK, mergeBody: `{"merged":true}`},
+		{name: "merged", mergeStatus: http.StatusOK, mergeBody: `{"merged":true}`, wantCalls: 1},
+		{
+			name: "GitHub still working out the state", states: []string{"unknown"},
+			mergeStatus: http.StatusOK, mergeBody: `{"merged":true}`, wantCalls: 1,
+		},
+		{
+			// An admin's token would get past classic branch protection, so the state decides.
+			name: "branch protection blocks it", states: []string{"blocked"},
+			wantErr:   "GitHub didn't merge the pull request: branch protection wants a review or passing checks first",
+			wantCalls: 0,
+		},
 		{
 			name:        "branch protection wants a review",
 			mergeStatus: http.StatusMethodNotAllowed,
@@ -145,7 +171,7 @@ func TestOpenAndMergePR(t *testing.T) {
 			// Waiting won't bring the review, so there's no second try.
 			wantCalls: 1,
 		},
-		{name: "no merge commits allowed", squashed: true, mergeStatus: http.StatusOK, mergeBody: `{"merged":true}`},
+		{name: "no merge commits allowed", squashed: true, mergeStatus: http.StatusOK, mergeBody: `{"merged":true}`, wantCalls: 2},
 		{
 			name:        "GitHub still working out if it can merge",
 			mergeStatus: http.StatusMethodNotAllowed,
@@ -157,8 +183,16 @@ func TestOpenAndMergePR(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			useTestApp(t)
-			mergeCalls := 0
+			mergeCalls, looks := 0, 0
 			fakeAPI(t, map[string]http.HandlerFunc{
+				"GET /repos/acme/kubeaid-config/pulls/7": func(w http.ResponseWriter, r *http.Request) {
+					state := "clean"
+					if looks < len(tt.states) {
+						state = tt.states[looks]
+					}
+					looks++
+					reply(http.StatusOK, `{"number":7,"mergeable_state":"`+state+`"}`)(w, r)
+				},
 				"POST /repos/acme/kubeaid-config/pulls": func(w http.ResponseWriter, r *http.Request) {
 					var body map[string]string
 					assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
@@ -183,6 +217,7 @@ func TestOpenAndMergePR(t *testing.T) {
 			assert.Equal(t, "https://github.com/acme/kubeaid-config/pull/7", prURL)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
+				assert.Equal(t, tt.wantCalls, mergeCalls)
 				return
 			}
 			require.ErrorIs(t, err, ErrNotMerged)
@@ -247,7 +282,7 @@ func TestEnsureDeployKey(t *testing.T) {
 				},
 			}
 			// The app is installed on the repo, so a 404 on the key means the user isn't an admin.
-			withInstallation(handlers, func() string { return `[{"full_name":"acme/kubeaid-config"}]` })
+			withInstallation(handlers, true, func() bool { return true })
 			fakeAPI(t, handlers)
 
 			result, err := EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-argocd", argoCDKey, true)
@@ -263,12 +298,25 @@ func TestEnsureDeployKey(t *testing.T) {
 	}
 }
 
-// withInstallation adds the endpoints that list the app's installation, with the repos repos returns.
-func withInstallation(handlers map[string]http.HandlerFunc, repos func() string) {
-	handlers["GET /user"] = reply(http.StatusOK, `{"login":"shivam"}`)
-	handlers["GET /user/installations"] = reply(http.StatusOK, `{"installations":[{"id":1,"account":{"login":"acme","type":"Organization"}}]}`)
+// withInstallation serves what the install check reads: the repo, private or public, and the app's
+// installation on acme. installed says whether the app is installed on the repo.
+func withInstallation(handlers map[string]http.HandlerFunc, private bool, installed func() bool) {
+	handlers["GET /repos/acme/kubeaid-config"] = func(w http.ResponseWriter, r *http.Request) {
+		// The app's token doesn't see a private repo it isn't installed on.
+		if private && !installed() {
+			reply(http.StatusNotFound, `{"message":"Not Found"}`)(w, r)
+			return
+		}
+		reply(http.StatusOK, fmt.Sprintf(`{"name":"kubeaid-config","private":%t}`, private))(w, r)
+	}
+	handlers["GET /user/installations"] = reply(http.StatusOK,
+		`{"installations":[{"id":1,"account":{"login":"acme","type":"Organization"},"repository_selection":"selected"}]}`)
 	handlers["GET /user/installations/1/repositories"] = func(w http.ResponseWriter, r *http.Request) {
-		reply(http.StatusOK, `{"repositories":`+repos()+`}`)(w, r)
+		repos := "[]"
+		if installed() {
+			repos = `[{"name":"kubeaid-config","full_name":"acme/kubeaid-config"}]`
+		}
+		reply(http.StatusOK, `{"repositories":`+repos+`}`)(w, r)
 	}
 }
 
@@ -276,11 +324,12 @@ func withInstallation(handlers map[string]http.HandlerFunc, repos func() string)
 // one. clusteraid waits for the install, then retries.
 func TestEnsureDeployKeyWaitsForInstall(t *testing.T) {
 	tests := []struct {
-		name   string
-		status int
-		body   string
+		name    string
+		private bool
+		status  int
+		body    string
 	}{
-		{name: "private repo", status: http.StatusNotFound, body: `{"message":"Not Found"}`},
+		{name: "private repo", private: true, status: http.StatusNotFound, body: `{"message":"Not Found"}`},
 		{name: "public repo", status: http.StatusForbidden, body: `{"message":"Resource not accessible by integration"}`},
 	}
 	for _, tt := range tests {
@@ -301,12 +350,7 @@ func TestEnsureDeployKeyWaitsForInstall(t *testing.T) {
 				"GET /repos/acme/kubeaid-config/keys":  refused(reply(http.StatusOK, "[]")),
 				"POST /repos/acme/kubeaid-config/keys": refused(reply(http.StatusCreated, `{"id":1}`)),
 			}
-			withInstallation(handlers, func() string {
-				if installed.Load() {
-					return `[{"full_name":"acme/kubeaid-config"}]`
-				}
-				return "[]"
-			})
+			withInstallation(handlers, tt.private, installed.Load)
 			fakeAPI(t, handlers)
 
 			result, err := EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-argocd", "ssh-ed25519 AAAA1", true)
@@ -315,6 +359,54 @@ func TestEnsureDeployKeyWaitsForInstall(t *testing.T) {
 			assert.True(t, installed.Load(), "the install page was opened")
 		})
 	}
+}
+
+// When the app never gets installed, the run waits once: later calls for the repo give up at once.
+func TestInstallWaitEndsOncePerRun(t *testing.T) {
+	useTestApp(t)
+	waitTimeout = 20 * time.Millisecond
+	opened := 0
+	openBrowser = func(string) error { opened++; return nil }
+	handlers := map[string]http.HandlerFunc{
+		"GET /repos/acme/kubeaid-config/keys": reply(http.StatusNotFound, `{"message":"Not Found"}`),
+	}
+	withInstallation(handlers, true, func() bool { return false })
+	fakeAPI(t, handlers)
+
+	_, err := EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-argocd", "ssh-ed25519 AAAA1", true)
+	require.Error(t, err)
+	_, err = EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-push", "ssh-ed25519 AAAA2", false)
+	require.Error(t, err)
+	assert.Equal(t, 1, opened, "the install page opens once, not once per call")
+}
+
+// GitHub can't change a key's access in place. When it refuses the replacement, the old key goes back,
+// so Argo CD doesn't lose its access.
+func TestEnsureDeployKeyRestoresTheOldKey(t *testing.T) {
+	useTestApp(t)
+	var added []map[string]any
+	handlers := map[string]http.HandlerFunc{
+		"GET /repos/acme/kubeaid-config/keys": reply(http.StatusOK,
+			`[{"id":2,"title":"old-title","key":"ssh-ed25519 AAAA1","read_only":false}]`),
+		"DELETE /repos/acme/kubeaid-config/keys/2": reply(http.StatusNoContent, ""),
+		"POST /repos/acme/kubeaid-config/keys": func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			added = append(added, body)
+			if len(added) == 1 {
+				reply(http.StatusInternalServerError, `{"message":"Server Error"}`)(w, r)
+				return
+			}
+			reply(http.StatusCreated, `{"id":4}`)(w, r)
+		},
+	}
+	withInstallation(handlers, true, func() bool { return true })
+	fakeAPI(t, handlers)
+
+	_, err := EnsureDeployKey(context.Background(), repoURL, "kubeaid-demo-argocd", "ssh-ed25519 AAAA1 kubeaid-demo-argocd", true)
+	require.ErrorContains(t, err, "Server Error")
+	require.Len(t, added, 2, "the read-only copy, then the old key back")
+	assert.Equal(t, map[string]any{"title": "old-title", "key": "ssh-ed25519 AAAA1", "read_only": false}, added[1])
 }
 
 func TestAgentKeyThatCanPush(t *testing.T) {

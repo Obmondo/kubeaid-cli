@@ -8,7 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"os/signal"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/go-github/v88/github"
@@ -21,17 +25,23 @@ var (
 	ErrNotGitHub = errors.New("the repo isn't on github.com")
 	// ErrNotMerged means the pull request is open, but GitHub won't merge it yet.
 	ErrNotMerged = errors.New("GitHub didn't merge the pull request")
+	// ErrNotInstalled means the app isn't installed on the repo, and the wait for it ended.
+	ErrNotInstalled = errors.New("the GitHub App isn't installed on the repo")
 )
 
-const (
-	waitTimeout   = 10 * time.Minute
-	mergeAttempts = 3
-)
+const mergeAttempts = 3
 
 // Tests swap these.
 var (
 	apiBaseURL   = "https://api.github.com/"
 	pollInterval = 3 * time.Second
+	waitTimeout  = 10 * time.Minute
+)
+
+// notInstalled holds the repos whose install wait ended in this run, so later calls don't wait again.
+var (
+	notInstalledMu sync.Mutex
+	notInstalled   = map[repoRef]bool{}
 )
 
 type repoRef struct{ owner, name string }
@@ -126,38 +136,80 @@ func call(ctx context.Context, repo repoRef, fn func(*github.Client) error) erro
 	if status := statusOf(err); status != http.StatusNotFound && status != http.StatusForbidden {
 		return err
 	}
-	if ok, checkErr := installed(ctx, repo); checkErr != nil || ok {
+	if ok, checkErr := installed(ctx, client, repo); checkErr != nil || ok {
 		return err
 	}
+	notInstalledMu.Lock()
+	gaveUp := notInstalled[repo]
+	notInstalledMu.Unlock()
+	if gaveUp {
+		return fmt.Errorf("%w: %s", ErrNotInstalled, repo)
+	}
 	if err := waitForInstall(ctx, repo); err != nil {
+		notInstalledMu.Lock()
+		notInstalled[repo] = true
+		notInstalledMu.Unlock()
 		return err
 	}
 	return fn(client)
 }
 
-// installed is true when the app is installed on the repo. Reading the repo isn't enough: the app's
-// token reads public repos it isn't installed on.
-func installed(ctx context.Context, repo repoRef) (bool, error) {
-	access, err := ListAccess(ctx)
+// installed is true when the app is installed on the repo. The app's token sees a private repo only
+// through an installation, but sees a public one anyway, so for a public repo the owner's
+// installation is checked. A repo that doesn't exist looks the same as a private one without the app.
+func installed(ctx context.Context, client *github.Client, repo repoRef) (bool, error) {
+	got, _, err := client.Repositories.Get(ctx, repo.owner, repo.name)
+	switch {
+	case statusOf(err) == http.StatusNotFound:
+		return false, nil
+	case err != nil:
+		return false, err
+	case got.GetPrivate():
+		return true, nil
+	}
+
+	installations, err := allPages(func(opts *github.ListOptions) ([]*github.Installation, *github.Response, error) {
+		return client.Apps.ListUserInstallations(ctx, opts)
+	})
 	if err != nil {
 		return false, err
 	}
-	for _, reached := range access.Repos {
-		if strings.EqualFold(reached.FullName, repo.String()) {
+	for _, installation := range installations {
+		if !strings.EqualFold(installation.GetAccount().GetLogin(), repo.owner) {
+			continue
+		}
+		if installation.GetRepositorySelection() == "all" {
 			return true, nil
 		}
+		repos, err := allPages(func(opts *github.ListOptions) ([]*github.Repository, *github.Response, error) {
+			list, response, err := client.Apps.ListUserRepos(ctx, installation.GetID(), opts)
+			if list == nil {
+				return nil, response, err
+			}
+			return list.Repositories, response, err
+		})
+		if err != nil {
+			return false, err
+		}
+		return slices.ContainsFunc(repos, func(r *github.Repository) bool {
+			return strings.EqualFold(r.GetName(), repo.name)
+		}), nil
 	}
 	return false, nil
 }
 
 // waitUntilInstalled polls until the app is installed on the repo.
 func waitUntilInstalled(ctx context.Context, repo repoRef) error {
-	err := poll(ctx, func(ctx context.Context) bool {
-		ok, _ := installed(ctx, repo)
+	client, err := newClient(ctx)
+	if err != nil {
+		return err
+	}
+	err = poll(ctx, func(ctx context.Context) bool {
+		ok, _ := installed(ctx, client, repo)
 		return ok
 	})
 	if err != nil {
-		return fmt.Errorf("the %s GitHub App can't see %s: %w", AppSlug, repo, err)
+		return fmt.Errorf("%w: %s, %w", ErrNotInstalled, repo, err)
 	}
 	return nil
 }
@@ -178,8 +230,12 @@ func poll(ctx context.Context, done func(context.Context) bool) error {
 	return nil
 }
 
+// waitForInstall shows the install box until the app can see the repo. Ctrl+C skips the wait, not
+// the whole command, so bootstrap goes on with the manual steps.
 func waitForInstall(ctx context.Context, repo repoRef) error {
-	err := withBox(ctx, ActionBox("Install the "+AppSlug+" GitHub App", InstallURL(),
+	waitCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
+	defer stop()
+	err := withBox(waitCtx, ActionBox("Install the "+AppSlug+" GitHub App", InstallURL(),
 		"Install it on "+repo.owner+" at the link below, with access to "+repo.name+".",
 		"Not in the list? Create the repo on GitHub first, then come back to this page.",
 		"In an organization, an owner may have to approve it first.",
@@ -189,6 +245,9 @@ func waitForInstall(ctx context.Context, repo repoRef) error {
 		OpenInBrowser(InstallURL())
 		return waitUntilInstalled(ctx, repo)
 	})
+	if err != nil && waitCtx.Err() != nil && ctx.Err() == nil {
+		return fmt.Errorf("%w: %s, skipped", ErrNotInstalled, repo)
+	}
 	return err
 }
 
@@ -250,9 +309,24 @@ func OpenAndMergePR(ctx context.Context, repoURL, base, head, title string) (prU
 	// A merge commit keeps clusteraid's own commit on base. A repo that allows none gets a squash
 	// merge, which WaitUntilPRMerged finds by content.
 	options := &github.PullRequestOptions{MergeMethod: "merge"}
-	// Right after the pull request opens, GitHub may still be working out if it can merge it, and says
-	// it isn't mergeable. Anything else, like a required review, won't change by waiting.
+	// Right after the pull request opens, GitHub may still be working out if it can merge it: its state
+	// is unknown, or a merge says it isn't mergeable. Anything else, like a required review, won't
+	// change by waiting.
 	for attempt := 1; ; attempt++ {
+		pull, _, err := client.PullRequests.Get(ctx, repo.owner, repo.name, pr.GetNumber())
+		if err != nil {
+			return prURL, fmt.Errorf("%w: %s", ErrNotMerged, reason(err))
+		}
+		if why, ok := waitsForPeople[pull.GetMergeableState()]; ok {
+			return prURL, fmt.Errorf("%w: %s", ErrNotMerged, why)
+		}
+		if pull.GetMergeableState() == "unknown" && attempt < mergeAttempts {
+			if err := pause(ctx); err != nil {
+				return prURL, err
+			}
+			continue
+		}
+
 		_, _, err = client.PullRequests.Merge(ctx, repo.owner, repo.name, pr.GetNumber(), "", options)
 		switch {
 		case err == nil:
@@ -266,10 +340,27 @@ func OpenAndMergePR(ctx context.Context, repoURL, base, head, title string) (prU
 		case attempt == mergeAttempts || !strings.Contains(strings.ToLower(reason(err)), "not mergeable"):
 			return prURL, fmt.Errorf("%w: %s", ErrNotMerged, reason(err))
 		}
-		select {
-		case <-ctx.Done():
-			return prURL, ctx.Err()
-		case <-time.After(pollInterval):
+		if err := pause(ctx); err != nil {
+			return prURL, err
 		}
+	}
+}
+
+// waitsForPeople says why a pull request in each of these states waits for a person. A repo admin's
+// token bypasses classic branch protection, so clusteraid checks the state rather than letting the
+// merge go through.
+var waitsForPeople = map[string]string{
+	"blocked": "branch protection wants a review or passing checks first",
+	"behind":  "branch protection wants the branch up to date with the base first",
+	"dirty":   "it has merge conflicts",
+	"draft":   "it's a draft",
+}
+
+func pause(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(pollInterval):
+		return nil
 	}
 }

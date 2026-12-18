@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -21,6 +20,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/pkg/browser"
 	"golang.org/x/oauth2"
+	"golang.org/x/term"
 
 	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 	"github.com/Obmondo/clusteraid/pkg/utils/ui"
@@ -42,17 +42,30 @@ var (
 )
 
 // The browser's own output, like Chrome's "Opening in existing browser session.", would land in the
-// terminal under a box and throw off its erase.
+// terminal under a box and throw off its erase. nil is /dev/null: an io.Writer would make exec
+// create a pipe, and a browser the opener starts keeps it open until it exits.
 func init() {
-	browser.Stdout, browser.Stderr = io.Discard, io.Discard
+	browser.Stdout, browser.Stderr = nil, nil
+}
+
+// openURL opens url without waiting: xdg-open can run as long as the browser it starts.
+func openURL(url string) error {
+	go func() { _ = browser.OpenURL(url) }()
+	return nil
+}
+
+// terminalHere is true when someone can read the login code and answer it.
+func terminalHere() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd())) //nolint:gosec // G115: file descriptors fit an int.
 }
 
 // webURL is GitHub's web address. The e2e tests point it, and apiBaseURL, at a fake GitHub with
 // -ldflags -X; the unit tests swap the rest.
 var (
 	webURL      = "https://github.com"
-	openBrowser = browser.OpenURL
+	openBrowser = openURL
 	tokenFile   = defaultTokenFile
+	hasTerminal = terminalHere
 )
 
 var (
@@ -100,6 +113,12 @@ func Token(ctx context.Context) (string, error) {
 			return fresh.AccessToken, nil
 		}
 		slog.InfoContext(ctx, "Saved GitHub login no longer works, logging in again", slog.Any("error", err))
+	}
+
+	// Without a terminal, like in CI, nobody can enter the code: the run goes on with the manual steps.
+	if !hasTerminal() {
+		noLogin = true
+		return "", fmt.Errorf("%w: no terminal to log in on", ErrNoLogin)
 	}
 
 	// Ctrl+C during the login skips GitHub for this run, so a command without its own Ctrl+C handling,

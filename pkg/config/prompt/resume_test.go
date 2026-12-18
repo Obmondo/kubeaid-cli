@@ -356,3 +356,26 @@ func copyTestdataConfig(t *testing.T, dir, fixtureDir, name string) {
 	//nolint:gosec // dir is always t.TempDir and name is a fixed test fixture filename.
 	require.NoError(t, os.WriteFile(filepath.Join(dir, name), data, 0o600))
 }
+
+// general.yaml doesn't hold "keys by hand" or the agent's push key, so a resumed run gets them from
+// the saved state. Without it, a run told to leave the keys to the operator would add them anyway.
+func TestResumedGitStepKeepsKeysByHand(t *testing.T) {
+	dir := t.TempDir()
+	saved := &promptState{GitSSH: true, KeysByHand: true, AgentPushKey: "ssh-ed25519 AAAAagent"}
+	require.NoError(t, writePromptState(dir, saved))
+	state, loaded, err := loadPromptState(dir)
+	require.NoError(t, err)
+	require.True(t, loaded)
+
+	cfg := &PromptedConfig{
+		CloudProvider:              constants.CloudProviderLocal,
+		KubeaidForkURL:             "https://github.com/Obmondo/KubeAid.git",
+		KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
+		KubeaidConfigDeployKeyPath: "~/.ssh/kubeaid-demo-argocd",
+		UseSSHAgent:                true,
+	}
+	session := &promptSession{cfg: cfg, state: &state}
+	require.NoError(t, session.collectGitSSHIfNeeded())
+	assert.True(t, cfg.KeysByHand)
+	assert.Equal(t, "ssh-ed25519 AAAAagent", cfg.AgentPushKey)
+}

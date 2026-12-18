@@ -10,9 +10,11 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/Obmondo/clusteraid/pkg/cloud/aws"
 	"github.com/Obmondo/clusteraid/pkg/config"
@@ -158,12 +160,53 @@ func checkArgoCDDeployKey(ctx context.Context) {
 	bar := progress.FromCtx(ctx)
 	bar.Substep("ArgoCD's deploy key can read kubeaid-config")
 
-	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own GitOps repo.
-	if gitUtils.CheckCanPush(ctx, repoURL, auth) == nil && !makeReadOnlyOnGitHub(ctx, repoURL, deployKey) {
+	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own
+	// GitOps repo. When clusteraid pushes with the same key, making it read-only would stop those pushes.
+	if gitUtils.CheckCanPush(ctx, repoURL, auth) != nil {
+		return
+	}
+	warning := ""
+	switch {
+	case argoCDKeyIsPushKey(deployKey):
+		warning = "ArgoCD's deploy key is also clusteraid's push key, so it stays writable, and the cluster can write to " +
+			repoURL + ". Use a separate push key."
+	case !makeReadOnlyOnGitHub(ctx, repoURL, deployKey):
+		warning = argoCDKeyCanPushWarning()
+	}
+	if warning != "" {
 		bar.Pause()
-		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+argoCDKeyCanPushWarning()))
+		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+warning))
 		bar.Resume()
 	}
+}
+
+// argoCDKeyIsPushKey is true when clusteraid pushes with ArgoCD's key: the push key file is the same
+// key, or pushes go through the SSH agent and it holds that key.
+func argoCDKeyIsPushKey(deployKey *config.SSHKeyPairConfig) bool {
+	argoCD := githubapp.KeyBlob(strings.TrimSpace(deployKey.PublicKey))
+	gitConfig := config.ParsedGeneralConfig.Git
+	if gitUtils.UsesSSHAgent(gitConfig) {
+		return slices.ContainsFunc(agentPublicKeysFn(), func(key string) bool { return githubapp.KeyBlob(key) == argoCD })
+	}
+	return gitConfig.SSHKeyPairConfig != nil && githubapp.KeyBlob(strings.TrimSpace(gitConfig.PublicKey)) == argoCD
+}
+
+// agentPublicKeysFn lists the SSH agent's keys as authorized_keys lines. Tests replace it.
+var agentPublicKeysFn = func() []string {
+	conn, err := net.Dial("unix", os.Getenv(constants.EnvNameSSHAuthSock))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = conn.Close() }()
+	keys, err := agent.NewClient(conn).List()
+	if err != nil {
+		return nil
+	}
+	lines := make([]string, 0, len(keys))
+	for _, key := range keys {
+		lines = append(lines, key.String())
+	}
+	return lines
 }
 
 // argoCDDeployKeyReadAccess returns ArgoCD's key, or an error saying what to do when it can't read kubeaid-config.
