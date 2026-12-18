@@ -142,6 +142,15 @@ export KUBECONFIG="$DEMO_DIR/kubeconfigs/management/host.yaml"
 kubectl get nodes -o wide
 ```
 
+Without `--configs-directory`, the kubeconfig is
+`~/.config/clusteraid/<cluster name>/kubeconfigs/management/host.yaml`.
+`clusteraid cluster status` prints its path. On this machine,
+`sudo k0s kubectl` works without one.
+
+k0sctl is built into clusteraid, so you don't install it. If you want the
+`k0sctl` binary anyway, it works with the config clusteraid saved:
+`k0sctl apply --config "$DEMO_DIR/k0sctl.yaml"`.
+
 The node is this machine. k0s runs as the `k0scontroller` service, as a
 controller and worker in one, with etcd and its data under `/var/lib/k0s`.
 Workloads run on it: it has no control-plane taint. Unlike k0s's single-node
