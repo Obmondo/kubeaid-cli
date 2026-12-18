@@ -961,7 +961,12 @@ type (
 // Local specific.
 type (
 	LocalConfig struct {
-		// Address other machines on the LAN reach this one on. Empty means only this machine.
+		// What runs the cluster : k3d (K3s in Docker) or k0s (installed on this machine, Linux only).
+		Distribution string `yaml:"distribution" default:"k3d" validate:"omitempty,oneof=k3d k0s"`
+
+		// Address other machines on the LAN reach this one on. Empty means only this machine. With k0s,
+		// the API listens on every interface either way, like any Kubernetes node's : the address only
+		// goes in its certificate and in a kubeconfig for the other machines.
 		LANAddress string `yaml:"lanAddress" validate:"omitempty,lan_address"`
 	}
 )

@@ -143,6 +143,15 @@ const (
 	// CloudProviderLocalDescription says what the Local provider runs, where
 	// users pick it and when bootstrap starts.
 	CloudProviderLocalDescription = "K3s in Docker, on this machine"
+
+	// Local runs K3s in Docker (k3d), or k0s installed on this machine.
+	LocalDistributionK3d = "k3d"
+	LocalDistributionK0s = "k0s"
+
+	// CloudProviderLocalK0sLabel and CloudProviderLocalK0sDescription are the same for Local with
+	// k0s. general.yaml keeps CloudProviderLocal, with cloud.local.distribution: k0s.
+	CloudProviderLocalK0sLabel       = "local-k0s"
+	CloudProviderLocalK0sDescription = "k0s on this Linux machine"
 )
 
 // Platform9 BYOH (Cluster API Provider Bring Your Own Host).
@@ -227,6 +236,9 @@ var (
 
 	OutputPathManagementClusterK3DConfig = path.Join(OutputsDirectory, "k3d.config.yaml")
 
+	// The k0sctl config a Local k0s cluster is installed and upgraded with.
+	OutputPathLocalK0sctlConfig = path.Join(OutputsDirectory, "k0sctl.yaml")
+
 	OutputPathManagementClusterHostKubeconfig = path.Join(
 		OutputsDirectory,
 		"kubeconfigs/clusters/management/host.yaml",
@@ -271,6 +283,7 @@ func UseOutputsHome(home string) {
 	OutputsDirectory = home
 	OutputLogsDirectory = path.Join(home, "logs")
 	OutputPathManagementClusterK3DConfig = path.Join(home, "k3d.config.yaml")
+	OutputPathLocalK0sctlConfig = path.Join(home, "k0sctl.yaml")
 	OutputPathManagementClusterHostKubeconfig = path.Join(
 		home,
 		"kubeconfigs/management/host.yaml",

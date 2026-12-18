@@ -434,6 +434,24 @@ func goldenCases() []goldenCase {
 				},
 			},
 		},
+		{
+			name: "local-k0s",
+			cfg: &PromptedConfig{
+				SSHUsername:                "git",
+				UseSSHAgent:                true,
+				KubeaidForkURL:             "https://github.com/Obmondo/kubeaid.git",
+				KubeaidVersion:             "31.0.4",
+				KubeaidConfigForkURL:       "git@github.com:acme/kubeaid-config.git",
+				KubeaidConfigDeployKeyPath: "/tmp/ssh-priv",
+				ClusterName:                "home",
+				ClusterType:                "workload",
+				K8sVersion:                 "v1.36.8",
+
+				CloudProvider:     "local",
+				LocalDistribution: "k0s",
+				LocalLANAddress:   "192.168.1.20",
+			},
+		},
 	}
 }
 

@@ -39,6 +39,12 @@ func ManagedControlPlaneEnabled() bool {
 	return EKSEnabled() || AKSEnabled()
 }
 
+// LocalK0sEnabled reports whether the Local cluster is k0s installed on this machine, not K3s in Docker.
+func LocalK0sEnabled() bool {
+	return ParsedGeneralConfig.Cloud.Local != nil &&
+		ParsedGeneralConfig.Cloud.Local.Distribution == constants.LocalDistributionK0s
+}
+
 // Returns whether we're using HCloud.
 func UsingHCloud() bool {
 	if ParsedGeneralConfig.Cloud.Hetzner == nil {

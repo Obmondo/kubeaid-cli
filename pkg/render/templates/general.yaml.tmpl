@@ -401,9 +401,14 @@ cloud:
 {{- end }}
 {{- end }}
 {{- if eq .CloudProvider "local" }}
-{{- if .LocalLANAddress }}
+{{- if or (eq .LocalDistribution "k0s") .LocalLANAddress }}
   local:
+{{- if eq .LocalDistribution "k0s" }}
+    distribution: k0s
+{{- end }}
+{{- if .LocalLANAddress }}
     lanAddress: "{{ .LocalLANAddress }}"
+{{- end }}
 {{- else }}
   local: {}
 {{- end }}
