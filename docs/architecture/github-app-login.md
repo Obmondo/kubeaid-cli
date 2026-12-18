@@ -12,13 +12,13 @@ The code is in `pkg/utils/githubapp` (login and API) and
 
 ## config generate
 
-The Git step asks where the repository is. Builds without the app skip this
+The Git step asks which host the repository is on, or goes on, so a new repository is an answer too. Builds without the app skip this
 question and ask for the SSH URL, as before.
 
 ```
-Where's your kubeaid-config repo?
-> On GitHub (recommended)
-  On GitLab, Gitea or another server        → SSH URL and key questions, keys added by hand
+Git host for kubeaid-config:
+> GitHub, an existing repo or a new one (recommended)
+  GitLab, Gitea or another server           → SSH URL and key questions, keys added by hand
 ```
 
 On GitHub:

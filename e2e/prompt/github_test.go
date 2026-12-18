@@ -143,13 +143,13 @@ func TestLocal_PromptFlow_GitHub(t *testing.T) {
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
 
-	c.expectString("Where's your kubeaid-config repo?")
-	c.expectString("On GitHub (recommended)")
+	c.expectString("Git host for kubeaid-config:")
+	c.expectString("GitHub, an existing repo or a new one (recommended)")
 	c.acceptDefault()
 
 	// The device code shows, then the fake GitHub answers at once.
 	c.expectString("WDJB-MJHT")
-	c.expectString("Which repo?")
+	c.expectString("kubeaid-config repo:")
 	// The likely repo comes first, and / searches the list: from e2e/infra, the search for kubeaid
 	// leaves only e2e/kubeaid-config to pick.
 	c.expectString("e2e/kubeaid-config   empty")
@@ -190,7 +190,7 @@ func TestLocal_PromptFlow_GitHub(t *testing.T) {
 	assert.Equal(t, false, keys[1]["read_only"], "the push key can write")
 }
 
-// "On GitLab, Gitea or another server" is today's flow: the SSH URL, and keys added by hand.
+// "GitLab, Gitea or another server" is today's flow: the SSH URL, and keys added by hand.
 func TestLocal_PromptFlow_GitHubAppOtherServer(t *testing.T) {
 	_, server := startFakeGitHub(t)
 	binary := buildGitHubTestBinary(t, server.URL)
@@ -206,10 +206,10 @@ func TestLocal_PromptFlow_GitHubAppOtherServer(t *testing.T) {
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
 
-	c.expectString("Where's your kubeaid-config repo?")
+	c.expectString("Git host for kubeaid-config:")
 	c.selectOption(1)
 	c.expectString("Your kubeaid-config repo:")
-	c.expectString("The SSH URL of an empty, private repo you're an admin of.")
+	c.expectString("Create an empty, private repo there first, then paste its SSH URL.")
 	c.sendLine("ssh://git@gitea.example.com:2222/e2e/kubeaid-config.git")
 	c.expectString("ArgoCD deploy key:")
 	c.acceptDefault()
@@ -250,9 +250,9 @@ func TestLocal_PromptFlow_GitHubAgent(t *testing.T) {
 			c.sendLine("e2e-gh")
 			c.expectString("Who should reach the cluster's API?")
 			c.acceptDefault()
-			c.expectString("Where's your kubeaid-config repo?")
+			c.expectString("Git host for kubeaid-config:")
 			c.acceptDefault()
-			c.expectString("Which repo?")
+			c.expectString("kubeaid-config repo:")
 			c.expectString("e2e/kubeaid-config   empty")
 			c.acceptDefault()
 
@@ -307,10 +307,10 @@ func TestLocal_PromptFlow_GitHubNewUser(t *testing.T) {
 	c.sendLine("e2e-new")
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
-	c.expectString("Where's your kubeaid-config repo?")
+	c.expectString("Git host for kubeaid-config:")
 	c.acceptDefault()
 
-	c.expectString("Which repo?")
+	c.expectString("kubeaid-config repo:")
 	c.expectString("The clusteraid app can't see any of your repos yet.")
 	c.expectString("> Create a new private repo…")
 	c.acceptDefault()
@@ -348,10 +348,10 @@ func TestLocal_PromptFlow_GitHubManyRepos(t *testing.T) {
 	c.sendLine("e2e-many")
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
-	c.expectString("Where's your kubeaid-config repo?")
+	c.expectString("Git host for kubeaid-config:")
 	c.acceptDefault()
 
-	c.expectString("The 8 likeliest of your 15 repos.")
+	c.expectString("The 8 likeliest of your 15 repos, or create a new one.")
 	c.expectString("Search all 15 repos…")
 	c.selectOption(8)
 	c.expectString("Repo name:")
@@ -387,7 +387,7 @@ func TestLocal_PromptFlow_GitHubAppOtherServerWithGitHubURL(t *testing.T) {
 	c.sendLine("e2e-by-hand")
 	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
-	c.expectString("Where's your kubeaid-config repo?")
+	c.expectString("Git host for kubeaid-config:")
 	c.selectOption(1)
 	c.expectString("Your kubeaid-config repo:")
 	c.sendLine("git@github.com:e2e/kubeaid-config.git")

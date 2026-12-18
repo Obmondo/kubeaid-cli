@@ -122,7 +122,7 @@ func TestRepoListKeepsAllRowsWhenMoving(t *testing.T) {
 	var picked string
 	repos := []githubapp.Repo{{FullName: "you/kubeaid-config", Empty: true}, {FullName: "you/dotfiles"}, {FullName: "you/infra"}}
 	var model tea.Model = ui.NewForm(huh.NewGroup(
-		huh.NewSelect[string]().Title("Which repo?").Options(repoOptions(repos, time.Now())...).Value(&picked),
+		huh.NewSelect[string]().Title("kubeaid-config repo:").Options(repoOptions(repos, time.Now())...).Value(&picked),
 	))
 	model.Init()
 	model, _ = model.Update(tea.WindowSizeMsg{Width: 100, Height: 30})

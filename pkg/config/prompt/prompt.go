@@ -1181,7 +1181,7 @@ func repoURLField(cfg *PromptedConfig) huh.Field {
 	placeholder := "git@github.com:YOUR_USER/kubeaid-config.git"
 	// With the GitHub App, the operator who gets here said the repo is on another server.
 	if githubapp.ClientID != "" {
-		description = "The SSH URL of an empty, private repo you're an admin of."
+		description = "Create an empty, private repo there first, then paste its SSH URL. You need to be its admin."
 		placeholder = "git@gitlab.example.com:YOUR_USER/kubeaid-config.git"
 	}
 	return huh.NewInput().

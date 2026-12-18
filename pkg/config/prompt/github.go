@@ -79,10 +79,10 @@ func runGitHubForm(cfg *PromptedConfig, detected *autoDetectedConfig, plan gitSS
 	}
 	err := ui.NewForm(huh.NewGroup(
 		huh.NewSelect[string]().
-			Title("Where's your kubeaid-config repo?").
+			Title("Git host for kubeaid-config:").
 			Options(
-				huh.NewOption("On GitHub (recommended)", repoOnGitHub),
-				huh.NewOption("On GitLab, Gitea or another server", repoElsewhere),
+				huh.NewOption("GitHub, an existing repo or a new one (recommended)", repoOnGitHub),
+				huh.NewOption("GitLab, Gitea or another server", repoElsewhere),
 			).
 			Value(&where),
 	).Title("Git / SSH").Description(docsLink("setup/git-ssh-keys.md"))).Run()
@@ -134,18 +134,18 @@ func pickGitHubRepo(ctx context.Context, cfg *PromptedConfig) (githubapp.Repo, e
 	}
 	for {
 		sortRepos(access.Repos)
-		description := "clusteraid only changes k8s/<cluster>/ in it."
+		description := "Pick one, or create a new one. clusteraid only changes k8s/<cluster>/ in it."
 		switch {
 		// A new user may have no repo yet, and the app's install page needs one to pick.
 		case len(access.Repos) == 0:
 			description = "The " + githubapp.AppSlug + " app can't see any of your repos yet."
 		case len(access.Repos) > repoListMax:
-			description = fmt.Sprintf("The %d likeliest of your %d repos. clusteraid only changes k8s/<cluster>/ in it.",
+			description = fmt.Sprintf("The %d likeliest of your %d repos, or create a new one. clusteraid only changes k8s/<cluster>/ in it.",
 				repoListShown, len(access.Repos))
 		}
 		if err := ui.NewForm(huh.NewGroup(
 			huh.NewSelect[string]().
-				Title("Which repo?").
+				Title("kubeaid-config repo:").
 				Description(description).
 				Options(repoOptions(access.Repos, time.Now())...).
 				Value(&picked),
