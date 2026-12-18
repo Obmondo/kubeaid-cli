@@ -63,6 +63,11 @@ func deleteCluster(ctx context.Context, args DeleteClusterArgs, c consent) {
 	defer bar.Finish()
 	ctx = progress.WithBar(ctx, bar)
 
+	if config.LocalK0sEnabled() {
+		deleteLocalK0sCluster(ctx, c)
+		return
+	}
+
 	k3dName := k3dNameToDelete(ctx, args)
 	if !kubernetes.UsingClusterAPI() {
 		stop(ctx, notClusterAPIReport(k3dName))
@@ -125,6 +130,12 @@ func deleteManagementCluster(ctx context.Context, args DeleteClusterArgs, c cons
 	bar := progress.New("Deleting management cluster")
 	defer bar.Finish()
 	ctx = progress.WithBar(ctx, bar)
+
+	// A Local cluster is its own management cluster, as with K3D.
+	if config.LocalK0sEnabled() {
+		deleteLocalK0sCluster(ctx, c)
+		return
+	}
 
 	k3dName := k3dNameToDelete(ctx, args)
 	deletion := deleteK3DIfAgreed(ctx, c, k3dName)

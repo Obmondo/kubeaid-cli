@@ -77,14 +77,15 @@ func byohHostsCheck(ctx context.Context) error {
 }
 
 // needsDocker matches bootstrap: the K3D management cluster and the KubePrometheus
-// build both need Docker, so only Bare Metal with monitoring skipped goes without.
+// build both need Docker, so only Bare Metal and Local k0s, with monitoring skipped, go without.
 func needsDocker(provider string, skipMonitoringSetup bool) bool {
-	return provider != constants.CloudProviderBareMetal || !skipMonitoringSetup
+	return needsK3s(provider) || !skipMonitoringSetup
 }
 
-// needsK3s: Bare Metal doesn't create a K3D cluster.
+// needsK3s: Bare Metal and Local k0s don't create a K3D cluster.
 func needsK3s(provider string) bool {
-	return provider != constants.CloudProviderBareMetal
+	localK0s := provider == constants.CloudProviderLocal && config.LocalK0sEnabled()
+	return provider != constants.CloudProviderBareMetal && !localK0s
 }
 
 func dockerChecks(ctx context.Context, provider string, skipMonitoringSetup bool) []ConfigCheck {
@@ -92,8 +93,11 @@ func dockerChecks(ctx context.Context, provider string, skipMonitoringSetup bool
 	canRunK3s := ConfigCheck{Name: "Docker can run the K3D cluster"}
 
 	if !needsDocker(provider, skipMonitoringSetup) {
-		reachable.Skipped = fmt.Sprintf("%s with --%s doesn't need Docker",
-			constants.CloudProviderBareMetal, constants.FlagNameSkipMonitoringSetup)
+		name := provider
+		if provider == constants.CloudProviderLocal {
+			name = constants.CloudProviderLocalK0sLabel
+		}
+		reachable.Skipped = fmt.Sprintf("%s with --%s doesn't need Docker", name, constants.FlagNameSkipMonitoringSetup)
 		return []ConfigCheck{reachable}
 	}
 	reachable.Err = dockerReachableFn(ctx)

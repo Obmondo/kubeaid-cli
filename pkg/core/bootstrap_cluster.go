@@ -71,6 +71,9 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 		devEnvPhaseTitle = "Preparing kubeaid-config"
 	case constants.CloudProviderLocal:
 		devEnvPhaseTitle = "Creating your K3s cluster"
+		if config.LocalK0sEnabled() {
+			devEnvPhaseTitle = "Installing k0s on this machine"
+		}
 	}
 	bar.Describe(devEnvPhaseTitle)
 
@@ -381,6 +384,9 @@ func printBootstrapIntro() {
 	provider := globals.CloudProviderName
 	if provider == constants.CloudProviderLocal {
 		provider = constants.CloudProviderLocalLabel + ": " + constants.CloudProviderLocalDescription
+		if config.LocalK0sEnabled() {
+			provider = constants.CloudProviderLocalK0sLabel + ": " + constants.CloudProviderLocalK0sDescription
+		}
 	}
 
 	fmt.Fprintf(os.Stderr, "%s %s\n\n",
