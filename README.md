@@ -148,6 +148,15 @@ To try it on your own machine first, without a cloud account, follow the
    `~/Library/Application Support/clusteraid/<cluster>/configs/`). The prompt asks for everything bootstrap
    needs. Edit the files only to change a default.
 
+   > **License notice:** `clusteraid` is Apache-2.0, but the generated
+   > configuration defaults `forkURLs.kubeaid` to
+   > [`Obmondo/KubeAid`](https://github.com/Obmondo/KubeAid), which is
+   > AGPL-3.0. Before bootstrapping, review that repository's license and the
+   > licenses of the charts it deploys. To use a different platform source, set
+   > `forkURLs.kubeaid.url` and `forkURLs.kubeaid.version` in `general.yaml`
+   > to your chosen repository and pinned revision. Your KubeAid and KubeAid
+   > Config repositories must be on the same Git server.
+
 3. Add the two public keys the prompt printed to your repository as deploy keys: the `argocd` key with write
    access off, the `push` key with write access on. [Git and SSH keys](docs/setup/git-ssh-keys.md) shows where.
    Run `clusteraid config check` to check the config, Docker and both keys before you bootstrap.
@@ -257,6 +266,18 @@ ClusterAid reads two YAML files:
 | `secrets.yaml` | Cloud credentials, tokens and other secrets. Never commit or share it |
 
 [`docs/reference/config-reference.md`](docs/reference/config-reference.md) lists every field.
+
+## Dependency licenses
+
+The repository-owned license checker reads the resolved runtime dependencies of
+`./cmd/clusteraid` and their license files. It permits Apache-2.0,
+BSD-2-Clause, BSD-3-Clause, ISC, MIT, and MPL-2.0. CI runs the same check and
+uploads its CSV inventory as an artifact. Run these commands locally:
+
+```sh
+make check-licenses
+make license-report
+```
 
 ## Documentation
 
