@@ -313,10 +313,10 @@ func probeKubeAidForkVersionExists(ctx context.Context, url, version string) err
 	})
 	refs, err := remote.ListContext(probeCtx, &gogit.ListOptions{})
 	if err != nil {
-		return fmt.Errorf(
+		return checkError{fmt.Errorf(
 			"probing %s for KubeAid version %q: %w (network issue, or version refers to a private repo on an HTTPS URL)",
 			url, version, err,
-		)
+		)}
 	}
 
 	wantTag := plumbing.NewTagReferenceName(version)
@@ -788,7 +788,7 @@ func validateHCloudSingleNodePublic(ctx context.Context) error {
 	machineType := config.ParsedGeneralConfig.Cloud.Hetzner.ControlPlane.HCloud.MachineType
 	specs, err := globals.CloudProvider.GetVMSpecs(ctx, machineType)
 	if err != nil {
-		return fmt.Errorf("checking control-plane machineType %q memory: %w", machineType, err)
+		return checkError{fmt.Errorf("checking control-plane machineType %q memory: %w", machineType, err)}
 	}
 	if specs.Memory < 8 {
 		return fmt.Errorf(
@@ -1168,3 +1168,11 @@ func validateKnownHostsEntries(ctx context.Context, entries []string) error {
 	}
 	return nil
 }
+
+// checkError is a validation check that couldn't run, like a network lookup or a cloud API call.
+// It isn't a mistake in the config, so the failure report is offered as for any other failure.
+type checkError struct{ err error }
+
+func (e checkError) Error() string { return e.err.Error() }
+
+func (e checkError) Unwrap() error { return e.err }

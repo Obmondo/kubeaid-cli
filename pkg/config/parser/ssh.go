@@ -256,13 +256,13 @@ func hydrateSSHKeyPairFromFile(sshKeyPairConfig *config.SSHKeyPairConfig) {
 
 	// Read the SSH private key.
 	privateKey, err := os.ReadFile(privateKeyFilePath)
-	assert.AssertErrNil(ctx, err, "Failed reading SSH private key file")
+	assert.AssertConfigErrNil(ctx, err, "Failed reading SSH private key file")
 
 	sshKeyPairConfig.PrivateKey = strings.TrimSpace(string(privateKey))
 
 	// Ensure that the serialization format is OpenSSH.
 	block, _ := pem.Decode(privateKey)
-	assert.Assert(ctx,
+	assert.AssertConfig(ctx,
 		((block != nil) && (block.Type == constants.PEMBlockTypeOpenSSHPrivateKey)),
 		"Serialization format for SSH private key isn't OpenSSH",
 	)
@@ -270,8 +270,8 @@ func hydrateSSHKeyPairFromFile(sshKeyPairConfig *config.SSHKeyPairConfig) {
 	// Parse the SSH private key.
 	parsedPrivateKey, err := ssh.ParseRawPrivateKey(privateKey)
 	var passphraseMissing *ssh.PassphraseMissingError
-	assert.Assert(ctx, !errors.As(err, &passphraseMissing), errSSHKeyHasPassphrase.Error())
-	assert.AssertErrNil(ctx, err, "Failed to parse SSH private key")
+	assert.AssertConfig(ctx, !errors.As(err, &passphraseMissing), errSSHKeyHasPassphrase.Error())
+	assert.AssertConfigErrNil(ctx, err, "Failed to parse SSH private key")
 
 	// Get the public key and fingerprint,
 	// and store them in the SSHKeyPairConfig struct itself.

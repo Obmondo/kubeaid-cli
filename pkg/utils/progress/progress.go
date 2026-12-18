@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -123,6 +124,14 @@ type Bar struct {
 	currentDesc string
 	lastSubstep string
 
+	// running is the long-running substep InProgress last started. A finished Substep or a new
+	// major step clears it, but its release doesn't: a failure right after the release is still
+	// that substep's failure.
+	running string
+
+	// stepMu guards currentDesc, running and finished, which a failure reads from any goroutine.
+	stepMu sync.Mutex
+
 	// hasYubiKey is the cached "is a YubiKey-backed identity loaded
 	// in the SSH agent" check, run once at New(). Gates
 	// RequestYubiKeyTouch so a software-key-only agent (or no card
@@ -158,11 +167,13 @@ func New(description string) *Bar {
 		// stay in the terminal and show up when the output is copied.
 		progressbar.OptionUseANSICodes(true),
 	)
-	return &Bar{
+	b := &Bar{
 		bar:        bar,
 		writer:     pw,
 		hasYubiKey: detectYubiKeyInAgent(),
 	}
+	setActive(b)
+	return b
 }
 
 // Pause silences the bar's writes to stderr — including the spinner's
@@ -292,7 +303,7 @@ func (b *Bar) Describe(description string) {
 		// own opener so we don't need a closing rule on the previous.
 		fmt.Fprintln(os.Stderr)
 	}
-	b.currentDesc = description
+	b.setStep(description, "")
 	b.lastSubstep = ""
 
 	fmt.Fprintln(os.Stderr, renderStepHeader(b.nextStepHeader(description), description))
@@ -380,6 +391,7 @@ func (b *Bar) Substep(text string) {
 		line = withDuration(text, time.Since(b.lastProgressAt))
 	}
 	b.lastProgressAt = time.Now()
+	b.setStep(b.currentDesc, "")
 
 	b.clearAndRestartTimer()
 	fmt.Fprintln(os.Stderr,
@@ -413,6 +425,7 @@ func (b *Bar) InProgress(text string) (release func()) {
 	b.clearAndRestartTimer()
 	fmt.Fprintln(os.Stderr, substepIndent+inProgressGlyph+text)
 	b.lastSubstep = inProgressGlyph + text
+	b.setStep(b.currentDesc, text)
 
 	return func() {
 		_ = b.bar.Clear()
@@ -478,10 +491,25 @@ func (b *Bar) Finish() {
 	if b == nil || b.bar == nil {
 		return
 	}
-	b.currentDesc = ""
+	b.stepMu.Lock()
+	b.currentDesc, b.running, b.finished = "", "", true
+	b.stepMu.Unlock()
 	b.lastSubstep = ""
-	b.finished = true
 	_ = b.bar.Finish()
+}
+
+// setStep sets the major step and the running substep together, under stepMu.
+func (b *Bar) setStep(description, running string) {
+	b.stepMu.Lock()
+	defer b.stepMu.Unlock()
+	b.currentDesc, b.running = description, running
+}
+
+// step returns the major step and the running substep, and whether the bar has finished.
+func (b *Bar) step() (description, running string, finished bool) {
+	b.stepMu.Lock()
+	defer b.stepMu.Unlock()
+	return b.currentDesc, b.running, b.finished
 }
 
 // refreshCaption clears the spinner caption. The major-step header
