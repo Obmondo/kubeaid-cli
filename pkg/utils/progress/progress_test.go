@@ -5,6 +5,7 @@ package progress
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,4 +136,27 @@ func TestNeedsTouch(t *testing.T) {
 	assert.True(t, needsTouch(&agent.Key{Format: "ssh-rsa", Comment: "cardno:000612345678"}))
 	assert.True(t, needsTouch(&agent.Key{Format: "sk-ssh-ed25519@openssh.com", Comment: "you@laptop"}))
 	assert.False(t, needsTouch(&agent.Key{Format: "ssh-ed25519", Comment: "you@laptop"}))
+}
+
+// Each line clears the spinner's row in the same write, so a spinner render can't glue itself to
+// the line, and goes to the bar's terminal even when os.Stderr is piped away.
+func TestLinesClearTheSpinnerRowInTheSameWrite(t *testing.T) {
+	bar := New("header")
+	defer bar.Finish()
+	var out strings.Builder
+	bar.writer.inner = &out
+
+	bar.Substep("Cloned repo")
+	bar.Println(nil, "  ⚠ note")
+	bar.InProgress("Waiting")()
+
+	assert.Contains(t, out.String(), "\033[2K\r  "+substepTickStyle.Render(substepGlyph))
+	assert.Contains(t, out.String(), "\033[2K\r  ⚠ note\n")
+	assert.Contains(t, out.String(), "\033[2K\r  ↻ Waiting\n\033[2K\r\033[F\033[2K\r")
+}
+
+func TestFitCaption(t *testing.T) {
+	assert.Equal(t, "Install k0s binaries on hosts", fitCaption("Install k0s binaries on hosts", 80))
+	assert.Equal(t, "Install k…", fitCaption("Install k0s binaries on hosts", 26))
+	assert.Equal(t, "Install k0s binaries on hosts", fitCaption("Install k0s binaries on hosts", 20), "too narrow to cut usefully")
 }
