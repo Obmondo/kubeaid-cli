@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -30,12 +31,21 @@ import (
 var (
 	applyLocalK0sFn = applyLocalK0s
 	resetLocalK0sFn = resetLocalK0s
-	k0sInstalledFn  = func() bool {
-		// Where k0sctl installs k0s.
-		_, err := os.Stat("/usr/local/bin/k0s")
-		return err == nil
-	}
+	k0sInstalledFn  = func() bool { return installedK0sBinary() != "" }
 )
+
+// k0sBinaryPaths are where k0sctl installs k0s : /opt/bin on Flatcar, /usr/local/bin elsewhere.
+var k0sBinaryPaths = []string{"/usr/local/bin/k0s", "/opt/bin/k0s"}
+
+// installedK0sBinary is the k0s binary k0sctl installed on this machine, or "" when there's none.
+func installedK0sBinary() string {
+	for _, path := range k0sBinaryPaths {
+		if _, err := os.Stat(path); err == nil {
+			return path
+		}
+	}
+	return ""
+}
 
 // applyLocalK0s installs k0s on this machine with k0sctl, or upgrades it to cluster.k8sVersion,
 // then writes the kubeconfigs. Rerunning it converges the install.
@@ -63,6 +73,14 @@ func applyLocalK0s(ctx context.Context) error {
 	k0sVersion, err := k0s.Release(ctx)
 	if err != nil {
 		return err
+	}
+	// A rerun of bootstrap with a newer cluster.k8sVersion upgrades k0s too : one minor version at a
+	// time, like 'cluster upgrade'. When the cluster doesn't answer, k0sctl's own check still refuses
+	// a downgrade.
+	if current, found := liveLocalK0sVersion(ctx); found {
+		if err := validateK8sVersionHop(current, k0sVersion); err != nil && !errors.Is(err, errK8sVersionAlreadyAtTarget) {
+			return err
+		}
 	}
 
 	cluster, err := k0s.WriteConfig(ctx, k0sVersion)
@@ -118,9 +136,9 @@ func checkK0sIsOurs() error {
 	if err != nil || cluster != nil {
 		return err
 	}
-	return errors.New("k0s is already installed on this machine, by another clusteraid config or by hand, and " +
-		clusterName() + " would take it over: delete that cluster first, with 'clusteraid cluster delete main' " +
-		"and its --configs-directory, or with 'sudo k0s reset'")
+	return fmt.Errorf("k0s on this machine wasn't installed by this config, as %s isn't there: it's another "+
+		"clusteraid config's cluster, or one installed by hand. Delete it with 'clusteraid cluster delete main' "+
+		"and that config's --configs-directory, or with 'sudo k0s reset'", constants.OutputPathLocalK0sctlConfig)
 }
 
 // resetLocalK0s removes k0s from this machine with k0sctl, with everything stored in the cluster.
@@ -133,11 +151,8 @@ func resetLocalK0s(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The config is gone, but k0s may not be : reset doesn't need its version.
 	if cluster == nil {
-		if cluster, err = k0s.WriteConfig(ctx, config.ParsedGeneralConfig.Cluster.K8sVersion+"+k0s.0"); err != nil {
-			return err
-		}
+		return fmt.Errorf("no k0sctl config at %s to reset k0s with", constants.OutputPathLocalK0sctlConfig)
 	}
 	manager, err := newK0sctlManager(cluster)
 	if err != nil {
@@ -291,7 +306,7 @@ func UpgradeLocalK0sCluster(ctx context.Context) {
 	// When the cluster doesn't answer, k0sctl's own check still refuses a downgrade.
 	if current, found := liveLocalK0sVersion(ctx); found {
 		err := validateK8sVersionHop(current, k0sVersion)
-		if errors.Is(err, errK8sVersionAlreadyAtTarget) && installedK0sVersion() == k0sVersion {
+		if errors.Is(err, errK8sVersionAlreadyAtTarget) && installedK0sVersion(ctx) == k0sVersion {
 			bar.Substep(clusterName() + " already runs k0s " + k0sVersion + ": nothing to upgrade")
 			return
 		}
@@ -304,14 +319,19 @@ func UpgradeLocalK0sCluster(ctx context.Context) {
 	bar.Substep("Upgraded " + clusterName() + " to k0s " + k0sVersion)
 }
 
-// installedK0sVersion is the k0s version the k0sctl config was last applied with, like
-// v1.36.8+k0s.1 : the kubelet's version doesn't tell k0s builds apart.
-func installedK0sVersion() string {
-	cluster, err := k0s.ReadConfig()
-	if err != nil || cluster == nil || cluster.Spec.K0s.Version == nil {
+// installedK0sVersion is the version of the k0s binary on this machine, like v1.36.8+k0s.1 : the
+// kubelet's version doesn't tell k0s builds apart, and the k0sctl config, written before k0sctl
+// runs, names the version a failed upgrade didn't install.
+func installedK0sVersion(ctx context.Context) string {
+	binary := installedK0sBinary()
+	if binary == "" {
 		return ""
 	}
-	return cluster.Spec.K0s.Version.String()
+	output, err := exec.CommandContext(ctx, binary, "version").Output() //nolint:gosec // one of k0sBinaryPaths
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(output))
 }
 
 // liveLocalK0sVersion is the kubelet version of the k0s cluster on this machine, like v1.36.8+k0s,

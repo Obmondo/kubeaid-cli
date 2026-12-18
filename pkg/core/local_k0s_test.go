@@ -5,6 +5,7 @@ package core
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -201,7 +202,7 @@ func TestCheckK0sIsOurs(t *testing.T) {
 	require.NoError(t, checkK0sIsOurs(), "no k0s yet")
 
 	k0sIsInstalled(t, true)
-	require.ErrorContains(t, checkK0sIsOurs(), "k0s is already installed on this machine, by another clusteraid config or by hand")
+	require.ErrorContains(t, checkK0sIsOurs(), "k0s on this machine wasn't installed by this config")
 
 	writeFile(t, constants.OutputPathLocalK0sctlConfig, testK0sctlConfig)
 	require.NoError(t, checkK0sIsOurs(), "this config installed it")
@@ -219,3 +220,22 @@ spec:
   k0s:
     version: v1.36.8+k0s.0
 `
+
+// k0sctl installs k0s in /opt/bin on Flatcar: clusteraid finds its install there too, and reads its
+// version from the binary.
+func TestInstalledK0sBinaryAndVersion(t *testing.T) {
+	// Mutates package vars — sequential only.
+	orig := k0sBinaryPaths
+	t.Cleanup(func() { k0sBinaryPaths = orig })
+	dir := t.TempDir()
+	flatcar := filepath.Join(dir, "opt-bin-k0s")
+	k0sBinaryPaths = []string{filepath.Join(dir, "usr-local-bin-k0s"), flatcar}
+
+	assert.Empty(t, installedK0sBinary())
+	assert.Empty(t, installedK0sVersion(context.Background()))
+
+	//nolint:gosec // a fake k0s binary must be executable
+	require.NoError(t, os.WriteFile(flatcar, []byte("#!/bin/sh\necho v1.36.8+k0s.1\n"), 0o700))
+	assert.Equal(t, flatcar, installedK0sBinary())
+	assert.Equal(t, "v1.36.8+k0s.1", installedK0sVersion(context.Background()))
+}
