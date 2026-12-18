@@ -6,7 +6,6 @@ package root
 import (
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,26 +13,32 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/backup"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/cluster"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/config"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/devenv"
-	"github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/backup"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/cluster"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/config"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/devenv"
+	"github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 var RootCmd = &cobra.Command{
 	Use: "kubeaid-core",
 
-	PersistentPreRun: func(cmd *cobra.Command, args []string) {
+	// main prints returned errors once, with the details a bug report needs.
+	// The usage text would bury the error, and --help still shows it.
+	SilenceErrors: true,
+	SilenceUsage:  true,
+
+	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+		globals.CommandPath = cmd.CommandPath()
+
 		// EnableTraverseRunHooks runs this for every command, including
 		// cobra's hidden completion command — i.e. on every TAB press.
 		if commandNeedsNoLogFile(cmd) {
-			return
+			return nil
 		}
 
 		logsDirectory := resolveLogsDirectory()
@@ -42,8 +47,9 @@ var RootCmd = &cobra.Command{
 		// inside a tree that also holds secrets.yaml, and MkdirAll applies
 		// this mode to any parent it has to create — with an explicit
 		// --configs-directory that includes the operator's directory itself.
-		err := os.MkdirAll(logsDirectory, 0o700)
-		assert.AssertErrNil(cmd.Context(), err, "Failed ensuring that logs directory exists")
+		if err := os.MkdirAll(logsDirectory, 0o700); err != nil {
+			return fmt.Errorf("creating logs directory: %w", err)
+		}
 
 		// Create logger.
 
@@ -59,13 +65,14 @@ var RootCmd = &cobra.Command{
 			0o644,
 		)
 		if err != nil {
-			log.Fatalf("Failed opening log file : %v", err)
+			return fmt.Errorf("opening log file: %w", err)
 		}
 
 		globals.LogFile = logFile
 		globals.LogFilePath = logFilePath
 
 		logger.CreateLogger(globals.IsDebugModeEnabled, []io.Writer{logFile, os.Stdout})
+		return nil
 	},
 
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -146,6 +153,12 @@ func init() {
 	RootCmd.AddCommand(cluster.ClusterCmd)
 	RootCmd.AddCommand(version.VersionCommand)
 
+	// -v and --version print the same as the version command. Cobra handles
+	// the flag before any hook runs, so it doesn't create a log file.
+	RootCmd.Version = version.Version
+	RootCmd.SetVersionTemplate(version.String())
+	RootCmd.Flags().BoolP("version", "v", false, "Print the clusteraid version")
+
 	// Flags.
 
 	RootCmd.PersistentFlags().
@@ -157,7 +170,7 @@ func init() {
 			constants.FlagNameConfigsDirectoryDefaultValue,
 			"Directory holding the general and secrets config files; every output of the run"+
 				" (kubeconfigs, logs, k3d config) lands in it too."+
-				" Default: the cluster's own directory under ~/.config/kubeaid-cli, picked via --"+
+				" Default: the cluster's own directory under ~/.config/clusteraid, picked via --"+
 				constants.FlagNameClusterName,
 		)
 	RootCmd.MarkPersistentFlagDirname(constants.FlagNameConfigsDirectory)
@@ -166,7 +179,7 @@ func init() {
 		StringVar(&globals.ClusterName,
 			constants.FlagNameClusterName,
 			"",
-			"Name of the cluster whose config to use, from ~/.config/kubeaid-cli/<name>/configs."+
+			"Name of the cluster whose config to use, from ~/.config/clusteraid/<name>/configs."+
 				" Needed only when several clusters have a saved config — with exactly one, it is"+
 				" used automatically (ignored when --"+constants.FlagNameConfigsDirectory+" is given)",
 		)

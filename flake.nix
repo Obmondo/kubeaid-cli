@@ -1,5 +1,5 @@
 {
-  description = "KubeAid CLI development environment";
+  description = "ClusterAid development environment";
 
   inputs = {
     nixpkgs.url = "github:cachix/devenv-nixpkgs/rolling";
@@ -26,6 +26,32 @@
           inherit system;
 
           config.allowUnfree = true;
+        };
+
+        # Secret scanner used by the pre-commit hook. It is newer than the pinned
+        # nixpkgs, so it is built here with the recipe and hashes from nixpkgs'
+        # pkgs/by-name/be/betterleaks. Use pkgs.betterleaks once the nixpkgs input
+        # is updated past 2026-03-18.
+        betterleaks = pkgs.buildGo126Module rec {
+          pname = "betterleaks";
+          version = "1.10.1";
+
+          src = pkgs.fetchFromGitHub {
+            owner = "betterleaks";
+            repo = "betterleaks";
+            tag = "v${version}";
+            hash = "sha256-27u8JVp6KRfY9ZFTdN7dSooW4nt6dCDhfjFSU3YKajE=";
+          };
+          vendorHash = "sha256-ro62XSWPEXLWxbs2iLZahlcZOaEYCLUZerat0PPtg34=";
+
+          subPackages = [ "." ];
+          ldflags = [
+            "-s"
+            "-X=github.com/betterleaks/betterleaks/version.Version=${version}"
+          ];
+          env.CGO_ENABLED = 0;
+
+          meta.mainProgram = "betterleaks";
         };
       in
       with pkgs;
@@ -68,6 +94,7 @@
 
                     addlicense
                     pre-commit
+                    betterleaks
                     cocogitto
                     goreleaser
                   ]
@@ -91,14 +118,14 @@
         };
 
         packages.default = buildGoModule {
-          pname = "kubeaid-cli";
-          version = "0.31.11";
+          pname = "clusteraid";
+          version = "0.34.0";
 
           meta = {
-            mainProgram = "kubeaid-cli";
+            mainProgram = "clusteraid";
 
-            description = "KubeAid CLI helps you operate KubeAid managed Kubernetes cluster lifecycle in a GitOps native way";
-            homepage = "https://github.com/Obmondo/kubeaid-cli";
+            description = "ClusterAid helps you operate KubeAid managed Kubernetes cluster lifecycle in a GitOps native way";
+            homepage = "https://github.com/Obmondo/clusteraid";
             license = lib.licenses.asl20;
 
             maintainers =
@@ -118,10 +145,10 @@
               ];
           };
 
-          vendorHash = "sha256-oFffvxzbF7B0s5xUZAzGD1ZUHTKLShklprzRctUOlgA=";
+          vendorHash = "sha256-hXk08G0hQIBJPkXzPArS4Ug5305BO19pudQwmxmXy6M=";
 
           src = self;
-          subPackages = [ "cmd/kubeaid-cli" ];
+          subPackages = [ "cmd/clusteraid" ];
           goSum = ./go.sum;
           ldflags = [
             # Disable symbol table generation.

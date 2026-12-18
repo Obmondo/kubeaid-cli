@@ -8,10 +8,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/core"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/core"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
 )
 
 var SyncCmd = &cobra.Command{
@@ -34,9 +34,15 @@ var SyncCmd = &cobra.Command{
 				Yes:            yes,
 			})
 
+		case constants.CloudProviderBYOH:
+			core.SyncClusterUsingBYOH(cmd.Context(), core.SyncBYOHClusterArgs{
+				SkipPRWorkflow: skipPRWorkflow,
+				Yes:            yes,
+			})
+
 		default:
 			assert.Assert(cmd.Context(), false, fmt.Sprintf(
-				"'cluster sync' is only needed for the Bare Metal (KubeOne) provider - on %s, merged kubeaid-config changes get reconciled by ArgoCD",
+				"'cluster sync' is only needed for the Bare Metal (KubeOne) and BYOH providers - on %s, merged kubeaid-config changes get reconciled by ArgoCD",
 				globals.CloudProviderName,
 			))
 		}

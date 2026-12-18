@@ -1,4 +1,207 @@
 - - -
+## v0.34.0 - 2026-12-17
+#### Features
+- (**bootstrap**) clearer closing screen and colours - (aa50d68) - Shivam
+- <span style="background-color: #d73a49; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold; font-size: 0.85em;">BREAKING</span>(**bootstrap**) check deploy key access before bootstrap - (8389d85) - Shivam
+- (**bootstrap**) say if the kubeconfig works from the LAN and that ArgoCD's cert is self-signed, an old cluster keeps its address - (f055e56) - Shivam
+- (**bootstrap**) number the steps, print where the config and log are, and call the local cluster K3s, users couldn't tell how far along it was or find their files - (443d18a) - Shivam
+- (**bootstrap**) check the cluster answers before printing the kubectl steps, and give up after 15s instead of hanging on a dead address - (e07bb37) - Shivam
+- (**bootstrap**) show what each wait is for and how long it took, a bare spinner sat for minutes and looked stuck - (42f816e) - Shivam
+- (**bootstrap**) bootstrap and delete BYOH clusters, with clusterctl move - (0917f7c) - Shubh Gaur
+- (**byoh**) check, onboard, rehome and decommission BYOH hosts over SSH - (fc06949) - Shubh Gaur
+- (**cluster**) add cluster status - (fc06017) - Shubh Gaur
+- (**cluster**) stop on a failed or unfinished clusterctl move, and ask before deleting - (b7b490f) - Ashish Jaiswal
+- (**config**) check the BYOH hosts in config check - (3e95259) - Shivam
+- (**config**) add config check - (4f7e6f0) - Shubh Gaur
+- (**config**) list next steps after config generate - (f0f4c06) - Shivam
+- (**config**) use repo deploy keys for kubeaid-config - (a48705b) - Shivam
+- (**config**) parse, validate and prompt for BYOH configs - (9eab225) - Shubh Gaur
+- (**config**) add the BYOH provider to general.yaml - (b2566a2) - Shubh Gaur
+- (**day2**) cluster sync and cluster upgrade for BYOH clusters - (fe225dd) - Shubh Gaur
+- (**eol**) carry one K3s image per supported K8s minor, refreshed and checked with the EOL data, so Local bootstrap needs no lookup - (eb54f09) - Ashish Jaiswal
+- (**k3d**) carry every K3s patch's image and run the exact version on Local - (611cbd9) - Shivam
+- (**k3d**) keep the Local API on 127.0.0.1, or put cloud.local.lanAddress in the kubeconfig and cert, the kubeconfig said 0.0.0.0 and failed TLS from the LAN - (db9a125) - Shivam
+- (**k3d**) run the K3s image built into the CLI on Local, bootstrap no longer depends on Docker Hub answering - (1a33440) - Ashish Jaiswal
+- (**logger**) colour log levels from the ui palette - (c295252) - Shivam
+- (**progress**) show the touch prompt for FIDO2 keys too - (6c57760) - Shivam
+- (**progress**) colour step headers and finished steps - (3400032) - Shivam
+- (**prompt**) ask the K8s version first for every provider, Local runs what K3s has and skips security - (776c235) - Shivam
+- (**prompt**) recommend the key found at the default path - (ad8c1fc) - Shivam
+- (**prompt**) group the summary into sections - (5db145d) - Shivam
+- (**prompt**) read KubeAid's version from git tags as fallback - (6c4cc3f) - Shivam
+- (**prompt**) ask Local's K8s version and security apps - (b02319c) - Shivam
+- (**prompt**) ask the cluster name once, explain providers - (640a3f5) - Shivam
+- (**prompt**) number the steps and link the docs - (7fa8353) - Shivam
+- (**prompt**) ask if the Local cluster is for this machine or the LAN, pre-filled with this machine's IP - (a3ca257) - Shivam
+- (**ui**) left-align Yes/No buttons and indent group titles - (8574694) - Shivam
+- (**ui**) add a colour palette, boxes and step lists - (0a18713) - Shivam
+#### Bug Fixes
+- (**argocd**) list each synced app once - (183dae9) - Shivam
+- (**argocd**) wait for argocd-server before reconnecting, the CLI exited silently when its Pod was moving - (e0eec13) - Shubh Gaur
+- (**aws**) render Velero's extraEnvVars as the list the chart expects - (5b43c07) - Ashish Jaiswal
+- (**aws**) render disaster-recovery buckets where KubeAid's charts read them - (402b1d0) - Ashish Jaiswal
+- (**backup**) look for the exporter in the obmondo namespace first - (55c2939) - Ashish Jaiswal
+- (**bootstrap**) don't report a refused key as a network problem - (cec31a5) - Ashish Jaiswal
+- (**bootstrap**) say the cluster check is running while it runs, the terminal sat silent for up to 15s after the last step - (3fc8aee) - Shubh Gaur
+- (**byoh**) dim the form fields you're not on in the BYOH prompts - (6254a07) - Shubh Gaur
+- (**byoh**) safer host removal, and bind the management API to apiServerHost - (45b359d) - Shubh Gaur
+- (**byoh**) don't let one host stop cluster delete, and bring reused hosts back in their pool - (3350f99) - Shubh Gaur
+- (**byoh**) delete removed node groups, and roll node groups one at a time - (a7307e8) - Shubh Gaur
+- (**byoh**) stop early when the KubeAid version has no BYOH controller - (675c404) - Shubh Gaur
+- (**byoh**) refuse hosts already running a node, and don't read a failed SSH check as "no" - (690332d) - Shubh Gaur
+- (**byoh**) wait for the dpkg lock when installing, upgrading and purging the agent - (bfd14b8) - Shubh Gaur
+- (**byoh**) release dead hosts on sync, keep top-level ssh port in host overrides, check global values for control-plane rollouts - (5c0f096) - Shivam
+- (**byoh**) handle host removal and pool moves in sync, guard decommission, pin agent bundle - (2d8b29f) - Shivam
+- (**cluster**) show each app's namespace in cluster status - (21421b0) - Shivam
+- (**cluster**) flag certificates past cert-manager's renewal time, not a fixed window - (184effa) - Shubh Gaur
+- (**cluster**) flag certificates near expiry in cluster status, and colour bad states - (7f21b04) - Shubh Gaur
+- (**cluster**) name the --kubeconfig path when cluster status can't read it - (75f5581) - Shubh Gaur
+- (**cluster**) stop cluster recover cleanly outside AWS and Azure - (c822b61) - Ashish Jaiswal
+- (**cluster**) keep clusterctl move from crashing, and harden cluster delete - (7a05575) - Ashish Jaiswal
+- (**config**) don't crash config check when git has no key fields - (e924b90) - Shivam
+- (**config**) list every check in config check when the SSH agent is missing - (dea92ab) - Shubh Gaur
+- (**config**) say in config check when ArgoCD's key can also push - (22be0e5) - Shubh Gaur
+- (**config**) refuse one key for ArgoCD and pushing only at bootstrap - (17bfb8a) - Ashish Jaiswal
+- <span style="background-color: #d73a49; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold; font-size: 0.85em;">BREAKING</span>(**config**) require an SSH URL for kubeaid-config - (90de97c) - Shivam
+- (**config**) refuse SSH key files with a passphrase - (561e3b9) - Shivam
+- (**config**) require an odd number of BYOH control-plane nodes - (5ae8d03) - Shubh Gaur
+- (**config**) default node-group labels to an empty map - (448dbd8) - Ashish Jaiswal
+- (**config**) stop suggesting a personal SSH key as the ArgoCD deploy key - (4ab761d) - Ashish Jaiswal
+- (**config**) keep --configs-directory in config generate's next step - (b7df6c8) - Ashish Jaiswal
+- (**config**) default node-group labels to an empty map, a node group without labels failed to load - (48d4125) - Shubh Gaur
+- (**delete**) wait for BYOH to finish resetting the hosts before k3d can be deleted - (3790ae2) - Shubh Gaur
+- (**deps**) bump go-openapi/swag to clear the yamlutils DoS advisory - (1f4a0b3) - rishi
+- (**devenv**) print the ArgoCD access box again for 'devenv create' on Local, only bootstrap has a closing panel that covers it - (1448c52) - Shubh Gaur
+- (**git**) detect squash and rebase merges of the config PR - (1573b54) - Ashish Jaiswal
+- (**git**) say to create the pull request before merging it, the compare link doesn't create one - (6e542bf) - Shivam
+- (**k3d**) show the older K3s patch notice only when creating the cluster, an existing one keeps its image - (6a66d0b) - Shubh Gaur
+- (**kube-prometheus**) default Prometheus storage to 50Gi - (a0fe598) - shubham singh mahar
+- (**kubeaid-agent**) keep the values template's notes out of kubeaid-config - (2355a70) - Ashish Jaiswal
+- (**local**) say why a hand-edited lanAddress is invalid - (dcd5580) - Ashish Jaiswal
+- (**local**) delete the LAN kubeconfig with k3d's other files - (cb38ac8) - Ashish Jaiswal
+- (**local**) don't save the detected LAN address on Ctrl+C, and save the address trimmed - (fe9c7e4) - Ashish Jaiswal
+- (**local**) reject loopback, 0.0.0.0 and localhost as lanAddress - (7298340) - Shivam
+- (**local**) keep the CLI on 127.0.0.1 with a separate LAN kubeconfig, validate lanAddress as IPv4 or hostname, skip VPN tunnels in the prefill - (8f3ff01) - Shivam
+- (**monitoring**) write alertmanager-main once as a plain SealedSecret - (c2390ae) - Ashish Jaiswal
+- (**nix**) fix the flake build, broken since go.mod required go 1.26.12 - (18d06ce) - rishi
+- (**nix**) restore betterleaks 1.10.1 and limit cog's bump to kubeaid-cli - (96f07fa) - Ashish Jaiswal
+- (**progress**) leave time spent waiting on the operator out of substep durations, merging the PR read like a slow step - (6b580f1) - Shubh Gaur
+- (**prompt**) list every SSH agent key instead of asking which pushes - (47f2d6f) - Ashish Jaiswal
+- (**prompt**) dim the form fields you're not on - (29033e8) - Shivam
+- (**recover**) restore all sealed-secrets keys from S3 and Azure backups - (fd594e9) - Ashish Jaiswal
+- (**upgrade**) skip the merge wait when there is nothing to commit - (2397db0) - Ashish Jaiswal
+- (**velero**) leave the plugin images to KubeAid's velero chart - (191ef8a) - Ashish Jaiswal
+- (**velero**) turn off the credentials Secret on AWS and update the AWS plugin - (9738696) - Ashish Jaiswal
+#### Documentation
+- (**byoh**) Platform9 now publishes the Ubuntu 26.04 bundles - (5c04337) - Shubh Gaur
+- (**byoh**) mark BYOH as experimental - (dccfaad) - Shubh Gaur
+- (**byoh**) the agents talk to the management cluster only until clusterctl move - (4011682) - Shubh Gaur
+- (**byoh**) onboarding refusals, odd control planes, node group removal and rollout order - (9b9eb61) - Shubh Gaur
+- (**byoh**) how BYOH provisioning, sync and upgrades work - (75d3a57) - Shubh Gaur
+- (**setup**) add a setup index, an SSH key guide and a single local K3D guide - (a1540b6) - shubham singh mahar
+- say bootstrap stops when a key check fails, not config check - (b607389) - Shivam
+- cover config check and cluster status - (733c594) - Shivam
+- open the README and Local guide with a demo of a Local cluster - (0775d00) - Shubh Gaur
+- correct the deploy key guides - (cd8776d) - Ashish Jaiswal
+- deploy key guides and README rewrite (#170) - (73e9b51) - Shivam Kumar
+- fix stale comments on SSH key validation and render parity - (39016a9) - Ashish Jaiswal
+- correct the setup guides and README against the current CLI - (96f3f46) - Ashish Jaiswal
+- move the clusterctl move recovery guide into docs/operations - (bff25ed) - Ashish Jaiswal
+- correct the README command table and a dead anchor - (2cac895) - shubham singh mahar
+- group the docs into setup, operations, reference, architecture and development - (90b8449) - shubham singh mahar
+#### Tests
+- (**byoh**) drive the new kubeaid-config repo and deploy key step in the prompt flow - (55b93c3) - Shubh Gaur
+- (**e2e**) follow the new prompts and step numbers - (12f4282) - Shivam
+#### Build system
+- bump Go to 1.26.12 and x/net to v0.64.0, allowlist GO-2026-7067 - (8b2517d) - Shivam
+#### Refactoring
+- (**byoh**) share repeated helpers, simplify registry and rollout code, trim comments - (034ccef) - Shivam
+- (**cli**) rename binary from kubeaid-cli to clusteraid - (ded494d) - rishi
+- (**cluster**) drop cluster delete's no-op grace period - (67bdf6b) - Ashish Jaiswal
+- (**git**) drop the empty case in the auth mode switch - (82f392a) - Shivam
+#### Miscellaneous Chores
+- (**config**) refresh the embedded K8s EOL snapshot - (4df72f1) - Shivam
+- (**version**) v0.34.0 - (47ce39b) - rishi
+- refresh k3s image list for v1.35.12/v1.36.8/v1.37.4 - (7220640) - rishi
+- point everything at the renamed Obmondo/clusteraid repo - (b36ff99) - rishi
+- say repo instead of fork - (19e1cc9) - Shivam
+#### Style
+- (**config**) use the shared colours in config check - (dac17b5) - Shivam
+
+- - -
+
+## v0.33.1 - 2026-12-04
+#### Features
+- (**cli**) add -v and --version, only `kubeaid-cli version` worked and the usual flags failed - (23b6e63) - Shivam
+- (**cli**) print the version, platform and log file when the CLI fails, so failure reports have what we need to debug them - (0481e9c) - Shivam
+- (**docker**) say how to fix Docker and check for cgroup v2, k3s failed at bootstrap with no clear reason on cgroup v1 hosts - (a1d41e7) - Shivam
+- (**k8s**) require Kubernetes 1.35 or newer, and drop what only older versions needed - (d2a6182) - Ashish Jaiswal
+- (**k8s**) support Kubernetes 1.37, and make an end-of-life version block only cluster bootstrap - (5722595) - Ashish Jaiswal
+- (**prompt**) check Docker before the config questions, users answered everything only to find out at bootstrap it couldn't be used - (6727d5b) - Shivam
+#### Bug Fixes
+- (**delete**) actually unpause the Cluster, a paused one never got deleted and the move retries couldn't recover - (bba7682) - Ashish Jaiswal
+- (**deps**) build with Go 1.26.11 and bump x/net, x/crypto, klauspost/compress and Helm, govulncheck found 25 fixable vulnerabilities the code calls - (f70efe3) - Ashish Jaiswal
+- (**deps**) bump argo-cd, grpc, go-jose, containerd and OpenTelemetry, 16 Dependabot alerts were open on them including a critical one - (2edf491) - Ashish Jaiswal
+- (**git**) clear the YubiKey touch line before a failed clone exits, it stayed on screen above the error - (324863a) - Shivam
+- (**k3d**) run the management cluster on k3s v1.37.3, KubeAid now ships Cluster API v1.13 - (0b519cd) - Ashish Jaiswal
+- (**k3d**) pin the management cluster to k3s v1.34.13, the latest k3s is newer than Cluster API supports - (1dc1c06) - Ashish Jaiswal
+- (**k3d**) use k3s images that exist for local installs and time out k3s lookups, a new k8s patch broke local bootstrap until k3s caught up - (271c379) - Shivam
+- (**templates**) drop blank first and last lines that fail yamllint - (4f147b2) - iminfinity
+#### Continuous Integration
+- scan every release build with govulncheck, one CI job per platform - (7460f16) - Ashish Jaiswal
+- scan the release binaries with govulncheck, the source scan runs the CI runner out of memory - (81e0cc8) - Ashish Jaiswal
+- run govulncheck on pull requests, Dependabot misses Go standard library bugs and can't tell whether vulnerable code is called - (2825f99) - Ashish Jaiswal
+- switch secret scanning from gitleaks to betterleaks - (630256b) - Divyam Azad
+- scan pull requests for secrets with gitleaks - (75bdb64) - Divyam Azad
+#### Refactoring
+- (**cli**) return errors from command hooks to main instead of exiting, so each error prints once without usage text - (23c9961) - Shivam
+
+- - -
+
+## v0.33.0 - 2026-12-03
+#### Features
+- (**helm**) show what is blocking a failed Helm install - (0a029b7) - Shivam
+- (**render**) add default labels to generated node-groups - (332475c) - kaffie-1517
+#### Bug Fixes
+- (**hetzner**) take ZFS pool sizes from general.yaml, drop 200 GB floor - (a332037) - Ashish Jaiswal
+- (**k3d**) use registry proxy v0.10 and bind it to localhost - (fe079de) - Shivam
+- (**netbird**) enable PKCE login for the NetBird mobile apps - (b32ddc2) - Ashish Jaiswal
+#### Miscellaneous Chores
+- (**config**) refresh the embedded K8s EOL snapshot - (2775c39) - Ashish Jaiswal
+
+- - -
+
+## v0.32.0 - 2026-11-24
+#### Features
+- (**snapshot-controller**) replace external-snapshotter with KubeAid's chart - (20457d3) - Ashish Jaiswal
+#### Bug Fixes
+- (**cert-manager**) keep the ServiceMonitor off at bootstrap - (3ea3303) - mdasif
+- (**coredns**) map the apiserver endpoint to the LB private IP only - (7309dd2) - Ashish Jaiswal
+- (**csr-approver**) drop the leading blank line that fails yamllint - (9aa1f33) - iminfinity
+- (**hetzner**) let sealed-secrets adopt the pre-created cloud-credentials Secret - (ed2c77c) - shubham singh mahar
+- (**sealed-secrets**) keep the ServiceMonitor off in the Argo CD app values - (0a28c5a) - mdasif
+- (**sealed-secrets**) disable the ServiceMonitor on the bootstrap Helm install - (82f3df5) - mdasif
+- (**tetragon**) use server-side diff so the app stops showing OutOfSync - (2ad38c1) - Shivam
+- (**traefik-internal**) publish an Ingress address for Argo CD health - (78af074) - Ashish Jaiswal
+- use output workspace for Docker mounts - (310a1b2) - rishi
+#### Documentation
+- explain SSH and YubiKey bootstrap - (11fe428) - Rishi Mondal
+
+- - -
+
+## v0.31.12 - 2026-10-13
+#### Features
+- (**azure**) install Crossplane providers from the crossplane-provider chart - (9114e0a) - Divyam Azad
+#### Bug Fixes
+- (**cert-manager**) enable the cert-manager ServiceMonitor - (5920db4) - mdasif
+- (**storageplanner**) prefer NVMe, then SSD, then HDD for OS disks - (88a2e55) - Deepak Tiwari
+#### Documentation
+- organize maintainer teams - (f605c80) - rishi
+#### Continuous Integration
+- pin go-test-coverage to a release that builds with Go 1.26 - (d2fa475) - Divyam Azad
+
+- - -
+
 ## v0.31.11 - 2026-09-28
 #### Bug Fixes
 - (**kubeone**) bind scheduler and controller-manager metrics to 0.0.0.0 - (fd0854e) - aman

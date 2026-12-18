@@ -9,7 +9,7 @@ import (
 
 	"github.com/samber/oops"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/urlprotocol"
+	"github.com/Obmondo/clusteraid/pkg/urlprotocol"
 )
 
 // Parsed is defined in pkg/urlprotocol so pkg/config can embed it without

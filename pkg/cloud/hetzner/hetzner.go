@@ -13,9 +13,9 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/hetznercloud/hcloud-go/hcloud"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/cloud"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 type serverTypeClient interface {

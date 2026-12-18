@@ -12,30 +12,33 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	configpkg "github.com/Obmondo/kubeaid-cli/pkg/config"
+	configpkg "github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // TestBareMetal_PromptFlow tests the bare-metal provider prompt flow.
 func TestBareMetal_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
-	// Step 1 — Cluster basics group: provider + name (same group).
-	// Bare-metal is index 3 in the provider select.
+	// First the Kubernetes version, the same profiles for every provider.
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
+	// Cluster basics group: provider + name (same group).
+	// Bare-metal is the last option (index 5) in the provider select.
 	c.expectString("Cloud provider:")
-	c.selectOption(3)
+	c.selectOption(5)
 
 	// Still in the same group — next field is Cluster name.
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-baremetal")
 
-	// Step 2 — NetBird mesh: workload clusters choose whether to join. Yes →
+	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
+
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
 	c.expectString("NetBird Management URL")
@@ -45,7 +48,7 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	c.expectString("service-user token")
 	c.sendLine("nbp_e2etoken")
 
-	// Step 3 — Bare-metal control-plane/worker topology: one control-plane
+	// Bare-metal control-plane/worker topology: one control-plane
 	// host is required (add-loop asks for the first host unconditionally,
 	// then offers "add another"); decline to keep an odd (1) CP count,
 	// decline workers, then accept the endpoint default (the CP host).
@@ -72,24 +75,29 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	c.expectString("Enable risk exposure monitoring?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
-	// Step 4 — Git/SSH form: deploy key + config URL in one group,
+	// Git/SSH form: deploy key + config URL in one group,
 	// then Git SSH key in a second group (no SSH agent).
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	c.expectString("[6/7]")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	// Summary confirm.
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
 
@@ -116,6 +124,7 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	assert.Contains(t, general, "publicAddress: e2e-baremetal")
 	assert.Contains(t, general, "port: 6443")
 	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
+	assert.Contains(t, general, "privateKeyFilePath: "+pushKeyPath)
 
 	// K8s version should be auto-detected.
 	var generalMap map[string]any
@@ -125,92 +134,76 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	assert.NotEmpty(t, cluster["k8sVersion"], "k8sVersion should be auto-detected")
 }
 
-// TestLocal_PromptFlow tests the local provider prompt flow.
+// TestLocal_PromptFlow tests the local provider prompt flow: four steps, with the same
+// Kubernetes version profiles as the others. Local skips NetBird, the security apps, which stay
+// off, and Obmondo support.
 func TestLocal_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
-	sshKeyPath := setupDummySSHKey(t)
-	certPath := setupDummyCert(t)
-	keyPath := setupDummyTLSKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
-	// Step 1 — Cluster basics group: provider + name (same group).
-	// Local is index 4 in the provider select.
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("● Kubernetes version")
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
+	// Local is index 4 in the provider select.
 	c.expectString("Cloud provider:")
 	c.selectOption(4)
 
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-local")
 
-	// Step 2 — NetBird mesh: workload clusters choose whether to join. Yes →
-	// collect the Management URL, mesh domain and operator service-user token.
-	c.expectString("joining a NetBird mesh")
-	c.send("y\r")
-	c.expectString("NetBird Management URL")
-	c.sendLine("netbird.vpn.example.com")
-	c.expectString("Internal domain for apps")
-	c.sendLine("mesh.example.com")
-	c.expectString("service-user token")
-	c.sendLine("nbp_e2etoken")
-
-	// Step 3 — Local has no credential form.
-
-	// Security apps form: accept both defaults.
-	c.expectString("Enable risk exposure monitoring?")
+	c.expectString("[3/4]")
+	c.expectString("Who should reach the cluster's API?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("[4/4]")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	// Create both keys, under the scratch HOME.
+	c.expectString("ArgoCD deploy key:")
+	c.acceptDefault()
+	c.expectString("Push key:")
+	c.acceptDefault()
+	c.expectString("Save the new ArgoCD deploy key as:")
+	c.acceptDefault()
+	c.expectString("Save the new push key as:")
 	c.acceptDefault()
 
-	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
-
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
-	c.sendLine(sshKeyPath)
-
+	// The summary shows the defaults local didn't ask about.
+	c.expectString("NetBird mesh:  no")
+	c.expectString("Risk scans:    no")
+	c.expectString("Tetragon:      no")
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
-	c.expectString("Do you want Obmondo support?")
-	c.send("y\r")
-
-	c.expectString("Obmondo mTLS cert path:")
-	c.sendLine(certPath)
-
-	c.expectString("Obmondo mTLS key path:")
-	c.sendLine(keyPath)
+	// The keys come last, after the config is written.
+	c.expectString("https://github.com/e2e/kubeaid-config/settings/keys/new")
+	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-argocd.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-argocd")
+	c.expectString("gh repo deploy-key add ~/.ssh/kubeaid-e2e-local-push.pub -R e2e/kubeaid-config -t kubeaid-e2e-local-push --allow-write")
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
 	general := readGeneratedFile(t, outputDir, "general.yaml")
+	secrets := readGeneratedFile(t, outputDir, "secrets.yaml")
 
-	// Cluster basics.
 	assert.Contains(t, general, "name: e2e-local")
 	assert.Contains(t, general, "type: workload")
-	assert.Contains(t, general, "dnsZone: mesh.example.com")
-	assert.Contains(t, general, "dns: netbird.vpn.example.com")
-
-	// Local provider specific details.
 	assert.Contains(t, general, "local: {}")
+	assert.Contains(t, general, "url: git@github.com:e2e/kubeaid-config.git")
+	assert.Contains(t, general, "useSSHAgent: false")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-local-push\n")
+	assert.Contains(t, general, "/.ssh/kubeaid-e2e-local-argocd\n")
 
-	// Fork / git details that must not be empty.
-	assert.Contains(t, general, "forkURLs:")
-	assert.Contains(t, general, "kubeaidConfig:")
-	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")
-	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
-	assert.Contains(t, general, "obmondo:")
-	assert.Contains(t, general, "monitoring: true")
-	assert.Contains(t, general, "certPath: "+certPath)
-	assert.Contains(t, general, "keyPath: "+keyPath)
+	// The defaults: no mesh, no Obmondo support, no security apps.
+	assert.NotContains(t, general, "netbird:")
+	assert.NotContains(t, general, "obmondo:")
+	assert.Contains(t, general, "vulnerabilityScanning: false")
+	assert.Contains(t, general, "runtimeDetection: false")
+	assert.Nil(t, parseSecretsConfig(t, secrets).NetBird)
 
-	// K8s version should be auto-detected.
 	var generalMap map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(general), &generalMap))
 	cluster, ok := generalMap["cluster"].(map[string]any)
@@ -218,18 +211,61 @@ func TestLocal_PromptFlow(t *testing.T) {
 	assert.NotEmpty(t, cluster["k8sVersion"], "k8sVersion should be auto-detected")
 }
 
-// TestLocal_PromptFlow_NetBirdDecline tests that a workload cluster can
-// decline the NetBird mesh join (the new default for a fresh run) and still
-// complete the rest of the flow — with no cluster.netbird block rendered at
-// all, and no NetBird operator token collected in secrets.yaml.
-func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
+// TestLocal_PromptFlow_ExistingKeys uses key files the operator already has.
+func TestLocal_PromptFlow_ExistingKeys(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
-	// Step 1 — Cluster basics group: provider + name (same group).
-	// Local is index 4 in the provider select.
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
+	c.expectString("Cloud provider:")
+	c.selectOption(4)
+	c.expectString("Cluster name:")
+	c.sendLine("e2e-local-keys")
+
+	// On the LAN. Ctrl+U clears the detected address, and the spaces a paste brings along are dropped.
+	c.expectString("Who should reach the cluster's API?")
+	c.selectOption(1)
+	c.expectString("LAN address of this machine:")
+	c.send("\x15")
+	c.sendLine(" kubeaid.lan  ")
+
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
+	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
+
+	c.expectString("Looks good?")
+	c.acceptDefault()
+
+	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
+
+	general := readGeneratedFile(t, outputDir, "general.yaml")
+	assert.Contains(t, general, "name: e2e-local-keys")
+	assert.Contains(t, general, "local:\n    lanAddress: \"kubeaid.lan\"")
+	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
+	assert.Contains(t, general, "privateKeyFilePath: "+pushKeyPath)
+}
+
+// The detected address only prefills the question: Ctrl+C before it's answered saves no lanAddress.
+func TestLocal_AbortAtAccessQuestionSavesNoLANAddress(t *testing.T) {
+	binary := buildTestBinary(t)
+	outputDir := t.TempDir()
+	c, cmd := newConsole(t, binary, outputDir)
+
+	// First the Kubernetes version, the same profiles for every provider.
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
@@ -237,92 +273,42 @@ func TestLocal_PromptFlow_NetBirdDecline(t *testing.T) {
 	c.selectOption(4)
 
 	c.expectString("Cluster name:")
-	c.sendLine("e2e-local-no-netbird")
+	c.sendLine("e2e-local-abort")
 
-	// Step 2 — NetBird mesh: decline. No Management URL / mesh domain /
-	// token form follows, and no cluster.netbird block should be rendered.
-	c.expectString("joining a NetBird mesh")
-	c.send("n\r")
+	c.expectString("Who should reach the cluster's API?")
+	c.abort()
 
-	// Step 3 — Local has no credential form.
-
-	// Security apps form: accept both defaults.
-	c.expectString("Enable risk exposure monitoring?")
-	c.acceptDefault()
-
-	c.expectString("Enable runtime detection?")
-	c.acceptDefault()
-
-	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
-
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
-	c.sendLine(sshKeyPath)
-
-	c.expectString("Looks good?")
-	c.acceptDefault()
-
-	c.expectString("Do you want Obmondo support?")
-	c.acceptDefault()
-
-	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
+	c.expectString("Save the answers entered so far")
+	c.send("y\r")
+	_ = cmd.Wait() // exits 130 after saving
 
 	general := readGeneratedFile(t, outputDir, "general.yaml")
-	secrets := readGeneratedFile(t, outputDir, "secrets.yaml")
-
-	// Cluster basics.
-	assert.Contains(t, general, "name: e2e-local-no-netbird")
-	assert.Contains(t, general, "type: workload")
-
-	// The decline must be authoritative: no cluster.netbird block, and
-	// specifically no dnsZone (--dns-domain) or Mgmt dns line.
-	assert.NotContains(t, general, "netbird:")
-	assert.NotContains(t, general, "dnsZone:")
-	assert.NotContains(t, general, "dns: netbird")
-
-	// Local provider specific details — rest of the flow completed normally.
-	assert.Contains(t, general, "local: {}")
-	assert.Contains(t, general, "forkURLs:")
-	assert.Contains(t, general, "kubeaidConfig:")
-	assert.Contains(t, general, "url: git@github.com:Obmondo/kubeaid-config.git")
-	assert.Contains(t, general, "privateKeyFilePath: "+sshKeyPath)
-
-	// K8s version should still be auto-detected.
-	var generalMap map[string]any
-	require.NoError(t, yaml.Unmarshal([]byte(general), &generalMap))
-	cluster, ok := generalMap["cluster"].(map[string]any)
-	require.True(t, ok)
-	assert.NotEmpty(t, cluster["k8sVersion"], "k8sVersion should be auto-detected")
-
-	// No NetBird operator token was collected: secrets.yaml has no netbird block.
-	secretsConfig := parseSecretsConfig(t, secrets)
-	assert.Nil(t, secretsConfig.NetBird)
-	assert.NotContains(t, secrets, "netbird:")
+	assert.Contains(t, general, "name: e2e-local-abort")
+	assert.NotContains(t, general, "lanAddress")
 }
 
 // TestAWS_PromptFlow tests the AWS provider prompt flow.
 func TestAWS_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
-	// Step 1 — Cluster basics: AWS is index 0.
+	// First the Kubernetes version, the same profiles for every provider.
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
+	// Cluster basics: AWS is index 0.
 	c.expectString("Cloud provider:")
 	c.selectOption(0)
 
 	c.expectString("Cluster name:")
 	c.sendLine("e2e-aws")
 
-	// Step 2 — NetBird mesh: workload clusters choose whether to join. Yes →
+	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
+
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
 	c.expectString("NetBird Management URL")
@@ -332,7 +318,7 @@ func TestAWS_PromptFlow(t *testing.T) {
 	c.expectString("service-user token")
 	c.sendLine("nbp_e2etoken")
 
-	// Step 3 — control-plane flavour select (before credentials). Default is
+	// Control-plane flavour select (before credentials). Default is
 	// the first option: self-managed.
 	c.expectString("Control plane:")
 	c.acceptDefault()
@@ -351,6 +337,8 @@ func TestAWS_PromptFlow(t *testing.T) {
 	// HA confirm is in the same credentials form, after the cred group.
 	c.expectString("Enable high availability")
 	c.acceptDefault()
+	c.expectString("EC2 key pair name:")
+	c.sendLine("e2e-nodes")
 
 	// Still inside the credentials step: AMI lookup runs here. If it fails
 	// (no network in CI), manual AMI inputs are shown — one for the control
@@ -370,22 +358,27 @@ func TestAWS_PromptFlow(t *testing.T) {
 	// Security apps form: accept both defaults.
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
-	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	// Git/SSH.
+	c.expectString("[6/7]")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
 
@@ -413,8 +406,7 @@ func TestAWS_PromptFlow(t *testing.T) {
 	assert.Contains(t, general, "bastionEnabled: true")
 	assert.Contains(t, general, "loadBalancerScheme: internet-facing")
 
-	keyName := strings.TrimSuffix(filepath.Base(sshKeyPath), filepath.Ext(sshKeyPath))
-	assert.Contains(t, general, "sshKeyName: "+keyName)
+	assert.Contains(t, general, "sshKeyName: e2e-nodes")
 
 	// AMI ID should always be set: auto-detected from Canonical or entered manually.
 	assert.Contains(t, general, "ami:")
@@ -443,22 +435,25 @@ func TestAWS_PromptFlow(t *testing.T) {
 func TestAzure_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
 	vmSSHPubPath, oidcKeyPath := setupAzureSelfManagedKeys(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
-	// Step 1 — Cluster basics: Azure is index 1.
+	// First the Kubernetes version, the same profiles for every provider.
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
+	// Cluster basics: Azure is index 1.
 	c.expectString("Cloud provider:")
 	c.selectOption(1)
 
 	c.expectString("Cluster name:")
 	c.sendLine("e2eazure")
 
-	// Step 2 — NetBird mesh: workload clusters choose whether to join. Yes →
+	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
+
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
 	c.expectString("NetBird Management URL")
@@ -468,7 +463,7 @@ func TestAzure_PromptFlow(t *testing.T) {
 	c.expectString("service-user token")
 	c.sendLine("nbp_e2etoken")
 
-	// Step 3 — control-plane flavour select (before credentials). Default is
+	// Control-plane flavour select (before credentials). Default is
 	// the first option: self-managed.
 	c.expectString("Control plane:")
 	c.acceptDefault()
@@ -502,18 +497,22 @@ func TestAzure_PromptFlow(t *testing.T) {
 	c.expectString("Enable risk exposure monitoring?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
-	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	// Git/SSH.
+	c.expectString("[6/7]")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	// The dummy deploy key is ed25519, which Azure VMs can't use — so the
 	// RSA VM login key fallback prompt appears after the Git/SSH step.
@@ -523,6 +522,7 @@ func TestAzure_PromptFlow(t *testing.T) {
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
 	c.acceptDefault()
 
@@ -580,13 +580,17 @@ func TestAzure_PromptFlow(t *testing.T) {
 func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	binary := buildTestBinary(t)
 	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
+	certPath := setupDummyCert(t)
+	keyPath := setupDummyTLSKey(t)
 	outputDir := t.TempDir()
 	c, cmd := newConsole(t, binary, outputDir)
 
-	// Step 1 — Cluster basics: Hetzner is index 2.
+	// First the Kubernetes version, the same profiles for every provider.
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
+	// Cluster basics: Hetzner is index 2.
 	c.expectString("Cloud provider:")
 	c.selectOption(2)
 
@@ -597,8 +601,10 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	c.expectString("What are you setting up?")
 	c.acceptDefault()
 
-	// Step 2 — NetBird mesh: workload clusters choose whether to join. Yes →
+	// NetBird mesh: workload clusters choose whether to join. Yes →
 	// collect the Management URL, mesh domain and operator service-user token.
+
+	c.expectString("[3/7]")
 	c.expectString("joining a NetBird mesh")
 	c.send("y\r")
 	c.expectString("NetBird Management URL")
@@ -608,7 +614,7 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	c.expectString("service-user token")
 	c.sendLine("nbp_e2etoken")
 
-	// Step 3 — Hetzner credentials form: mode + token + SSH key + HA.
+	// Hetzner credentials form: mode + token + SSH key + HA.
 	c.expectString("Mode:")
 	c.acceptDefault()
 
@@ -625,24 +631,33 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	c.expectString("Enable risk exposure monitoring?")
 	c.acceptDefault()
 
-	c.expectString("Enable runtime detection?")
+	c.expectString("Enable runtime detection (Tetragon)?")
 	c.acceptDefault()
 
-	// Step 4 — Git/SSH.
-	c.expectString("ArgoCD deploy key")
-	c.sendLine(sshKeyPath)
+	// Git/SSH.
+	c.expectString("[6/7]")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
 
-	c.expectString("KubeAid Config fork URL:")
-	c.acceptDefault()
-
-	c.expectString("Your SSH private key")
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
 	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
 
 	c.expectString("Looks good?")
 	c.acceptDefault()
 
+	c.expectString("[7/7]")
 	c.expectString("Do you want Obmondo support?")
-	c.acceptDefault()
+	c.send("y\r")
+	c.expectString("Obmondo mTLS cert path:")
+	c.sendLine(certPath)
+	c.expectString("Obmondo mTLS key path:")
+	c.sendLine(keyPath)
 
 	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
 
@@ -655,6 +670,9 @@ func TestHetznerHCloud_PromptFlow(t *testing.T) {
 	assert.Contains(t, general, "enableAuditLogging: false")
 	assert.Contains(t, general, "dnsZone: mesh.example.com")
 	assert.Contains(t, general, "dns: netbird.vpn.example.com")
+	assert.Contains(t, general, "monitoring: true")
+	assert.Contains(t, general, "certPath: "+certPath)
+	assert.Contains(t, general, "keyPath: "+keyPath)
 
 	// Git / forks.
 	assert.Contains(t, general, "sshUsername: git")
@@ -704,4 +722,117 @@ func parseSecretsConfig(t *testing.T, secrets string) configpkg.SecretsConfig {
 	var cfg configpkg.SecretsConfig
 	require.NoError(t, yaml.Unmarshal([]byte(secrets), &cfg))
 	return cfg
+}
+
+// TestBYOH_PromptFlow tests the BYOH provider prompt flow : the BYOH form, then hosts collected
+// with the generic bare-metal flow, then the kube-vip virtual IP.
+func TestBYOH_PromptFlow(t *testing.T) {
+	binary := buildTestBinary(t)
+	sshKeyPath := setupDummySSHKey(t)
+	pushKeyPath := setupPushKey(t)
+	outputDir := t.TempDir()
+	c, cmd := newConsole(t, binary, outputDir)
+
+	// First the Kubernetes version, the same profiles for every provider.
+	c.expectString("K8s version profile:")
+	c.acceptDefault()
+
+	// Cluster basics. BYOH is index 3 in the provider select.
+	c.expectString("Cloud provider:")
+	c.selectOption(3)
+
+	c.expectString("Cluster name:")
+	c.sendLine("e2e-byoh")
+
+	c.expectString("joining a NetBird mesh")
+	c.send("n\r")
+
+	// BYOH form : Ubuntu release (default 24.04), then this machine's address.
+	c.expectString("Ubuntu release on the hosts:")
+	c.acceptDefault()
+
+	c.expectString("This machine's address")
+	c.sendLine("192.0.2.1")
+
+	// With the registry reachable, the Kubernetes version is narrowed to the versions Platform9
+	// publishes a bundle for; offline, that question is skipped.
+	if c.expectAnyString("Kubernetes version:", "Control-plane host #1") == "Kubernetes version:" {
+		c.acceptDefault()
+		c.expectString("Control-plane host #1")
+	}
+
+	// Hosts : one control-plane host, one worker in the default "workers" group.
+	c.sendLine("192.0.2.10")
+
+	c.expectString("Add another control-plane host?")
+	c.acceptDefault()
+
+	c.expectString("Control plane configured")
+	c.acceptDefault()
+
+	c.expectString("Add a worker host?")
+	c.send("y\r")
+
+	c.expectString("Worker host #1")
+	c.sendLine("192.0.2.20")
+
+	c.expectString("Add another worker host?")
+	c.acceptDefault()
+
+	c.expectString("Worker node-group name:")
+	c.acceptDefault()
+
+	c.expectString("Workers configured")
+	c.acceptDefault()
+
+	// The virtual IP has no default : it must be a free address, not a host.
+	c.expectString("Control-plane virtual IP:")
+	c.sendLine("192.0.2.100")
+
+	c.expectString("Enable risk exposure monitoring?")
+	c.acceptDefault()
+
+	c.expectString("Enable runtime detection (Tetragon)?")
+	c.acceptDefault()
+
+	c.expectString("[6/7]")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+
+	c.expectString("ArgoCD deploy key:")
+	c.selectOption(1)
+	c.expectString("Push key:")
+	c.selectOption(1)
+	c.expectString("ArgoCD deploy key's private key file:")
+	c.sendLine(sshKeyPath)
+	c.expectString("Push key's private key file:")
+	c.sendLine(pushKeyPath)
+
+	c.expectString("Looks good?")
+	c.acceptDefault()
+
+	c.expectString("[7/7]")
+	c.expectString("Do you want Obmondo support?")
+	c.acceptDefault()
+
+	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
+
+	general := readGeneratedFile(t, outputDir, "general.yaml")
+
+	var generalConfig configpkg.GeneralConfig
+	//nolint:musttag // same as ParseConfigFiles.
+	require.NoError(t, yaml.Unmarshal([]byte(general), &generalConfig), general)
+
+	byohConfig := generalConfig.Cloud.BYOH
+	require.NotNil(t, byohConfig, general)
+	assert.Equal(t, "192.0.2.1", byohConfig.ManagementCluster.APIServerHost)
+	assert.Equal(t, "24.04", byohConfig.OS.Version)
+	assert.Equal(t, "192.0.2.100", byohConfig.ControlPlane.Endpoint.Host)
+	require.Len(t, byohConfig.ControlPlane.Hosts, 1)
+	assert.Equal(t, "192.0.2.10", byohConfig.ControlPlane.Hosts[0].Address)
+	require.Len(t, byohConfig.NodeGroups, 1)
+	assert.Equal(t, "workers", byohConfig.NodeGroups[0].Name)
+	require.Len(t, byohConfig.NodeGroups[0].Hosts, 1)
+	assert.Equal(t, "192.0.2.20", byohConfig.NodeGroups[0].Hosts[0].Address)
+	assert.Contains(t, general, "privateKeyFilePath: "+pushKeyPath)
 }

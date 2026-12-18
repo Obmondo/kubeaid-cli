@@ -21,7 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // ---- helpers -----------------------------------------------------------

@@ -27,9 +27,9 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 var (
@@ -71,7 +71,7 @@ func InstallSealedSecrets(ctx context.Context) error {
 		settings.RESTClientGetter(),
 		settings.Namespace(),
 		os.Getenv("HELM_DRIVER"),
-		func(_ string, _ ...any) {},
+		logHelmSDK,
 	)
 	if err != nil {
 		return fmt.Errorf("failed initializing helm action config: %w", err)
@@ -102,7 +102,7 @@ func ReinstallSealedSecrets(ctx context.Context) error {
 		settings.RESTClientGetter(),
 		settings.Namespace(),
 		os.Getenv("HELM_DRIVER"),
-		func(_ string, _ ...any) {},
+		logHelmSDK,
 	)
 	if err != nil {
 		return fmt.Errorf("failed initializing helm action config: %w", err)
@@ -128,6 +128,10 @@ func sealedSecretsHelmArgs() *HelmInstallArgs {
 					"sealed-secrets.fullnameOverride=%s", constants.SealedSecretsControllerName,
 				),
 				"backup=null",
+				// KubeAid's chart enables the ServiceMonitor, but its CRD only
+				// arrives later with kube-prometheus (via Argo CD), so creating it
+				// here fails the install. Argo CD re-enables it from KubeAid's values.
+				"sealed-secrets.metrics.serviceMonitor.enabled=false",
 			},
 		},
 	}
@@ -182,7 +186,7 @@ func GenerateSealedSecret(ctx context.Context, secretFilePath string) error {
 }
 
 // kubeaidHashHeaderPrefix is the leading-line marker we prepend to every
-// kubeaid-cli-generated SealedSecret YAML. The value after the prefix is
+// clusteraid-generated SealedSecret YAML. The value after the prefix is
 // the sha256 hex of the rendered plaintext input. SealIfPlaintextChanged
 // reads it on subsequent runs to short-circuit kubeseal regeneration when
 // the plaintext hasn't changed — kubeseal uses a fresh AES key + nonce
@@ -211,7 +215,7 @@ const kubeaidHashHeaderPrefix = "# kubeaid-sha256: "
 // transient half-written file the operator could trip over mid-bootstrap.
 //
 // The header is a YAML comment so the sealed-secrets-controller's
-// reconciler doesn't see it; it's purely a kubeaid-cli-side cache key
+// reconciler doesn't see it; it's purely a clusteraid-side cache key
 // that happens to live inside the sealed-secret artifact file.
 func SealIfPlaintextChanged(ctx context.Context,
 	destinationFilePath string,

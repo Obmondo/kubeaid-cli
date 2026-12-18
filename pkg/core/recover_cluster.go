@@ -5,34 +5,35 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	awsCloudProvider "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	awsServices "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	awsCloudProvider "github.com/Obmondo/clusteraid/pkg/cloud/aws"
+	awsServices "github.com/Obmondo/clusteraid/pkg/cloud/aws/services"
+	"github.com/Obmondo/clusteraid/pkg/cloud/azure"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 )
 
 func RecoverCluster(ctx context.Context, managementClusterName string, skipPRWorkflow bool) {
-	switch globals.CloudProviderName {
-	case constants.CloudProviderHetzner:
-	case constants.CloudProviderBareMetal:
-	case constants.CloudProviderLocal:
-		panic("unimplemented")
-
-	default:
-		assert.AssertNotNil(ctx,
-			config.ParsedGeneralConfig.Cloud.DisasterRecovery,
-			"disasterRecovery section in the config file, can't be empty",
-		)
+	if globals.CloudProviderName != constants.CloudProviderAWS &&
+		globals.CloudProviderName != constants.CloudProviderAzure {
+		stop(ctx, fmt.Sprintf("`cluster recover` doesn't support %s clusters: it restores from "+
+			"the disaster-recovery backups that clusteraid sets up only on AWS and Azure.",
+			globals.CloudProviderName,
+		))
+		return
+	}
+	if config.ParsedGeneralConfig.Cloud.DisasterRecovery == nil {
+		stop(ctx, "disasterRecovery section in the config file, can't be empty")
+		return
 	}
 
 	/*

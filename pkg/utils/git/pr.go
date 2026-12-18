@@ -17,11 +17,12 @@ import (
 	goGit "github.com/go-git/go-git/v5"
 	goGitConfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 // defaultBranchName is the fork's default branch (e.g. "main") — passed
@@ -146,7 +147,7 @@ func commitWithGPGRetry(ctx context.Context,
 		// Same Pause / save-cursor / Resume / restore-cursor dance as
 		// WaitUntilPRMerged so the spinner can't clobber the prompt
 		// and the whole block disappears cleanly on retry success.
-		bar.Pause()
+		bar.PauseForInput()
 		fmt.Fprint(os.Stderr, "\033[s")
 		fmt.Fprintln(os.Stderr, renderGPGRetryBox(err))
 		fmt.Fprint(os.Stderr, "> ")
@@ -197,7 +198,7 @@ func renderGPGRetryBox(err error) string {
 //
 // The operator sees the PR URL (printed by AddCommitAndPushChanges
 // before this is called), goes to their forge, merges, comes back, and
-// presses ENTER. We then do ONE fetch + ONE commit-presence check to
+// presses ENTER. We then do ONE fetch + ONE merge check to
 // verify the merge actually happened — if it didn't (operator pressed
 // ENTER too early, or merged the wrong branch), we say so and prompt
 // again.
@@ -233,7 +234,7 @@ func WaitUntilPRMerged(ctx context.Context,
 		// spinner line; on success we restore-and-clear there to make
 		// the whole prompt block disappear (auto-hide, same shape as
 		// the YubiKey-touch erase).
-		bar.Pause()
+		bar.PauseForInput()
 		fmt.Fprint(os.Stderr, "\033[s")
 		fmt.Fprintln(os.Stderr, renderPRMergeBox(prURL))
 		fmt.Fprint(os.Stderr, "> ")
@@ -260,7 +261,7 @@ func WaitUntilPRMerged(ctx context.Context,
 		// can't-update on the now-stale feature-branch ref made go-git
 		// flag the WHOLE fetch as failed with "some refs were not
 		// updated", even though refs/heads/<defaultBranch> updated fine.
-		// Net effect: the operator merges the PR, kubeaid-cli kills
+		// Net effect: the operator merges the PR, clusteraid kills
 		// itself one second later. The targeted refspec sidesteps this:
 		// we only need the default branch ref to check commit presence,
 		// not anything else.
@@ -286,7 +287,9 @@ func WaitUntilPRMerged(ctx context.Context,
 		)
 		assert.AssertErrNil(ctx, err, "Failed to get default branch ref")
 
-		if isCommitPresentInBranch(repo, commitHash, defaultBranchRef.Hash()) {
+		merged, err := isCommitMergedIntoBranch(repo, commitHash, defaultBranchRef.Hash())
+		assert.AssertErrNil(ctx, err, "Failed checking whether the PR is merged")
+		if merged {
 			slog.InfoContext(ctx, "Confirmed PR merged")
 			return
 		}
@@ -337,6 +340,74 @@ func isCommitPresentInBranch(repo *goGit.Repository, commitHash, branchHash plum
 	return false
 }
 
+// isCommitMergedIntoBranch reports whether branchHash holds commitHash's changes: the commit itself
+// or, after a squash or rebase merge, the same content at every path it changed, deletions included.
+func isCommitMergedIntoBranch(repo *goGit.Repository, commitHash, branchHash plumbing.Hash) (bool, error) {
+	if isCommitPresentInBranch(repo, commitHash, branchHash) {
+		return true, nil
+	}
+
+	commit, err := repo.CommitObject(commitHash)
+	if err != nil {
+		return false, err
+	}
+	commitTree, err := commit.Tree()
+	if err != nil {
+		return false, err
+	}
+
+	// A root commit is diffed against the empty tree, which DiffTree takes as nil.
+	var parentTree *object.Tree
+	if commit.NumParents() > 0 {
+		parent, err := commit.Parent(0)
+		if err != nil {
+			return false, err
+		}
+		parentTree, err = parent.Tree()
+		if err != nil {
+			return false, err
+		}
+	}
+
+	// DiffTree skips rename detection, so a rename's old path is checked as a deletion.
+	changes, err := object.DiffTree(parentTree, commitTree)
+	if err != nil {
+		return false, err
+	}
+
+	branchCommit, err := repo.CommitObject(branchHash)
+	if err != nil {
+		return false, err
+	}
+	branchTree, err := branchCommit.Tree()
+	if err != nil {
+		return false, err
+	}
+
+	for _, change := range changes {
+		// To is empty when the commit deleted the path.
+		deleted := change.To.Name == ""
+		path := change.To.Name
+		if deleted {
+			path = change.From.Name
+		}
+
+		file, err := branchTree.File(path)
+		switch {
+		case errors.Is(err, object.ErrFileNotFound):
+			if !deleted {
+				return false, nil
+			}
+		case err != nil:
+			return false, err
+		case deleted || file.Hash != change.To.TreeEntry.Hash || file.Mode != change.To.TreeEntry.Mode:
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
 // renderPRMergeBox lays the PR-merge prompt out as a lipgloss bordered
 // box with the same rounded-border style as the K8s profile picker and
 // DNS-wait table — keeps the operator-facing surfaces visually
@@ -368,7 +439,7 @@ func renderPRMergeBox(prURL string) string {
 
 	content := lipgloss.JoinVertical(
 		lipgloss.Left,
-		headerStyle.Render("Open and merge in your browser:"),
+		headerStyle.Render("Open this link, create the pull request, then merge it:"),
 		urlStyle.Render(prURL),
 		"",
 		hintStyle.Render("Press ENTER once merged  •  Ctrl+C to abort"),

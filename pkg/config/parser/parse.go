@@ -17,14 +17,16 @@ import (
 	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/util/version"
 
-	awsCloudProvider "github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
+	awsCloudProvider "github.com/Obmondo/clusteraid/pkg/cloud/aws"
+	"github.com/Obmondo/clusteraid/pkg/cloud/azure"
+	"github.com/Obmondo/clusteraid/pkg/cloud/byoh"
+	"github.com/Obmondo/clusteraid/pkg/cloud/hetzner"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/failure"
+	"github.com/Obmondo/clusteraid/pkg/utils/git"
 )
 
 // ConfigFilesExist checks whether both general.yaml and secrets.yaml exist at the given path.
@@ -58,6 +60,11 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 		// Set globals.CloudProviderName by detecting the underlying cloud-provider being used.
 		detectCloudProviderName()
 
+		// Before defaults.Set, so an unset per-group zfs.size inherits the top-level one, not 220.
+		hydrateHetznerZFSSizes()
+		// Same for a BYOH host's ssh.port, which would otherwise default to 22.
+		hydrateBYOHSSHPorts()
+
 		// Set defaults.
 		err = defaults.Set(config.ParsedGeneralConfig)
 		assert.AssertErrNil(ctx, err, "Failed setting defaults for parsed general config")
@@ -74,9 +81,9 @@ func ParseConfigFiles(ctx context.Context, configsDirectory string) {
 		// This will later come handy in a lot of places.
 		// Both URLs are required by the config schema (validate:"required").
 		forks.KubeaidFork.ParsedURL, err = git.ParseURL(forks.KubeaidFork.URL)
-		assert.AssertErrNil(ctx, err, "Failed parsing KubeAid fork URL")
+		assert.AssertErrNil(ctx, err, "Failed parsing the KubeAid repo URL")
 		forks.KubeaidConfigFork.ParsedURL, err = git.ParseURL(forks.KubeaidConfigFork.URL)
-		assert.AssertErrNil(ctx, err, "Failed parsing KubeAid Config fork URL")
+		assert.AssertErrNil(ctx, err, "Failed parsing the kubeaid-config repo URL")
 
 		// When the user has provided a custom CA certificate path,
 		// read and store the custom CA certificate in config.
@@ -240,12 +247,15 @@ func detectCloudProviderName() {
 	case config.ParsedGeneralConfig.Cloud.BareMetal != nil:
 		globals.CloudProviderName = constants.CloudProviderBareMetal
 
+	case config.ParsedGeneralConfig.Cloud.BYOH != nil:
+		globals.CloudProviderName = constants.CloudProviderBYOH
+
 	case config.ParsedGeneralConfig.Cloud.Local != nil:
 		globals.CloudProviderName = constants.CloudProviderLocal
 
 	default:
 		slog.Error("No cloud-provider specific details provided")
-		os.Exit(1)
+		failure.Exit()
 	}
 }
 
@@ -264,6 +274,9 @@ func setCloudProvider(ctx context.Context) {
 
 	case constants.CloudProviderHetzner:
 		globals.CloudProvider = hetzner.NewHetznerCloudProvider()
+
+	case constants.CloudProviderBYOH:
+		globals.CloudProvider = byoh.NewBYOHCloudProvider()
 	}
 }
 
@@ -324,6 +337,49 @@ func hydrateCABundle(ctx context.Context) {
 	config.ParsedGeneralConfig.Git.CABundle = caBundle
 }
 
+// hydrateHetznerZFSSizes fills every unset bare-metal zfs.size: the top-level one with the
+// built-in default, each control-plane / node-group entry with the top-level one.
+// Done here, not via the default tag: a tag can't make a group inherit the top-level size.
+func hydrateHetznerZFSSizes() {
+	hetznerConfig := config.ParsedGeneralConfig.Cloud.Hetzner
+	if hetznerConfig == nil || hetznerConfig.BareMetal == nil {
+		return
+	}
+
+	if hetznerConfig.BareMetal.ZFS.Size == 0 {
+		hetznerConfig.BareMetal.ZFS.Size = constants.ZFSPoolDefaultSize
+	}
+	size := hetznerConfig.BareMetal.ZFS.Size
+
+	controlPlane := hetznerConfig.ControlPlane.BareMetal
+	if controlPlane != nil && controlPlane.ZFS.Size == 0 {
+		controlPlane.ZFS.Size = size
+	}
+
+	for _, nodeGroup := range hetznerConfig.NodeGroups.BareMetal {
+		if nodeGroup == nil || nodeGroup.ZFS.Size != 0 {
+			continue
+		}
+		nodeGroup.ZFS.Size = size
+	}
+}
+
+func hydrateBYOHSSHPorts() {
+	byohConfig := config.ParsedGeneralConfig.Cloud.BYOH
+	if byohConfig == nil {
+		return
+	}
+	hosts := append([]*config.BYOHHost{}, byohConfig.ControlPlane.Hosts...)
+	for _, nodeGroup := range byohConfig.NodeGroups {
+		hosts = append(hosts, nodeGroup.Hosts...)
+	}
+	for _, h := range hosts {
+		if h != nil && h.SSH != nil && h.SSH.Port == 0 {
+			h.SSH.Port = byohConfig.SSH.Port
+		}
+	}
+}
+
 // For each node-group, fills up the cpu and memory (fetched using the corresponding cloud SDK) of
 // the corresponding VM type being used.
 func hydrateVMSpecs(ctx context.Context) {
@@ -373,8 +429,7 @@ func hydrateVMSpecs(ctx context.Context) {
 			hetznerConfig.NodeGroups.HCloud[i].RootVolumeSize = *machineSpecs.RootVolumeSize
 		}
 
-	case constants.CloudProviderBareMetal:
-	case constants.CloudProviderLocal:
+	case constants.CloudProviderBareMetal, constants.CloudProviderBYOH, constants.CloudProviderLocal:
 		return
 
 	default:

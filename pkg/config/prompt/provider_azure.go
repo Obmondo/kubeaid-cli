@@ -17,6 +17,8 @@ import (
 
 	"github.com/charmbracelet/huh"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 const (
@@ -70,7 +72,7 @@ func rsaPublicKeyFromPrivateKeyFile(path string) string {
 	if path == "" {
 		return ""
 	}
-	contents, err := os.ReadFile(path)
+	contents, err := os.ReadFile(expandTilde(path))
 	if err != nil {
 		return ""
 	}
@@ -105,14 +107,14 @@ func (p *azurePrompter) postProcess(cfg *PromptedConfig) error {
 	}
 
 	sshPublicKeyPath := defaultAzureSSHPublicKeyPath
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("VM SSH public key file (RSA):").
 				Description("Provisioned onto every VM. Azure only accepts RSA keys,\nand the deploy key isn't one — point at an RSA public key.").
 				Value(&sshPublicKeyPath).
 				Validate(validateRSAPublicKeyFile),
-		).Title("Azure VM SSH key").Description("Step 4/4 (cont.)"),
+		).Title("Azure VM SSH key").Description(docsLink("reference/config-reference.md#azureconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -268,7 +270,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 	// replica choice (Azure runs the control plane), no storage account (it
 	// only hosts the self-managed workload-identity OIDC provider), and no
 	// SSH / OIDC-issuer keys.
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[bool]().
 				Title("Control plane:").
@@ -277,7 +279,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 					huh.NewOption("AKS (managed by Azure)", true),
 				).
 				Value(&cfg.AzureAKS),
-		).Title("Azure control plane").Description("Step 3/4"),
+		).Title("Azure control plane").Description(docsLink("reference/config-reference.md#azureconfig")),
 	).Run(); err != nil {
 		return err
 	}
@@ -313,7 +315,7 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 	)
 
 	selfManagedGroup := huh.NewGroup(
-		huh.NewConfirm().
+		ui.NewConfirm().
 			Title("Enable high availability for the control plane?").
 			Value(&haChoice),
 		huh.NewInput().
@@ -326,8 +328,8 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 		return cfg.AzureAKS
 	})
 
-	err := huh.NewForm(
-		credGroup.Title("Azure credentials").Description("Step 3/4 (cont.)"),
+	err := ui.NewForm(
+		credGroup.Title("Azure credentials").Description(docsLink("reference/config-reference.md#azureconfig")),
 		selfManagedGroup,
 	).Run()
 	if err != nil {
@@ -363,14 +365,14 @@ func (p *azurePrompter) RunCredentialsForm(cfg *PromptedConfig, _ *autoDetectedC
 		cfg.AzurePrincipalID = principalID
 	}
 	if cfg.AzurePrincipalID == "" {
-		if err := huh.NewForm(
+		if err := ui.NewForm(
 			huh.NewGroup(
 				huh.NewInput().
 					Title("AAD service principal object ID:").
 					Description("az ad sp show --id <client-id> --query id -o tsv").
 					Value(&cfg.AzurePrincipalID).
 					Validate(nonEmpty),
-			).Title("Azure AAD application").Description("Step 3/4 (cont.)"),
+			).Title("Azure AAD application").Description(docsLink("reference/config-reference.md#azureconfig")),
 		).Run(); err != nil {
 			return err
 		}

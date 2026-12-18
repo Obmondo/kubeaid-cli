@@ -1,5 +1,7 @@
 .direnv/
 .devenv/
+result
+result-*
 
 build
 

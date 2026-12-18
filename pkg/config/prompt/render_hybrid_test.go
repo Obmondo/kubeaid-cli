@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // TestRenderHetznerHybridVPN locks in the previously-broken hybrid
@@ -33,6 +33,7 @@ func TestRenderHetznerHybridVPN(t *testing.T) {
 	cfg := &PromptedConfig{
 		SSHUsername:          "git",
 		UseSSHAgent:          true,
+		HetznerUseSSHAgent:   true,
 		KubeaidForkURL:       "https://github.com/Obmondo/kubeaid.git",
 		KubeaidVersion:       "29.0.9",
 		KubeaidConfigForkURL: "git@github.com:acme/kubeaid-config.git",

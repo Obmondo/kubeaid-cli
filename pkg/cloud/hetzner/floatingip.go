@@ -102,7 +102,7 @@ func coturnFloatingIPName(clusterName string) string {
 	return fmt.Sprintf("%s-coturn", clusterName)
 }
 
-// coturnFloatingIPOwnershipLabel tags the Floating IP as kubeaid-cli-owned
+// coturnFloatingIPOwnershipLabel tags the Floating IP as clusteraid-owned
 // for the given cluster, mirroring the control-plane LB ownership label.
 func coturnFloatingIPOwnershipLabel(clusterName string) string {
 	return fmt.Sprintf("caph-cluster-%s", clusterName)

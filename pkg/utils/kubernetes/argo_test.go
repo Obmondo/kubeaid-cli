@@ -32,8 +32,8 @@ import (
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	repoApiclient "github.com/argoproj/argo-cd/v3/reposerver/apiclient"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 type fakeArgoCDAppClient struct {
@@ -1378,7 +1378,7 @@ func TestRootAppReadyForChildSyncRespectsExpected(t *testing.T) {
 // re-run-after-partial-failure trip ArgoCD's "role already exists"
 // validation and wedged every subsequent bootstrap attempt. Replacing
 // in-place by name also lets us pick up policy/description changes in
-// newer kubeaid-cli releases without operator surgery.
+// newer clusteraid releases without operator surgery.
 func TestUpsertProjectRole(t *testing.T) {
 	role := func(name, description string) argoCDV1Alpha1.ProjectRole {
 		return argoCDV1Alpha1.ProjectRole{Name: name, Description: description}
@@ -1421,4 +1421,23 @@ func TestUpsertProjectRole(t *testing.T) {
 			assert.Len(t, got, tc.wantLen)
 		})
 	}
+}
+
+// The remaining-apps loop visits root and sealed-secrets again. They're re-checked, but recorded as
+// already reported, so bootstrap doesn't list them as synced a second time.
+func TestSyncAllArgoCDAppsReportsEachAppOnce(t *testing.T) {
+	fakeClient := &fakeArgoCDAppClient{
+		listResponse: &argoCDV1Alpha1.ApplicationList{Items: []argoCDV1Alpha1.Application{
+			{ObjectMeta: metaV1.ObjectMeta{Name: constants.ArgoCDAppRoot}},
+			{ObjectMeta: metaV1.ObjectMeta{Name: constants.ArgoCDAppSealedSecrets}},
+			{ObjectMeta: metaV1.ObjectMeta{Name: "app-a"}},
+		}},
+		getResponses: []fakeGetResponse{{app: syncedApp(), err: nil}},
+	}
+	mgr := NewArgoCDAppManager(fakeClient, nil)
+
+	require.NoError(t, mgr.syncAllArgoCDApps(context.Background(), true, nil))
+	assert.Equal(t, map[string]bool{
+		constants.ArgoCDAppRoot: true, constants.ArgoCDAppSealedSecrets: true, "app-a": true,
+	}, mgr.reported)
 }

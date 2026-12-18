@@ -4,7 +4,7 @@
 package config
 
 import (
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 // The predicates below answer "what shape is this cluster" from the parsed
@@ -33,7 +33,7 @@ func AKSEnabled() bool {
 
 // ManagedControlPlaneEnabled reports whether the cloud provider owns the
 // control plane (EKS or AKS). Such clusters have no control-plane Machines or
-// Nodes, no KubeadmControlPlane, and get their CNI installed by kubeaid-cli
+// Nodes, no KubeadmControlPlane, and get their CNI installed by clusteraid
 // itself instead of a postKubeadm hook.
 func ManagedControlPlaneEnabled() bool {
 	return EKSEnabled() || AKSEnabled()
@@ -79,7 +79,7 @@ func CoturnFloatingIPEnabled() bool {
 
 // HCloudSingleNodePublic reports whether this is the single-node public
 // control-plane topology: pure-HCloud, one CP replica, no HCloud worker
-// node-groups — any cluster.type. kubeaid-cli then skips the NAT gateway +
+// node-groups — any cluster.type. clusteraid then skips the NAT gateway +
 // control-plane LB and puts the lone node on a public IPv4, reached via the
 // operator's api DNS name. Excluded: hybrid (private network to bare-metal
 // workers) and workloads behind an existing VPN (hcloudVPNCluster set) — both
@@ -108,7 +108,7 @@ func VPNClusterEnabled() bool {
 	return cluster.Type == constants.ClusterTypeVPN && cluster.Keycloak != nil
 }
 
-// ManagedKeycloakEnabled reports whether kubeaid-cli installs Keycloak itself
+// ManagedKeycloakEnabled reports whether clusteraid installs Keycloak itself
 // (the keycloakx app, keycloak-admin SealedSecret, realm reconciler): a VPN
 // cluster with keycloak.mode=managed. Nil-safe; workload clusters: false.
 func ManagedKeycloakEnabled() bool {
@@ -164,7 +164,7 @@ func HetznerBareMetalWorkerNodeCount() int {
 	return count
 }
 
-// RookCephEnabled reports whether kubeaid-cli should deploy Rook Ceph: only on
+// RookCephEnabled reports whether clusteraid should deploy Rook Ceph: only on
 // Hetzner bare-metal, and only once there are at least
 // constants.RookCephMinNodes bare-metal worker nodes able to host it. The
 // shipped CephCluster can't become healthy on fewer hosts (see
@@ -211,4 +211,33 @@ func VulnerabilityScanningEnabled() bool {
 // RuntimeDetectionEnabled reports whether to render the tetragon App.
 func RuntimeDetectionEnabled() bool {
 	return ParsedGeneralConfig.Cluster.Security.RuntimeDetection
+}
+
+// InstallsKubernetes reports whether BYOH installs Kubernetes on the hosts from Platform9's
+// bundles (the default), as opposed to using what a golden image already has.
+func (c *BYOHConfig) InstallsKubernetes() bool {
+	return c.InstallKubernetes == nil || *c.InstallKubernetes
+}
+
+// DesiredReplicas is the number of control-plane nodes : replicas, or one per host.
+func (c *BYOHControlPlane) DesiredReplicas() uint {
+	if c.Replicas != nil {
+		return *c.Replicas
+	}
+	return uint(len(c.Hosts))
+}
+
+// DesiredReplicas is the number of workers in the node group : replicas, or one per host.
+func (n *BYOHNodeGroup) DesiredReplicas() uint {
+	if n.Replicas != nil {
+		return *n.Replicas
+	}
+	return uint(len(n.Hosts))
+}
+
+// HasSpareHost reports whether the node group lists more hosts than it runs nodes : then a rollout
+// adds each new node on a spare host before removing an old one, instead of replacing nodes in
+// place.
+func (n *BYOHNodeGroup) HasSpareHost() bool {
+	return uint(len(n.Hosts)) > n.DesiredReplicas()
 }

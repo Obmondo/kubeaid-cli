@@ -86,7 +86,7 @@ var commonGitHosts = map[string]bool{
 	"bitbucket.org":     true,
 }
 
-// populateGitKnownHosts walks the kubeaid + kubeaid-config fork
+// populateGitKnownHosts walks the kubeaid + kubeaid-config repo
 // URLs the operator just supplied, runs ssh-keyscan on any
 // SSH-form URL whose host isn't already covered by the embedded
 // known_hosts, and appends the captured lines to cfg.GitKnownHosts

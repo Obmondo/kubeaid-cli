@@ -20,9 +20,10 @@ import (
 	"github.com/go-resty/resty/v2"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // runHetznerBareMetalForm collects bare-metal config in three phases:
@@ -86,7 +87,7 @@ const (
 func runBareMetalPhase(cfg *PromptedConfig, sess *bareMetalSession, p bmPhase, cpCount int) (bmPhase, error) {
 	switch p { //nolint:exhaustive // bmPhaseDone is the loop terminator; never passed in.
 	case bmPhaseVSwitch:
-		// kubeaid-cli's pure-BM path currently skips CreateVSwitch
+		// clusteraid's pure-BM path currently skips CreateVSwitch
 		// (prerequisite_infrastructure.go:44 early-returns); the
 		// config block is rendered so operators have a single
 		// source of truth for their network plumbing, and so a
@@ -163,9 +164,9 @@ func runBareMetalPhase(cfg *PromptedConfig, sess *bareMetalSession, p bmPhase, c
 // option; (goBack=false, nil) on Continue.
 func promptPhaseTransition(title, continueLabel, backLabel string) (bool, error) {
 	cont := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(title).
 				Affirmative(continueLabel).
 				Negative(backLabel).
@@ -181,7 +182,7 @@ func promptPhaseTransition(title, continueLabel, backLabel string) (bool, error)
 // runHetznerHybridBareMetalForm collects the bare-metal half of a
 // hybrid cluster — HCloud control-plane sized by the existing
 // HA / machineType form, plus a bare-metal worker node group that
-// joins the HCloud Network via a kubeaid-cli-created vSwitch.
+// joins the HCloud Network via a clusteraid-created vSwitch.
 //
 // Phases:
 //
@@ -355,7 +356,7 @@ func validateRobotCredentials(cfg *PromptedConfig) func(string) error {
 	}
 }
 
-// promptVSwitchConfig collects the vSwitch resource details kubeaid-cli
+// promptVSwitchConfig collects the vSwitch resource details clusteraid
 // passes to CreateVSwitch.
 //
 // The account's existing vSwitches are read from Robot first, so the
@@ -393,7 +394,7 @@ func promptVSwitchConfig(cfg *PromptedConfig) error {
 	// Reusing an existing vSwitch — Robot already told us its name and
 	// VLAN ID, so the subnet is the only open question left.
 	if reuse {
-		return huh.NewForm(
+		return ui.NewForm(
 			huh.NewGroup(subnetField).
 				Title("Hetzner Bare Metal — vSwitch network").
 				Description(fmt.Sprintf(
@@ -403,11 +404,11 @@ func promptVSwitchConfig(cfg *PromptedConfig) error {
 		).Run()
 	}
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("vSwitch name:").
-				Description("Hetzner Robot identifier — kubeaid-cli creates the vSwitch if not already present, or reuses one matching this name + VLAN ID.").
+				Description("Hetzner Robot identifier — clusteraid creates the vSwitch if not already present, or reuses one matching this name + VLAN ID.").
 				Value(&cfg.HetznerVSwitchName).
 				Validate(nonEmpty),
 			huh.NewInput().
@@ -459,7 +460,7 @@ func promptVSwitchReuse(cfg *PromptedConfig, existing []robotVSwitch) (bool, err
 		}
 	}
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("vSwitch:").
@@ -645,7 +646,7 @@ func addServerLoop(
 				Suggestions(sess.knownIDs)
 		}
 
-		if err := huh.NewForm(
+		if err := ui.NewForm(
 			huh.NewGroup(
 				idInput,
 				huh.NewInput().
@@ -809,12 +810,12 @@ const (
 
 func promptLookupFailureAction(id string, lookupErr error) (lookupAction, error) {
 	retry := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title(fmt.Sprintf("Robot rejected server %s", id)).
 				Description(lookupErr.Error()),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("What now?").
 				Affirmative("Edit and retry").
 				Negative("Cancel bare-metal setup").
@@ -850,12 +851,12 @@ func promptStatusGuard(id string, info *robotServerInfo) (lookupAction, error) {
 	}
 
 	useAnyway := false
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Heads-up — Robot status check").
 				Description(reason+"\nUse it anyway only if you know this is the right box (e.g. it just rebooted)."),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Use this server?").
 				Affirmative("No, pick a different one").
 				Negative("Yes, use it anyway").
@@ -886,12 +887,12 @@ func confirmAcceptedServer(
 	}
 
 	keep := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title(fmt.Sprintf("Server %s confirmed by Robot", id)).
 				Description(desc),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(fmt.Sprintf("Add this server to the %s set?", r.label())).
 				Affirmative("Yes, add it").
 				Negative("No, retype").
@@ -908,9 +909,9 @@ func promptAddAnother(cfg *PromptedConfig, r role) (bool, error) {
 		count = len(cfg.HetznerBMNodeGroupServerIDs)
 	}
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(fmt.Sprintf("Add another %s server?", r.label())).
 				Description(fmt.Sprintf("So far: %d %s server(s).", count, r.label())).
 				Affirmative(fmt.Sprintf("Yes, add %s #%d", r.label(), count+1)).
@@ -964,7 +965,7 @@ func promptWorkerNodeGroupName(cfg *PromptedConfig) error {
 	if cfg.HetznerBMNodeGroupName == "" {
 		cfg.HetznerBMNodeGroupName = defaultWorkerNodeGroupName
 	}
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Worker node-group name:").
@@ -991,11 +992,11 @@ func promptBareMetalEndpoint(cfg *PromptedConfig) error {
 		cfg.HetznerBMEndpointIsFailoverIP = true
 	}
 
-	return huh.NewForm(
+	return ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Is the kube-apiserver endpoint a Hetzner Failover IP?").
-				Description("Recommended for HA — kubeaid-cli switches it to the active control-plane node during bootstrap.").
+				Description("Recommended for HA — clusteraid switches it to the active control-plane node during bootstrap.").
 				Affirmative("Yes — Failover IP").
 				Negative("No — use a CP node's main IP").
 				Value(&cfg.HetznerBMEndpointIsFailoverIP),
@@ -1139,7 +1140,7 @@ func capitalize(s string) string {
 // onto the Robot server-ID field. Runs the format check first
 // (numeric, non-blank — its error message points at the obvious
 // fix) and then rejects IDs already added elsewhere in the
-// bare-metal flow. kubeaid-cli's bootstrap can't provision the
+// bare-metal flow. clusteraid's bootstrap can't provision the
 // same Robot server twice, and catching it inline puts the error
 // right under the field where the operator typed it.
 func validateBMServerID(cfg *PromptedConfig) func(string) error {

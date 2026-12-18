@@ -4,11 +4,12 @@ velero:
   {{- if .AWSConfig }}
   configuration:
     extraEnvVars:
-      AWS_CLUSTER_NAME: {{ .ClusterConfig.Name }}
+      - name: AWS_CLUSTER_NAME
+        value: {{ .ClusterConfig.Name }}
     backupStorageLocation:
       - name: default
         provider: aws
-        bucket: {{ .AWSConfig.DisasterRecovery.VeleroBackupsBucketName }}
+        bucket: {{ .DisasterRecoveryConfig.VeleroBackupsBucketName }}
         config:
           region: {{ .AWSConfig.Region }}
     volumeSnapshotLocation:
@@ -17,13 +18,8 @@ velero:
         config:
           region: {{ .AWSConfig.Region }}
     features: EnableCSI
-  initContainers:
-    - name: velero-velero-plugin-for-aws
-      image: velero/velero-plugin-for-aws:v1.7.1
-      imagePullPolicy: IfNotPresent
-      volumeMounts:
-        - mountPath: /target
-          name: plugins
+  credentials:
+    useSecret: false
   podAnnotations:
     iam.amazonaws.com/role: arn:aws:iam::{{ .AWSAccountID }}:role/{{ .ClusterConfig.Name }}/velero-{{ .ClusterConfig.Name }}
     cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
@@ -60,13 +56,6 @@ velero:
         AZURE_SUBSCRIPTION_ID={{ .AzureConfig.SubscriptionID }}
         AZURE_RESOURCE_GROUP={{ .ClusterConfig.Name }}
         AZURE_CLOUD_NAME=AzurePublicCloud
-  initContainers:
-    - name: velero-plugin-for-azure
-      image: velero/velero-plugin-for-microsoft-azure:v1.10.1
-      imagePullPolicy: IfNotPresent
-      volumeMounts:
-        - mountPath: /target
-          name: plugins
   podAnnotations:
     cluster-autoscaler.kubernetes.io/safe-to-evict: "true"
   podLabels:

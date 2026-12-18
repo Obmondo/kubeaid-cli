@@ -61,7 +61,7 @@ cloud:
       # world-public; 6443 is reachable only from the node public IPs, not the
       # world. allowPublic is a legacy no-op (ignored, warns if set) — set extra
       # world ports via the cilium chart's hostNetworkPolicy.publicPorts. See
-      # docs/hetzner-bare-metal-network-surface.md.
+      # docs/architecture/hetzner-bare-metal-network-surface.md.
       firewall:
         enabled: true
         allowSshFrom: []
@@ -79,6 +79,9 @@ cloud:
     nodeGroups:
       hcloud:
         - name: cloud-workers
+          labels:
+            node-role.kubernetes.io/cloud-workers: ""
+            node.cluster.x-k8s.io/nodegroup: cloud-workers
           machineType: cpx31
           minSize: 2
           maxSize: 2
@@ -86,6 +89,9 @@ cloud:
           memory: 8
       bareMetal:
         - name: workers
+          labels:
+            node-role.kubernetes.io/workers: ""
+            node.cluster.x-k8s.io/nodegroup: workers
           bareMetalHosts:
             # Robot main IP: 5.5.5.10
             - serverID: "1234570"

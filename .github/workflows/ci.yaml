@@ -36,11 +36,44 @@ jobs:
 
           cog check "${BASE_SHA}..${HEAD_SHA}"
 
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # Betterleaks is the successor to gitleaks, from the same maintainers;
+      # gitleaks now only gets security fixes. Pinned to v1: v2 drops --log-opts.
+      - name: Install betterleaks
+        env:
+          BETTERLEAKS_VERSION: "1.10.1"
+          # sha256 of betterleaks_1.10.1_linux_x64.tar.gz, from the release's checksums.txt.
+          BETTERLEAKS_SHA256: "c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e"
+        run: |
+          set -euo pipefail
+          archive="betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "/tmp/${archive}" \
+            "https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/${archive}"
+          echo "${BETTERLEAKS_SHA256}  /tmp/${archive}" | sha256sum -c -
+          tar -xzf "/tmp/${archive}" -C /tmp betterleaks
+
+      # Scans every commit in the PR, so a secret added and then removed again
+      # within the PR is still caught. Uses the rules in .betterleaks.toml.
+      - name: Scan the pull request's commits for secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          /tmp/betterleaks git --no-banner --redact --config .betterleaks.toml \
+            --log-opts="${BASE_SHA}..${HEAD_SHA}" .
+
   golangci-lint:
     runs-on: ubuntu-latest
     needs: [go-build]
     container:
-      image: golang:1.26.5-bookworm
+      image: golang:1.26.12-bookworm
     env:
       GOCACHE: /root/.cache/go-build
       GOMODCACHE: /go/pkg/mod
@@ -57,7 +90,7 @@ jobs:
           path: |
             /go/pkg/mod
             /root/.cache/go-build
-          key: go-Linux-1.26.5-${{ hashFiles('go.sum') }}
+          key: go-Linux-1.26.12-${{ hashFiles('go.sum') }}
 
       - name: Golang CI lint
         uses: golangci/golangci-lint-action@v9
@@ -69,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [go-build]
     container:
-      image: golang:1.26.5-bookworm
+      image: golang:1.26.12-bookworm
     env:
       GOCACHE: /root/.cache/go-build
       GOMODCACHE: /go/pkg/mod
@@ -86,7 +119,7 @@ jobs:
           path: |
             /go/pkg/mod
             /root/.cache/go-build
-          key: go-Linux-1.26.5-${{ hashFiles('go.sum') }}
+          key: go-Linux-1.26.12-${{ hashFiles('go.sum') }}
 
       - name: Run unit tests
         run: go test -v -count=1 -covermode=atomic -coverprofile=coverage.out ./...
@@ -94,11 +127,43 @@ jobs:
       - name: Show total coverage
         run: go tool cover -func=coverage.out
 
+      # Pinned rather than @latest : a release that raises the tool's minimum Go version above
+      # the image used here fails this step on every PR. Bump it together with the Go version,
+      # and keep the Makefile's check-coverage target on the same pin.
       - name: Check test coverage
-        run: go run github.com/vladopajic/go-test-coverage/v2@latest --config=./testcoverage.yaml
+        run: go run github.com/vladopajic/go-test-coverage/v2@v2.19.0 --config=./testcoverage.yaml
 
   go-build:
     runs-on: ubuntu-latest
+    container:
+      image: golang:1.26.12-bookworm
+    env:
+      GOCACHE: /root/.cache/go-build
+      GOMODCACHE: /go/pkg/mod
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Trust checkout directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Restore Go cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: go-Linux-1.26.12-${{ hashFiles('go.sum') }}
+
+      - name: Download Go modules
+        run: go mod download
+
+      - name: Build
+        run: CGO_ENABLED=0 go build -v ./...
+
+  dependency-licenses:
+    runs-on: ubuntu-latest
+    needs: [go-build]
     container:
       image: golang:1.26.5-bookworm
     env:
@@ -119,11 +184,18 @@ jobs:
             /root/.cache/go-build
           key: go-Linux-1.26.5-${{ hashFiles('go.sum') }}
 
-      - name: Download Go modules
-        run: go mod download
+      - name: Check dependency licenses
+        run: make check-licenses
 
-      - name: Build
-        run: CGO_ENABLED=0 go build -v ./...
+      - name: Generate dependency license report
+        run: make license-report > dependency-licenses.csv
+
+      - name: Upload dependency license report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-licenses
+          path: dependency-licenses.csv
+          if-no-files-found: error
 
   check-k8s-eol-fresh:
     runs-on: ubuntu-latest
@@ -148,3 +220,24 @@ jobs:
 
       - name: Verify generated config artifacts
         run: make check-generated
+
+  govulncheck:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # The platforms .goreleaser-github.yaml releases, as listed in tools/govulncheck/check.sh.
+      matrix:
+        platform: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check the release binaries for known vulnerable functions
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: ./tools/govulncheck/check.sh "${PLATFORM}"

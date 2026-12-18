@@ -21,17 +21,17 @@ import (
 	clusterctlV1 "sigs.k8s.io/cluster-api/cmd/clusterctl/api/v1alpha3"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/azure"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/core/netbird"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/cloud/azure"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/core/netbird"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 type SetupClusterArgs struct {
@@ -41,7 +41,15 @@ type SetupClusterArgs struct {
 	ClusterClient client.Client
 
 	GitAuthMethod transport.AuthMethod
+
+	// SkipClusterAPI leaves the Cluster API operator and provider out, for a main cluster Cluster API
+	// won't be moved to.
+	SkipClusterAPI bool
 }
+
+// infrastructureProviderPodTimeout bounds the wait for the infrastructure provider's controller
+// Pod. A cold image pull takes a few minutes; a chart that can't deploy the provider never ends.
+const infrastructureProviderPodTimeout = 20 * time.Minute
 
 func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	slog.InfoContext(ctx, "Setting up cluster....", slog.String("cluster-type", args.ClusterType))
@@ -51,7 +59,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	{
 		// Clone the KubeAid fork locally (if not already cloned).
 		// PinnedRef tells CloneRepo to skip the default-branch fetch
-		// dance on re-runs — kubeaid-cli only ever HardResetRepoToRef
+		// dance on re-runs — clusteraid only ever HardResetRepoToRef
 		// against this fixed version, never walks default-branch
 		// history. One narrow fetch instead of pulling every ref + tag
 		// per re-run.
@@ -70,6 +78,14 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 			kubeAidRepo,
 			config.ParsedGeneralConfig.Forks.KubeaidFork.Version,
 		)
+
+		// Before anything waits on the BYOH controller, check this KubeAid version has it.
+		if globals.CloudProviderName == constants.CloudProviderBYOH {
+			kubeAidFork := config.ParsedGeneralConfig.Forks.KubeaidFork
+			assert.AssertErrNil(ctx,
+				checkKubeAidHasBYOH(gitUtils.GetRepoDir(kubeAidFork.ParsedURL), kubeAidFork.Version),
+				"This KubeAid version can't run BYOH")
+		}
 	}
 
 	// Create required namespaces before syncing all the ArgoCD Apps.
@@ -95,7 +111,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	if config.ObmondoIntegrationEnabled() {
 		namespacesToBeCreated = append(namespacesToBeCreated, "monitoring")
 	}
-	// On VPN clusters, kubeaid-cli pre-creates the namespaces so its
+	// On VPN clusters, clusteraid pre-creates the namespaces so its
 	// SealedSecret render lands ahead of ArgoCD's first sync of the
 	// chart that consumes them:
 	//   - cnpg-operator   : both modes (cnpg backs netbird-pgsql in
@@ -131,7 +147,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	//   - DR recovery: restore key Secrets from the backup bucket.
 	//   - Main-cluster bootstrap (non-DR): copy active key Secrets
 	//     from the management cluster so the main controller can
-	//     decrypt every SealedSecret kubeaid-cli sealed against the
+	//     decrypt every SealedSecret clusteraid sealed against the
 	//     management controller during Phase 0.
 	//
 	// Doing this BEFORE Helm install means the controller's pod boots
@@ -153,7 +169,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 		 Because of which, doing kubectl apply for the second time errors out, thus hindering
 		 the script's idempotency.
 		*/
-		err := kubernetes.ReplaceForceFromDir(ctx, args.ClusterClient, sealedSecretsKeysDirPath)
+		err := kubernetes.RestoreSealedSecretsKeysFromDir(ctx, args.ClusterClient, sealedSecretsKeysDirPath)
 		assert.AssertErrNil(ctx, err, "Failed restoring sealed secrets private keys")
 
 		slog.InfoContext(
@@ -356,7 +372,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	}
 
 	// When using ClusterAPI to provision the main cluster.
-	if kubernetes.UsingClusterAPI() {
+	if kubernetes.UsingClusterAPI() && !args.SkipClusterAPI {
 		// Sync ClusterAPI Operator ArgoCD App.
 		releaseCAPIOp := bar.InProgress("Syncing cluster-api-operator ArgoCD app")
 		err = kubernetes.SyncArgoCDApp(
@@ -389,7 +405,7 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 	// resources are already there) and on bare-metal (no CAPI).
 	if args.ClusterType == constants.ClusterTypeManagement &&
 		kubernetes.UsingClusterAPI() &&
-		!kubernetes.IsClusterctlMoveExecuted(ctx) {
+		!isClusterPivoted(ctx) {
 		releaseSync := bar.InProgress("Syncing capi-cluster ArgoCD app")
 		err := kubernetes.SyncArgoCDApp(
 			ctx, constants.ArgoCDAppCapiCluster,
@@ -400,7 +416,19 @@ func SetupCluster(ctx context.Context, args SetupClusterArgs) {
 		bar.Substep("Synced capi-cluster ArgoCD app")
 	}
 
-	printHelpTextForArgoCDDashboardAccess(ctx, args.ClusterType)
+	if !argoCDAccessCoveredByClosingPanel(args) {
+		printHelpTextForArgoCDDashboardAccess(ctx, args.ClusterType)
+	}
+}
+
+// argoCDAccessCoveredByClosingPanel reports whether the ArgoCD access box
+// can be left out here. For the Local provider this is the user's cluster:
+// during bootstrap the closing panel covers the same steps once the apps are
+// synced, so the box would only interrupt the run. 'devenv create' has no
+// closing panel, so it still prints the box.
+func argoCDAccessCoveredByClosingPanel(args SetupClusterArgs) bool {
+	return (globals.CloudProviderName == constants.CloudProviderLocal) &&
+		(args.CreateDevEnvArgs != nil) && args.ClosingPanelFollows
 }
 
 // Syncs the Infrastructure Provider component of the CAPI Cluster ArgoCD App and waits for the
@@ -426,20 +454,13 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 	watchCtx, watchCancel := context.WithCancel(ctx)
 	defer watchCancel()
 	go logInfrastructureProviderConditions(watchCtx, clusterClient,
-		getInfrastructureProviderName(), kubernetes.GetCapiClusterNamespace())
+		getInfrastructureProviderName(), getInfrastructureProviderNamespace())
 
 	releaseSync := bar.InProgress(
 		fmt.Sprintf("Syncing %s infrastructure-provider component", providerName),
 	)
 	err := kubernetes.SyncArgoCDApp(
-		ctx, constants.ArgoCDAppCapiCluster,
-		[]*argoCDV1Alpha1.SyncOperationResource{
-			{
-				Group: "operator.cluster.x-k8s.io",
-				Kind:  string(clusterctlV1.InfrastructureProviderType),
-				Name:  getInfrastructureProviderName(),
-			},
-		},
+		ctx, constants.ArgoCDAppCapiCluster, infrastructureProviderSyncResources(),
 	)
 	releaseSync()
 	watchCancel()
@@ -448,17 +469,17 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 		fmt.Sprintf("Synced %s infrastructure-provider component", providerName),
 	)
 
-	capiClusterNamespace := kubernetes.GetCapiClusterNamespace()
+	capiClusterNamespace := getInfrastructureProviderNamespace()
 
 	// Wait for the infrastructure specific CRDs to be installed and infrastructure provider component
-	// pod to be running. This is the slow part — kubeaid-cli has
+	// pod to be running. This is the slow part — clusteraid has
 	// just told the cluster to install the CAPI Operator
 	// InfrastructureProvider CR; the operator pulls the controller
 	// image, creates the Deployment, scheduler runs the Pod, image
 	// pull happens, container starts. On a cold node-pull this can
 	// take several minutes. Surface it as its own ↻ substep so the
 	// operator sees we're waiting on the cluster, not stuck on a
-	// kubeaid-cli call.
+	// clusteraid call.
 	releaseWait := bar.InProgress(
 		fmt.Sprintf("Waiting for %s controller pod to be Running in %s", providerName, capiClusterNamespace),
 	)
@@ -472,7 +493,7 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 	// stamps this label on every Deployment it materialises from an
 	// InfrastructureProvider CR — same convention across CAPA
 	// (infrastructure-aws), CAPZ (infrastructure-azure), CAPH
-	// (infrastructure-hetzner), and any future provider kubeaid-cli
+	// (infrastructure-hetzner), and any future provider clusteraid
 	// supports. The label is the right gate: it identifies THE pod
 	// we're waiting on without coupling to image names or
 	// Deployment names which differ per provider.
@@ -493,8 +514,8 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 	providerLabel := labels.SelectorFromSet(labels.Set{
 		"cluster.x-k8s.io/provider": fmt.Sprintf("infrastructure-%s", providerName),
 	})
-	err = wait.PollUntilContextCancel(
-		ctx, 15*time.Second, true,
+	err = wait.PollUntilContextTimeout(
+		ctx, 15*time.Second, infrastructureProviderPodTimeout, true,
 		func(ctx context.Context) (bool, error) {
 			podList := &coreV1.PodList{}
 			if err := clusterClient.List(ctx, podList, &client.ListOptions{
@@ -521,6 +542,11 @@ func syncInfrastructureProvider(ctx context.Context, clusterClient client.Client
 		},
 	)
 	releaseWait()
+	if err != nil {
+		err = fmt.Errorf("no %s controller Pod was Running after %s (see the InfrastructureProvider's "+
+			"conditions above, and the Pods in %s): %w", providerName, infrastructureProviderPodTimeout,
+			capiClusterNamespace, err)
+	}
 	assert.AssertErrNil(
 		ctx, err,
 		"Failed waiting for the infrastructure provider component to come up",
@@ -618,13 +644,48 @@ func logInfrastructureProviderConditions(
 // "hetzner") with no customer-id suffix — see
 // argocd-helm-charts/capi-cluster/templates/provider-{aws,azure,
 // hetzner}.yaml (`$name := "hetzner"`). The earlier Obmondo-mode
-// suffix here pointed kubeaid-cli at a CR that doesn't exist
+// suffix here pointed clusteraid at a CR that doesn't exist
 // ("hetzner-enableit"), wedging ArgoCD's SyncOperationResource and
 // the InfrastructureProvider condition watcher for the full sync
 // window with `not found` errors. Matches the namespace-suffix
 // drop in c4773bd / PR #563.
 func getInfrastructureProviderName() string {
 	return globals.CloudProviderName
+}
+
+// getInfrastructureProviderNamespace is where the InfrastructureProvider and its controller live :
+// the CAPI namespace, except for BYOH, whose webhook only trusts its controller in byoh-system.
+func getInfrastructureProviderNamespace() string {
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		return constants.BYOHProviderNamespace
+	}
+	return kubernetes.GetCapiClusterNamespace()
+}
+
+// infrastructureProviderSyncResources are the capi-cluster resources synced before everything
+// else : the InfrastructureProvider and, for BYOH, the namespace it lives in and the ConfigMap the
+// operator installs it from (Platform9 publishes no infrastructure-components.yaml to fetch).
+func infrastructureProviderSyncResources() []*argoCDV1Alpha1.SyncOperationResource {
+	resources := []*argoCDV1Alpha1.SyncOperationResource{{
+		Group: "operator.cluster.x-k8s.io",
+		Kind:  string(clusterctlV1.InfrastructureProviderType),
+		Name:  getInfrastructureProviderName(),
+	}}
+
+	if globals.CloudProviderName == constants.CloudProviderBYOH {
+		resources = append(resources,
+			&argoCDV1Alpha1.SyncOperationResource{
+				Kind: "Namespace",
+				Name: constants.BYOHProviderNamespace,
+			},
+			&argoCDV1Alpha1.SyncOperationResource{
+				Kind:      "ConfigMap",
+				Name:      "byoh-" + constants.BYOHVersion,
+				Namespace: constants.BYOHProviderNamespace,
+			},
+		)
+	}
+	return resources
 }
 
 // printHelpTextForArgoCDDashboardAccess renders the post-bootstrap
@@ -645,7 +706,7 @@ func printHelpTextForArgoCDDashboardAccess(ctx context.Context, clusterType stri
 	// Header text per cluster type. Main cluster surfaces the configured
 	// cluster name so the operator's terminal scrollback names the
 	// thing they're looking at (especially helpful when they have
-	// multiple kubeaid-cli runs against differently-named clusters
+	// multiple clusteraid runs against differently-named clusters
 	// open in tmux panes side by side); management cluster stays
 	// generic since it's the internal k3d node.
 	var header string
@@ -677,6 +738,7 @@ func printHelpTextForArgoCDDashboardAccess(ctx context.Context, clusterType stri
 		" 3.  kubectl -n argocd port-forward svc/argocd-server 8080:443",
 		"",
 		" 4.  Open "+urlStyle.Render("https://localhost:8080")+"  (user: admin)",
+		"     The browser warns about ArgoCD's self-signed cert : continue past it",
 	)
 
 	// Pause the progress bar so its 100ms spinner auto-render can't
@@ -705,14 +767,22 @@ func printHelpTextForArgoCDDashboardAccess(ctx context.Context, clusterType stri
 //   - argocd          — the ArgoCD chart reconciled (manages itself)
 //   - sealed-secrets  — the controller chart reconciled
 //   - secrets         — the SealedSecret manifests that decrypt to the
-//     actual Secret resources kubeaid-cli pre-applied
-//   - cert-manager    — issuers for ArgoCD's own TLS, kubeaid-cli's
+//     actual Secret resources clusteraid pre-applied
+//   - cert-manager    — issuers for ArgoCD's own TLS, clusteraid's
 //     management-cluster cert needs
 //   - cluster-api-operator — the CAPI control-plane that provisions
 //     the workload cluster
 //   - capi-cluster    — the Cluster + Machine CRs the operator manages
 //     pre-pivot (clusterctl move transfers them to
 //     main afterwards)
+//
+// Self-managed Azure clusters additionally need :
+//   - crossplane, crossplane-provider — Crossplane and its Azure
+//     providers, which SetupCluster syncs on the management cluster
+//   - infrastructure  — the XR claims that make Crossplane provision the
+//     workload-identity (and disaster-recovery) infrastructure CAPZ
+//     authenticates through, so it has to exist before the workload
+//     cluster does
 //
 // Each child is a Kind=Application in the argoproj.io group, deployed
 // to the argocd namespace.
@@ -733,6 +803,17 @@ func managementClusterRootChildResources() []*argoCDV1Alpha1.SyncOperationResour
 	if globals.CloudProviderName != constants.CloudProviderLocal {
 		mgmtApps = append(mgmtApps, "cluster-api-operator", constants.ArgoCDAppCapiCluster)
 	}
+
+	// AKS clusters skip the Crossplane block in SetupCluster, and
+	// azureNonSecretTemplateNames renders none of these Apps for them.
+	if globals.CloudProviderName == constants.CloudProviderAzure && !config.AKSEnabled() {
+		mgmtApps = append(mgmtApps,
+			constants.ArgoCDAppCrossplane,
+			constants.ArgoCDAppCrossplaneProvider,
+			constants.ArgoCDAppInfrastructure,
+		)
+	}
+
 	resources := make([]*argoCDV1Alpha1.SyncOperationResource, 0, len(mgmtApps))
 	for _, name := range mgmtApps {
 		resources = append(resources, &argoCDV1Alpha1.SyncOperationResource{

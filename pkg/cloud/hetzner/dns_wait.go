@@ -15,7 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/lipgloss/table"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 // dnsResolveTimeout caps how long a single resolver query can take —
@@ -64,7 +64,7 @@ func WaitForDNSResolution(ctx context.Context, fqdns []string, expectedIP string
 	// across the table). Resume on exit so the next bootstrap step
 	// picks up a live spinner.
 	bar := progress.FromCtx(ctx)
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
 	// Use the operator's OS resolver. If they have a stale NXDOMAIN
@@ -164,7 +164,7 @@ func printStaleCacheHint(w io.Writer, expectedIP string) {
 		"       Linux (systemd-resolved):  sudo resolvectl flush-caches\n"+
 		"       macOS:                     sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder\n"+
 		"\n"+
-		"Fix DNS, then re-run `kubeaid-cli cluster bootstrap`.\n"+
+		"Fix DNS, then re-run `clusteraid cluster bootstrap`.\n"+
 		"\n", expectedIP)
 }
 

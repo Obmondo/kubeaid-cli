@@ -39,6 +39,8 @@ type Scheme string
 // does not carry an explicit http/https/ssh scheme is treated as SCP, which
 // is how "git@host:path" shorthand is classified.
 func DetectProtocol(unparsedURL string) Protocol {
+	// Schemes are case-insensitive, and a pasted URL can carry spaces.
+	unparsedURL = strings.ToLower(strings.TrimSpace(unparsedURL))
 	switch {
 	case strings.HasPrefix(unparsedURL, string(SchemeHTTP)):
 		return ProtocolHTTP

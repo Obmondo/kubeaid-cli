@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // sshTestKeyPair generates an ed25519 key and returns its OpenSSH private
@@ -169,6 +169,13 @@ func TestValidateSSHPrivateKeyAtPath(t *testing.T) {
 
 	notAKey := sshTestTempFile(t, "notes.txt", []byte("this is not a key\n"))
 	assert.Error(t, validateSSHPrivateKeyAtPath(notAKey))
+
+	_, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	encryptedBlock, err := ssh.MarshalPrivateKeyWithPassphrase(privateKey, "", []byte("secret"))
+	require.NoError(t, err)
+	encryptedKey := sshTestTempFile(t, "id_encrypted", pem.EncodeToMemory(encryptedBlock))
+	assert.ErrorIs(t, validateSSHPrivateKeyAtPath(encryptedKey), errSSHKeyHasPassphrase)
 
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)

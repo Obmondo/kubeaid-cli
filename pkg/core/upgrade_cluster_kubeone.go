@@ -22,14 +22,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 type UpgradeKubeOneClusterArgs struct {
@@ -80,11 +80,11 @@ func UpgradeClusterUsingKubeOne(ctx context.Context, args UpgradeKubeOneClusterA
 	if alreadyAtTargetVersion && fromLiveCluster {
 		slog.InfoContext(
 			ctx,
-			"Cluster is already at the target Kubernetes version, nothing to upgrade. Non-version changes in general.yaml get applied by 'kubeaid-cli cluster sync'",
+			"Cluster is already at the target Kubernetes version, nothing to upgrade. Non-version changes in general.yaml get applied by 'clusteraid cluster sync'",
 			slog.String("version", targetVersion),
 		)
 		bar.Substep(fmt.Sprintf("Cluster already at Kubernetes %s - nothing to upgrade", targetVersion))
-		bar.Substep("Non-version changes get applied by 'kubeaid-cli cluster sync'")
+		bar.Substep("Non-version changes get applied by 'clusteraid cluster sync'")
 		return
 	}
 	bar.Describe(fmt.Sprintf("Upgrading Kubernetes : %s → %s", currentVersion, targetVersion))
@@ -92,12 +92,6 @@ func UpgradeClusterUsingKubeOne(ctx context.Context, args UpgradeKubeOneClusterA
 	if fromLiveCluster {
 		assertAllNodesReady(ctx)
 		bar.Substep("All nodes Ready")
-	}
-
-	// CGroup v1 hosts cannot run Kubernetes versions beyond
-	// constants.MaxCGroupV1CompatibleK8sVersion.
-	if crossesCGroupV1Boundary(ctx, targetVersion) {
-		verifyCGroupV2OnBareMetalHosts(ctx)
 	}
 
 	// (2) Re-render the KubeOne manifest from general.yaml and push it to the KubeAid Config
@@ -172,7 +166,7 @@ func validateK8sVersionHop(currentVersion, targetVersion string) error {
 		return fmt.Errorf(
 			"cluster.k8sVersion (%s) is behind the running cluster (%s), and Kubernetes can "+
 				"never be downgraded. Set cluster.k8sVersion in general.yaml to %s - if you "+
-				"truly need %s, re-installing the cluster with kubeaid-cli is much faster",
+				"truly need %s, re-installing the cluster with clusteraid is much faster",
 			targetVersion, currentVersion, validTargets, targetVersion,
 		)
 
@@ -310,52 +304,6 @@ func isNodeReady(node *coreV1.Node) bool {
 	return false
 }
 
-// crossesCGroupV1Boundary reports whether the target Kubernetes version is beyond the last
-// CGroup v1 compatible one (constants.MaxCGroupV1CompatibleK8sVersion).
-func crossesCGroupV1Boundary(ctx context.Context, targetVersion string) bool {
-	target, err := version.ParseSemantic(targetVersion)
-	assert.AssertErrNil(ctx, err, "Failed parsing target Kubernetes version")
-
-	maxCGroupV1Compatible, err := version.ParseMajorMinor(constants.MaxCGroupV1CompatibleK8sVersion)
-	assert.AssertErrNil(ctx, err, "Failed parsing max CGroup v1 compatible Kubernetes version")
-
-	return (target.Major() > maxCGroupV1Compatible.Major()) ||
-		((target.Major() == maxCGroupV1Compatible.Major()) &&
-			(target.Minor() > maxCGroupV1Compatible.Minor()))
-}
-
-// verifyCGroupV2OnBareMetalHosts SSHes into every Bare Metal host and verifies it runs CGroup
-// v2 - kubelet versions beyond constants.MaxCGroupV1CompatibleK8sVersion refuse to start on
-// CGroup v1 hosts, which would brick the node mid-upgrade.
-func verifyCGroupV2OnBareMetalHosts(ctx context.Context) {
-	slog.InfoContext(ctx, "Verifying that every Bare Metal host runs CGroup v2")
-
-	bareMetalConfig := config.ParsedGeneralConfig.Cloud.BareMetal
-	connector := kubeonessh.NewConnector(ctx)
-
-	hosts := []*config.BareMetalHost{}
-	hosts = append(hosts, bareMetalConfig.ControlPlane.Hosts...)
-	for _, nodeGroup := range bareMetalConfig.NodeGroups {
-		hosts = append(hosts, nodeGroup.Hosts...)
-	}
-
-	for _, host := range hosts {
-		connection := sshIntoBareMetalHost(ctx, host, connector)
-
-		output, _, _, err := connection.Exec("stat -fc %T /sys/fs/cgroup")
-		connection.Close()
-		assert.AssertErrNil(ctx, err, "Failed detecting CGroup version on Bare Metal host")
-
-		assert.Assert(
-			ctx, strings.TrimSpace(output) == "cgroup2fs" || strings.Contains(output, "0x63677270"),
-			fmt.Sprintf(
-				"Bare Metal host %s still runs CGroup v1, which Kubernetes versions beyond %s don't support. Switch the host to CGroup v2 first (boot with systemd.unified_cgroup_hierarchy=1)",
-				bareMetalHostAddress(host), constants.MaxCGroupV1CompatibleK8sVersion,
-			),
-		)
-	}
-}
-
 // sshIntoBareMetalHost opens an SSH connection to the given Bare Metal host, trying its public
 // and then its private address. The caller must close the returned connection.
 func sshIntoBareMetalHost(
@@ -465,7 +413,7 @@ func pushKubeOneManifestChanges(ctx context.Context,
 	templateValues := getTemplateValues(ctx)
 	createOrUpdateKubeOneConfigFile(ctx, templateValues, utils.GetClusterDir())
 	createOrUpdateGeneralConfigFile(ctx, templateValues, utils.GetClusterDir())
-	bar.Substep("Rendered kubeone-cluster.yaml and kubeaid-cli.general.yaml")
+	bar.Substep("Rendered kubeone-cluster.yaml and clusteraid.general.yaml")
 
 	commitHash := git.AddCommitAndPushChanges(
 		ctx,
@@ -586,7 +534,7 @@ func waitForNodesAtKubeletVersion(ctx context.Context, targetVersion string) {
 			releaseWait()
 			assert.Assert(
 				ctx, false,
-				"Timed out waiting for all nodes to be Ready at the target Kubernetes version. Rerun 'kubeaid-cli cluster upgrade' to resume",
+				"Timed out waiting for all nodes to be Ready at the target Kubernetes version. Rerun 'clusteraid cluster upgrade' to resume",
 			)
 		case <-time.After(15 * time.Second):
 		}

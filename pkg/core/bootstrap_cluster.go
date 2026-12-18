@@ -9,27 +9,28 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	argoCDV1Alpha1 "github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/go-git/go-git/v5/plumbing/transport"
 	helmValues "helm.sh/helm/v3/pkg/cli/values"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/cluster-api-provider-aws/v2/cmd/clusterawsadm/controller/credentials"
 	"sigs.k8s.io/cluster-api-provider-aws/v2/cmd/clusterawsadm/controller/rollout"
-	clusterctl "sigs.k8s.io/cluster-api/cmd/clusterctl/client"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/hetzner"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/core/netbird"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/cloud/hetzner"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/core/netbird"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 type BootstrapClusterArgs struct {
@@ -39,41 +40,21 @@ type BootstrapClusterArgs struct {
 
 func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	bootstrapStarted := time.Now()
+	printBootstrapIntro()
+
+	// A disaster recovery returns before the closing panel, so only a full
+	// bootstrap can leave the ArgoCD access steps to it. Copied, so the
+	// caller's args stay as they were.
+	devEnvArgs := *args.CreateDevEnvArgs
+	devEnvArgs.ClosingPanelFollows = !devEnvArgs.IsPartOfDisasterRecovery
+	args.CreateDevEnvArgs = &devEnvArgs
+
 	bar := progress.New("Bootstrapping cluster")
 	defer bar.Finish()
+	bar.SetTotalSteps(bootstrapStepCount(args))
 	ctx = progress.WithBar(ctx, bar)
 
-	// No NetBird preflight here: the control-plane endpoint is public
-	// for the whole bootstrap. Hetzner clusters bring the LB up with
-	// its public interface enabled (preCreateControlPlaneLB) — a re-run
-	// re-enables it — and only DisableControlPlaneLBPublicInterface, the
-	// very last step, flips it private-via-mesh, and only for VPN /
-	// VPN-connected clusters. So the operator's laptop reaches the
-	// apiserver publicly throughout provisioning whether or not they're
-	// on the mesh; the post-bootstrap panel prints the `netbird up`
-	// connect line for day-2 access.
-
-	// When using Hetzner, ensure that prerequisite infrastructure is provisioned.
-	// NOTE : Though HCloud has an official Terraform provider which can be imported into a
-	//        CrossPlane provider, Hetzner Bare Metal doesn't have any. So, we can't use CrossPlane
-	//        as of now.
-	if globals.CloudProviderName == constants.CloudProviderHetzner {
-		bar.Describe("Provisioning Hetzner infrastructure")
-
-		hetznerCloudProvider, ok := globals.CloudProvider.(*hetzner.Hetzner)
-		assert.Assert(ctx, ok, "Failed type-casting globals.CloudProvider to *hetzner.Hetzner")
-
-		assert.AssertErrNil(
-			ctx,
-			hetznerCloudProvider.ProvisionPrerequisiteInfrastructure(ctx),
-			"Failed provisioning prerequisite Hetzner infrastructure",
-		)
-	}
-
-	// Detect git authentication method. Fast (no network), so no
-	// separate spinner step — folded into "Creating management
-	// cluster" which is the first step that actually uses it.
-	gitAuthMethod := git.GetGitAuthMethod(ctx)
+	gitAuthMethod := prepareBootstrap(ctx, args.CreateDevEnvArgs)
 
 	// Create and setup the management cluster. The capi-cluster sync
 	// is folded into SetupCluster so it runs before the
@@ -81,14 +62,28 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	//
 	// The Bare Metal (KubeOne) provider skips the management cluster entirely - its phase
 	// only clones kubeaid-config and renders the KubeOne manifest.
+	//
+	// The Local provider's K3D cluster is the user's cluster, not a
+	// management one: it doesn't run Cluster API.
 	devEnvPhaseTitle := "Creating management cluster"
-	if globals.CloudProviderName == constants.CloudProviderBareMetal {
+	switch globals.CloudProviderName {
+	case constants.CloudProviderBareMetal:
 		devEnvPhaseTitle = "Preparing kubeaid-config"
+	case constants.CloudProviderLocal:
+		devEnvPhaseTitle = "Creating your K3s cluster"
 	}
 	bar.Describe(devEnvPhaseTitle)
+
+	if provider := byohProvider(); provider != nil {
+		preflightBYOHHosts(ctx, provider)
+	}
+
 	CreateDevEnv(ctx, args.CreateDevEnvArgs)
 
-	bar.Describe("Provisioning main cluster")
+	// The Local provider's cluster was created in the previous step.
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		bar.Describe("Provisioning main cluster")
+	}
 	provisionAndSetupMainCluster(ctx, ProvisionAndSetupMainClusterArgs{
 		BootstrapClusterArgs: &args,
 		GitAuthMethod:        gitAuthMethod,
@@ -115,7 +110,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	}
 
 	// Setup Disaster Recovery, if the user wants.
-	if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil && globals.CloudProvider != nil {
+	if disasterRecoveryEnabled() {
 		bar.Describe("Setting up disaster recovery")
 		err = globals.CloudProvider.SetupDisasterRecovery(ctx)
 		assert.AssertErrNil(ctx, err, "Failed setting up disaster recovery")
@@ -200,7 +195,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 
 	// When we have setup Disaster Recovery,
 	// trigger the first Velero and SealedSecret backups.
-	if config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil && globals.CloudProvider != nil {
+	if disasterRecoveryEnabled() {
 		bar.Describe("Creating initial backups")
 
 		// Create the first Velero backup.
@@ -242,7 +237,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	// cluster (Keycloak realm, NetBird dashboard, NetBird Mgmt API)
 	// before locking down the control-plane LB. Catches the class of
 	// "pods are Ready but SSO is broken" bugs that otherwise only
-	// surface on first user login — long after kubeaid-cli has exited
+	// surface on first user login — long after clusteraid has exited
 	// and DisableControlPlaneLBPublicInterface has cut off the easy
 	// debug path. No-op on non-VPN clusters.
 	assert.AssertErrNil(
@@ -263,7 +258,7 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	if proceedWithLockdown {
 		// Host-firewall lockdown runs BEFORE the LB public-interface disable
 		// below: every step inside it needs live kube-apiserver access — the
-		// IsClusterctlMoveExecuted gate check (a live Get), listing node public
+		// pivot check (live Gets), listing node public
 		// IPs, and the CCNP server-side apply — and disabling the control-plane
 		// LB public interface severs that access on a VPN cluster (the operator's
 		// machine isn't on the NetBird mesh yet). Self-gates to Hetzner
@@ -291,7 +286,120 @@ func BootstrapCluster(ctx context.Context, args BootstrapClusterArgs) {
 	// assert.AssertErrNil bail-out short-circuits before this call,
 	// so the "Bootstrap complete in …" header never lies about a
 	// run that didn't actually complete.
-	printPostBootstrapNextSteps(keycloakAdminPassword, time.Since(bootstrapStarted))
+	printPostBootstrapNextSteps(ctx, keycloakAdminPassword, time.Since(bootstrapStarted))
+}
+
+// disasterRecoveryEnabled reports whether bootstrap sets up disaster
+// recovery and takes the first backups.
+func disasterRecoveryEnabled() bool {
+	return (config.ParsedGeneralConfig.Cloud.DisasterRecovery != nil) && (globals.CloudProvider != nil)
+}
+
+// bootstrapStepCount returns how many major steps (bar.Describe calls)
+// BootstrapCluster makes, so their headers can read "[2/4]". Keep it in
+// step with BootstrapCluster and provisionAndSetupMainCluster.
+// Seams for TestPrepareBootstrapChecksGitAccessFirst.
+var (
+	checkGitAccessFn                 = checkGitAccess
+	provisionHetznerInfrastructureFn = provisionHetznerInfrastructure
+)
+
+// prepareBootstrap runs the checks that need nothing created yet, then provisions Hetzner's prerequisites.
+func prepareBootstrap(ctx context.Context, devEnvArgs *CreateDevEnvArgs) transport.AuthMethod {
+	// Stop before changing anything when an earlier clusterctl move didn't finish.
+	if kubernetes.UsingClusterAPI() {
+		requireSettledPivot(ctx)
+	}
+
+	// Before anything is created: Hetzner provisioning below bills from the first call.
+	progress.FromCtx(ctx).Describe("Checking access to kubeaid-config")
+	gitAuthMethod := checkGitAccessFn(ctx)
+	devEnvArgs.GitAccessChecked = true
+
+	// No NetBird preflight here: the control-plane endpoint is public
+	// for the whole bootstrap. Hetzner clusters bring the LB up with
+	// its public interface enabled (preCreateControlPlaneLB) — a re-run
+	// re-enables it — and only DisableControlPlaneLBPublicInterface, the
+	// very last step, flips it private-via-mesh, and only for VPN /
+	// VPN-connected clusters. So the operator's laptop reaches the
+	// apiserver publicly throughout provisioning whether or not they're
+	// on the mesh; the post-bootstrap panel prints the `netbird up`
+	// connect line for day-2 access.
+
+	// When using Hetzner, ensure that prerequisite infrastructure is provisioned.
+	// NOTE : Though HCloud has an official Terraform provider which can be imported into a
+	//        CrossPlane provider, Hetzner Bare Metal doesn't have any. So, we can't use CrossPlane
+	//        as of now.
+	if globals.CloudProviderName == constants.CloudProviderHetzner {
+		progress.FromCtx(ctx).Describe("Provisioning Hetzner infrastructure")
+
+		provisionHetznerInfrastructureFn(ctx)
+	}
+
+	return gitAuthMethod
+}
+
+func provisionHetznerInfrastructure(ctx context.Context) {
+	hetznerCloudProvider, ok := globals.CloudProvider.(*hetzner.Hetzner)
+	assert.Assert(ctx, ok, "Failed type-casting globals.CloudProvider to *hetzner.Hetzner")
+
+	assert.AssertErrNil(
+		ctx,
+		hetznerCloudProvider.ProvisionPrerequisiteInfrastructure(ctx),
+		"Failed provisioning prerequisite Hetzner infrastructure",
+	)
+}
+
+func bootstrapStepCount(args BootstrapClusterArgs) int {
+	// Checking access to kubeaid-config, then creating the management cluster or preparing kubeaid-config.
+	steps := 2
+
+	if globals.CloudProviderName == constants.CloudProviderHetzner {
+		steps++ // Provisioning Hetzner infrastructure.
+	}
+	if globals.CloudProviderName != constants.CloudProviderLocal {
+		steps += 2 // Provisioning and setting up the main cluster.
+	}
+	if disasterRecoveryEnabled() {
+		steps++ // Setting up disaster recovery.
+	}
+	if args.IsPartOfDisasterRecovery {
+		return steps
+	}
+
+	steps++ // Syncing ArgoCD applications.
+	if disasterRecoveryEnabled() {
+		steps++ // Creating initial backups.
+	}
+	return steps
+}
+
+// printBootstrapIntro says what's about to be bootstrapped and where its
+// config, outputs and log are, before the first step starts.
+func printBootstrapIntro() {
+	cluster := config.ParsedGeneralConfig.Cluster.Name
+	provider := globals.CloudProviderName
+	if provider == constants.CloudProviderLocal {
+		provider = constants.CloudProviderLocalLabel + ": " + constants.CloudProviderLocalDescription
+	}
+
+	fmt.Fprintf(os.Stderr, "%s %s\n\n",
+		lipgloss.NewStyle().Bold(true).Render("Bootstrapping cluster "+cluster), ui.Label("("+provider+")"))
+	fmt.Fprintln(os.Stderr, "  "+ui.Field("Config", 9, absolutePath(globals.GeneralConfigFilePath())))
+	fmt.Fprintln(os.Stderr, "  "+ui.Field("Outputs", 9, absolutePath(constants.OutputsDirectory)))
+	if globals.LogFilePath != "" {
+		fmt.Fprintln(os.Stderr, "  "+ui.Field("Log", 9, absolutePath(globals.LogFilePath)))
+	}
+	fmt.Fprintln(os.Stderr)
+}
+
+// absolutePath makes a path copy-pasteable from any directory, or returns
+// it as it is when it can't.
+func absolutePath(filePath string) string {
+	if absolute, err := utils.ToAbsolutePath(filePath); err == nil {
+		return absolute
+	}
+	return filePath
 }
 
 // readKeycloakAdminPasswordForPanel reads the Keycloak admin password
@@ -379,7 +487,7 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 	// to check, and no KubeadmControlPlane postKubeadm hook to install the
 	// CNI : the cloud's default CNI is disabled (EKS : vpcCni.disable on the
 	// AWSManagedControlPlane; AKS : networkPlugin "none" — BYO CNI), so
-	// kubeaid-cli installs Cilium itself — the worker Nodes stay NotReady
+	// clusteraid installs Cilium itself — the worker Nodes stay NotReady
 	// until it lands. The cilium ArgoCD App adopts these manifests once the
 	// main cluster's ArgoCD is up.
 	case config.ManagedControlPlaneEnabled():
@@ -417,7 +525,7 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 		// KCP lives in the management cluster pre-pivot, the provisioned
 		// cluster after clusterctl move (mgmt k3d may be gone by then).
 		kcpOwnerClient := provisionedClusterClient
-		if !kubernetes.IsClusterctlMoveExecuted(ctx) {
+		if !isClusterPivoted(ctx) {
 			mgmtKubeconfigPath, mgmtErr := kubernetes.GetManagementClusterKubeconfigPath(ctx)
 			assert.AssertErrNil(ctx, mgmtErr, "Failed getting management cluster kubeconfig path")
 
@@ -436,7 +544,7 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 	/*
 		Setup the main cluster.
 
-		NOTE : We need to update the Sealed Secrets in the kubeaid-config fork.
+		NOTE : We need to update the Sealed Secrets in the kubeaid-config repo.
 		       Currently, they represent Kubernetes Secrets encrypted using the private key of the
 		       Sealed Secrets controller installed in the K3d management cluster. We need to update
 		       them, by encrypting the underlying Kubernetes Secrets using the private key of the
@@ -448,6 +556,10 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 		ClusterType:      constants.ClusterTypeMain,
 		ClusterClient:    provisionedClusterClient,
 		GitAuthMethod:    args.GitAuthMethod,
+
+		// Without clusterctl move, Cluster API stays on the management cluster : a BYOH main cluster
+		// then doesn't need the operator or the provider.
+		SkipClusterAPI: globals.CloudProviderName == constants.CloudProviderBYOH && args.SkipClusterctlMove,
 	})
 
 	if !kubernetes.UsingClusterAPI() {
@@ -459,8 +571,25 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 
 	// Pivot ClusterAPI (the provisioned cluster will manage itself),
 	// if enabled by the user and not alredy done.
-	if !args.SkipClusterctlMove && !kubernetes.IsClusterctlMoveExecuted(ctx) {
+	switch {
+	case globals.CloudProviderName == constants.CloudProviderBYOH && args.SkipClusterctlMove:
+		slog.WarnContext(ctx,
+			"Skipping clusterctl move : keep the K3D management cluster (and this machine) running, "+
+				"the hosts' BYOH agents talk to it",
+		)
+
+	case !args.SkipClusterctlMove && !isClusterPivoted(ctx):
+		if provider := byohProvider(); provider != nil {
+			prepareBYOHMove(ctx, provider, byohManagementTarget(ctx).Client)
+		}
 		pivotCluster(ctx, provisionedClusterClient)
+	}
+
+	if provider := byohProvider(); provider != nil && isClusterPivoted(ctx) {
+		skipped := rehomeBYOHHosts(ctx, provider, byohWorkloadTarget(ctx), "main cluster")
+		assert.Assert(ctx, len(skipped) == 0,
+			"Couldn't point these hosts' BYOH agents at the main cluster (fix them and run bootstrap again):\n  "+
+				strings.Join(skipped, "\n  "))
 	}
 
 	// Sync cluster-autoscaler on AWS or Azure workload clusters.
@@ -481,29 +610,29 @@ func provisionAndSetupMainCluster(ctx context.Context, args ProvisionAndSetupMai
 		bar.Substep("Synced cluster-autoscaler ArgoCD app")
 	}
 
-	// Sync the external-snapshotter ArgoCD App,
+	// Sync the snapshot-controller ArgoCD App,
 	// if not using Hetzner (since currently we don't support setting up disaster recovery for
-	// Hetzner 🥴). AKS skips it too — the app isn't rendered there (AKS ships
-	// the snapshot controller with its managed CSI drivers).
-	if globals.CloudProviderName != constants.CloudProviderHetzner && !config.AKSEnabled() {
-		releaseSnap := bar.InProgress("Syncing external-snapshotter ArgoCD app")
+	// Hetzner 🥴; with Rook Ceph it syncs ahead of rook-ceph instead). AKS skips it too — the
+	// app isn't rendered there (AKS ships the snapshot controller with its managed CSI drivers).
+	// BYOH skips it too : the app isn't rendered (the hosts have local disks only).
+	if globals.CloudProviderName != constants.CloudProviderHetzner &&
+		globals.CloudProviderName != constants.CloudProviderBYOH && !config.AKSEnabled() {
+		releaseSnap := bar.InProgress("Syncing snapshot-controller ArgoCD app")
 		err = kubernetes.SyncArgoCDApp(
-			ctx, constants.ArgoCDExternalSnapshotter,
+			ctx, constants.ArgoCDAppSnapshotController,
 			[]*argoCDV1Alpha1.SyncOperationResource{},
 		)
 		releaseSnap()
-		assert.AssertErrNil(ctx, err, "Failed syncing external-snapshotter ArgoCD app")
-		bar.Substep("Synced external-snapshotter ArgoCD app")
+		assert.AssertErrNil(ctx, err, "Failed syncing snapshot-controller ArgoCD app")
+		bar.Substep("Synced snapshot-controller ArgoCD app")
 	}
 }
 
 func provisionMainClusterUsingClusterAPI(ctx context.Context) {
 	bar := progress.FromCtx(ctx)
 
-	// Determine whether 'clusterctl move' has been executed or not.
-	// If yes, then we don't need to do anything.
-	isClusterctlMoveExecuted := kubernetes.IsClusterctlMoveExecuted(ctx)
-	if isClusterctlMoveExecuted {
+	// After the pivot, the main cluster manages itself: nothing to provision.
+	if isClusterPivoted(ctx) {
 		return
 	}
 
@@ -526,6 +655,11 @@ func provisionMainClusterUsingClusterAPI(ctx context.Context) {
 			assert.AssertErrNil(ctx, hetznerCloudProvider.PointFailoverIPToInitMasterNode(ctx),
 				"Failed pointing failover IP to the init master node")
 		}
+	}
+
+	// The hosts register as ByoHosts for the Machines to claim.
+	if provider := byohProvider(); provider != nil {
+		onboardBYOHHosts(ctx, provider, byohManagementTarget(ctx))
 	}
 
 	// Wait for the main cluster to be provisioned. The wait function
@@ -562,7 +696,6 @@ func provisionMainClusterUsingClusterAPI(ctx context.Context) {
 // pre-pivot Node-table render (purely informational); the actual
 // move walks the management cluster via clusterctlClient.
 func pivotCluster(ctx context.Context, mainClusterClient client.Client) {
-	bar := progress.FromCtx(ctx)
 	capiClusterNamespace := kubernetes.GetCapiClusterNamespace()
 
 	pivotMgmtKubeconfig, pivotErr := kubernetes.GetManagementClusterKubeconfigPath(ctx)
@@ -614,29 +747,9 @@ func pivotCluster(ctx context.Context, mainClusterClient client.Client) {
 	assert.AssertErrNil(ctx, waitErr,
 		"Timed out waiting for Machines to be Running before clusterctl move")
 
-	// Pause the ClusterAPI Infrastructure Provider in the management cluster,
-	// and move the ClusterAPI manifests to the main cluster. They will be processed by the main
-	// cluster's Infrastructure Provider.
-
-	capiCLI, err := clusterctl.New(ctx, "")
-	assert.AssertErrNil(ctx, err, "Failed constructing clusterctl client")
-
-	releasePivot := bar.InProgress("Pivoting ClusterAPI to main cluster")
-	err = capiCLI.Move(ctx, clusterctl.MoveOptions{
-		FromKubeconfig: clusterctl.Kubeconfig{
-			Path: pivotMgmtKubeconfig,
-		},
-
-		ToKubeconfig: clusterctl.Kubeconfig{
-			Path: constants.OutputPathMainClusterKubeconfig,
-		},
-
-		Namespace: capiClusterNamespace,
-	})
-	releasePivot()
-	assert.AssertErrNil(ctx, err, "Failed pivoting the cluster by executing 'clusterctl move'")
-	slog.InfoContext(ctx, "Pivoted the cluster by executing 'clusterctl move'")
-	bar.Substep("Pivoted ClusterAPI to main cluster")
+	// Move the ClusterAPI manifests to the main cluster, whose Infrastructure Provider then
+	// processes them.
+	moveClusterAPIObjects(ctx, pivotMove())
 }
 
 // installCiliumOnManagedCluster installs Cilium into the just-provisioned

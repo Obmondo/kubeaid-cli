@@ -11,10 +11,10 @@ import (
 
 	"github.com/charmbracelet/lipgloss/tree"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/storagetypes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/commandexecutor"
-	templateUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/storagetypes"
+	"github.com/Obmondo/clusteraid/pkg/utils/commandexecutor"
+	templateUtils "github.com/Obmondo/clusteraid/pkg/utils/templates"
 )
 
 // StoragePlan is defined in pkg/storagetypes so pkg/config can embed it

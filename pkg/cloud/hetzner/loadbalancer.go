@@ -14,8 +14,8 @@ import (
 	"github.com/hetznercloud/hcloud-go/hcloud"
 	"k8s.io/utils/ptr"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
 )
 
 // CreateLB creates the Hetzner control-plane LB if it doesn't already
@@ -100,7 +100,7 @@ func (h *Hetzner) CreateLB(ctx context.Context,
 // reconcileExistingControlPlaneLB brings an already-existing control-
 // plane LB up to the desired state: ensures it's attached to the
 // network, toggles the public interface, and heals LBs created by an
-// older kubeaid-cli that didn't add the service + label-selector
+// older clusteraid that didn't add the service + label-selector
 // target (re-runs against an existing-but-unwired LB are the common
 // case for operators who hit that bug pre-fix).
 func (h *Hetzner) reconcileExistingControlPlaneLB(ctx context.Context,
@@ -144,7 +144,7 @@ func (h *Hetzner) reconcileExistingControlPlaneLB(ctx context.Context,
 //  2. A label-selector target keyed on `caph-cluster-<name>=owned`
 //     AND `machine_type=control_plane`. CAPH stamps both labels on the
 //     HCloud servers it creates for the control plane (server.go:1569
-//     in CAPH v1.1.0-alpha.5); the kubeaid-cli-managed NAT gateway
+//     in CAPH v1.1.0-alpha.5); the clusteraid-managed NAT gateway
 //     only has the first label, so the `machine_type` half ensures we
 //     don't accidentally route apiserver traffic to the NAT gateway.
 //     UsePrivateIP=true because we're talking to backends across the
@@ -155,12 +155,12 @@ func (h *Hetzner) reconcileExistingControlPlaneLB(ctx context.Context,
 // same selector — skips the API call when either is already present.
 // Necessary on re-runs of the bootstrap.
 //
-// Why we own this instead of CAPH: for VPN clusters, kubeaid-cli
+// Why we own this instead of CAPH: for VPN clusters, clusteraid
 // pre-provisions the LB (so it can sit private-only on the Hetzner
 // Network), and the kubeaid chart sets `loadBalancer.enabled=false`
 // to stop CAPH creating a second LB. That setting also disables
 // CAPH's normal service/target management, so this responsibility
-// falls to kubeaid-cli.
+// falls to clusteraid.
 func (h *Hetzner) ensureControlPlaneLBServiceAndTarget(
 	ctx context.Context, lb *hcloud.LoadBalancer, clusterName string,
 ) (*hcloud.LoadBalancer, error) {
@@ -224,7 +224,7 @@ func (h *Hetzner) ensureControlPlaneLBServiceAndTarget(
 }
 
 // controlPlaneAPIServerPort is the standard kube-apiserver port.
-// Hardcoded — every kubeaid-cli-bootstrapped cluster uses 6443.
+// Hardcoded — every clusteraid-bootstrapped cluster uses 6443.
 const controlPlaneAPIServerPort = 6443
 
 // controlPlaneLBTargetSelector returns the Hetzner LB target selector

@@ -16,10 +16,11 @@ import (
 	kubeoneapi "k8c.io/kubeone/pkg/apis/kubeone"
 	kubeonessh "k8c.io/kubeone/pkg/ssh"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 type SyncKubeOneClusterArgs struct {
@@ -67,7 +68,7 @@ func SyncClusterUsingKubeOne(ctx context.Context, args SyncKubeOneClusterArgs) {
 
 	case err == nil:
 		assert.Assert(ctx, false, fmt.Sprintf(
-			"The cluster runs Kubernetes %s while general.yaml declares %s - run 'kubeaid-cli cluster upgrade' first. 'cluster sync' only reconciles non-version changes",
+			"The cluster runs Kubernetes %s while general.yaml declares %s - run 'clusteraid cluster upgrade' first. 'cluster sync' only reconciles non-version changes",
 			currentVersion, targetVersion,
 		))
 
@@ -131,7 +132,7 @@ func SyncClusterUsingKubeOne(ctx context.Context, args SyncKubeOneClusterArgs) {
 		} else {
 			slog.InfoContext(
 				ctx,
-				"Kubelet reconcile declined - those changes stay pending until the next 'kubeaid-cli cluster upgrade', or a consented rerun of 'kubeaid-cli cluster sync'",
+				"Kubelet reconcile declined - those changes stay pending until the next 'clusteraid cluster upgrade', or a consented rerun of 'clusteraid cluster sync'",
 			)
 			bar.Substep("Kubelet changes left pending (declined) - continuing with a plain apply")
 		}
@@ -290,15 +291,15 @@ func confirmClusterSync(ctx context.Context, bar *progress.Bar, currentVersion s
 
 	proceed := false
 
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Sync cluster with general.yaml").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title(fmt.Sprintf("Sync cluster %s now?", clusterName)).
 				Affirmative("Yes, sync it").
 				Negative("No, abort").
@@ -337,15 +338,15 @@ func confirmKubeletReconcile(bar *progress.Bar, driftedHosts []kubeletFlagDrift)
 
 	proceed := false
 
-	bar.Pause()
+	bar.PauseForInput()
 	defer bar.Resume()
 
-	if err := huh.NewForm(
+	if err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewNote().
 				Title("Kubelet flags differ from general.yaml").
 				Description(description),
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Reconcile them now?").
 				Affirmative("Yes, roll the nodes one by one").
 				Negative("No, leave them for the next upgrade").

@@ -13,17 +13,18 @@ import (
 	"time"
 
 	k8sAPIErrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 // certManagerCertificateGVK is the GroupVersionKind of cert-manager's
 // Certificate CRD. We read it through the unstructured client so
-// kubeaid-cli doesn't have to vendor the cert-manager API module — a
+// clusteraid doesn't have to vendor the cert-manager API module — a
 // `kubectl get certificate`-equivalent is all the bootstrap needs.
 var certManagerCertificateGVK = schema.GroupVersionKind{
 	Group:   "cert-manager.io",
@@ -136,7 +137,7 @@ func printCertificateFailureHint(w io.Writer, notReady []string) {
 		"Inspect the cert-manager chain to find why issuance failed:\n"+
 		"  kubectl describe certificate,certificaterequest,order,challenge -A\n"+
 		"\n"+
-		"Fix the issue, then re-run `kubeaid-cli cluster bootstrap`.\n"+
+		"Fix the issue, then re-run `clusteraid cluster bootstrap`.\n"+
 		"\n",
 		waitForCertificatesReadyTimeout,
 		strings.Join(notReady, "\n  ✗ "),
@@ -166,7 +167,12 @@ func isCertificateReady(
 		}
 		return false, fmt.Sprintf("read error: %v", err)
 	}
+	return CertificateReadiness(cert)
+}
 
+// CertificateReadiness reports whether a cert-manager Certificate is Ready,
+// and why not, from the object alone.
+func CertificateReadiness(cert *unstructured.Unstructured) (bool, string) {
 	conditions, found, err := unstructured.NestedSlice(cert.Object, "status", "conditions")
 	if err != nil || !found {
 		return false, "no status conditions yet"
@@ -228,4 +234,27 @@ func conditionDetail(condition map[string]any) string {
 	default:
 		return "Ready!=True"
 	}
+}
+
+// ListCertificates lists cert-manager Certificates in every namespace. It
+// returns none, without an error, when cert-manager isn't installed.
+func ListCertificates(ctx context.Context, kubeClient client.Client) ([]unstructured.Unstructured, error) {
+	return listUnstructured(ctx, kubeClient, certManagerCertificateGVK)
+}
+
+// listUnstructured lists every object of gvk, or none when its CRD isn't installed.
+func listUnstructured(
+	ctx context.Context,
+	kubeClient client.Client,
+	gvk schema.GroupVersionKind,
+) ([]unstructured.Unstructured, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+	if err := kubeClient.List(ctx, list); err != nil {
+		if meta.IsNoMatchError(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("listing %s: %w", gvk.Kind, err)
+	}
+	return list.Items, nil
 }

@@ -6,22 +6,18 @@ package config
 import (
 	_ "embed"
 	"fmt"
-	"log/slog"
 	"os"
 	"strings"
 
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/prompt"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/setup"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/config/prompt"
+	"github.com/Obmondo/clusteraid/pkg/config/setup"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // SampleConfigFileGeneral / SampleConfigFileSecrets stay embedded — they
@@ -47,20 +43,22 @@ resulting general.yaml and secrets.yaml under --configs-directory.
 cluster bootstrap consumes the files produced here; run config generate
 first, review the output, then bootstrap.`,
 
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
 
+		// Before any question, including the cluster picker below.
+		dockerErr := prompt.CheckRequirements(ctx)
+
 		clusterName, err := resolveTargetCluster()
-		assert.AssertErrNil(ctx, err, "Failed resolving which cluster to configure")
+		if err != nil {
+			return fmt.Errorf("resolving which cluster to configure: %w", err)
+		}
 
 		// 0700, matching obmondo.Write: this directory holds secrets.yaml,
 		// and the same location should not be group-traversable or not
 		// depending on which command happened to create it.
 		if err := os.MkdirAll(globals.ConfigsDirectory, 0o700); err != nil {
-			assert.AssertErrNil(ctx, err,
-				"Failed creating configs directory",
-				slog.String("path", globals.ConfigsDirectory),
-			)
+			return fmt.Errorf("creating configs directory %s: %w", globals.ConfigsDirectory, err)
 		}
 
 		// An existing config is not an error: the prompt offers to load it
@@ -70,13 +68,9 @@ first, review the output, then bootstrap.`,
 		// starting fresh replaces the cluster name, and a replaced name moves
 		// the files. Printing the directory we picked would send the operator
 		// to the config they chose to leave alone.
-		written, err := prompt.ConfigFromPrompt(globals.ConfigsDirectory, clusterName)
+		written, err := prompt.ConfigFromPrompt(globals.ConfigsDirectory, clusterName, dockerErr)
 		if err != nil {
-			// Full chain to the log file; the terminal gets one plain line.
-			slog.WarnContext(ctx, "Interactive config generation failed", logger.Error(err))
-			fmt.Fprintf(os.Stderr, "\nConfig generation didn't finish: %v\nDetails: %s\n",
-				err, globals.LogFilePath)
-			os.Exit(1)
+			return fmt.Errorf("config generation didn't finish: %w", err)
 		}
 
 		// The run knows its home now, so the log moves in — judged from
@@ -84,7 +78,8 @@ first, review the output, then bootstrap.`,
 		// the cluster and a replaced name moves the files.
 		setup.RelocateLogFile(ctx, clusterdir.LogsDirForConfigs(written.ConfigsDirectory))
 
-		printNextStep(written.ConfigsDirectory, written.ClusterName)
+		fmt.Fprint(os.Stderr, prompt.NextSteps(written)) //nolint:forbidigo
+		return nil
 	},
 }
 
@@ -155,11 +150,11 @@ func promptTargetCluster() (string, error) {
 	options = append(options, huh.NewOption("+ new cluster", newClusterOptionValue))
 
 	choice := existing[0]
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[string]().
 				Title("Which cluster is this config for?").
-				Description("Configs live under ~/.config/kubeaid-cli/<cluster>/configs.").
+				Description("Configs live under ~/.config/clusteraid/<cluster>/configs.").
 				// Value before Options, which is what fixes the first frame:
 				// Options() is where the cursor and the scroll offset are both
 				// derived from the accessor, so the starting value has to be
@@ -182,7 +177,7 @@ func promptTargetCluster() (string, error) {
 
 func askNewClusterName() (string, error) {
 	var name string
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Cluster name").
@@ -202,28 +197,4 @@ func askNewClusterName() (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(name), nil
-}
-
-// printNextStep spells out the command that consumes what was just written.
-// The printed command includes --cluster-name only when it is actually
-// needed: with several saved clusters, bootstrap refuses to guess; with
-// just this one, it auto-selects and the flag would be noise.
-func printNextStep(configsDirectory, clusterName string) {
-	next := "kubeaid-cli cluster bootstrap"
-	if clusterName != "" && len(clusterdir.List()) > 1 {
-		next += " --" + constants.FlagNameClusterName + " " + clusterName
-	}
-
-	fmt.Fprintln(os.Stderr, lipgloss.NewStyle(). //nolint:forbidigo
-							Border(lipgloss.RoundedBorder()).
-							Padding(0, 1).
-							Render(lipgloss.JoinVertical(
-			lipgloss.Left,
-			lipgloss.NewStyle().Bold(true).Render("✓ Config written"),
-			"",
-			"  "+configsDirectory,
-			"",
-			lipgloss.NewStyle().Faint(true).Render("Next:"),
-			"  "+next,
-		)))
 }

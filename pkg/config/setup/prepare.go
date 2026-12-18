@@ -11,18 +11,18 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/clusterdir"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/parser"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/clusterdir"
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 // Prepare resolves the config source and parses the config files.
 //
 // Does NOT run the interactive prompt — that's the dedicated job of
-// `kubeaid-cli config generate`. The earlier silent-prompt fallback
+// `clusteraid config generate`. The earlier silent-prompt fallback
 // here meant `cluster bootstrap` could surprise an operator with a TUI
 // when they expected a parse failure, and the split also makes the
 // command boundaries cleaner: `config generate` writes, `cluster
@@ -49,6 +49,7 @@ func Prepare(ctx context.Context) error {
 		return err
 	}
 	constants.UseOutputsHome(home)
+	configureWorkspaceDirectory(home)
 
 	// The post-parse decision is the last word on where outputs live, the
 	// log included: wherever the pre-parse guess opened it, the log now
@@ -57,6 +58,14 @@ func Prepare(ctx context.Context) error {
 	RelocateLogFile(ctx, constants.OutputLogsDirectory)
 
 	return nil
+}
+
+// configureWorkspaceDirectory keeps every repository checkout below the
+// operator-selected output home. Besides isolating concurrent cluster runs,
+// this makes the paths visible to Docker installations confined by Snap,
+// which cannot bind-mount the CLI's former /tmp workspace.
+func configureWorkspaceDirectory(home string) {
+	constants.UseTemporaryDirectory(filepath.Join(home, "workspace"))
 }
 
 // outputsHome returns the directory every output of this run lands in.
@@ -127,7 +136,7 @@ func notFoundError(configsDirectory string) error {
 	available := clusterdir.List()
 	if len(available) == 0 {
 		return fmt.Errorf(
-			"config files not found under %q — run `kubeaid-cli config generate` first to create them",
+			"config files not found under %q — run `clusteraid config generate` first to create them",
 			configsDirectory,
 		)
 	}

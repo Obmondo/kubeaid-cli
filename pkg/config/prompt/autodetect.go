@@ -4,16 +4,25 @@
 package prompt
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
+	"github.com/Masterminds/semver/v3"
+	gogit "github.com/go-git/go-git/v5"
+	gitconfig "github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/storage/memory"
+
+	"github.com/Obmondo/clusteraid/pkg/config/parser"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils"
 )
 
 // autoDetectedConfig holds values resolved automatically without user interaction.
@@ -29,11 +38,11 @@ type autoDetectedConfig struct {
 //
 // Runs silently — the slog handler's stdout level is LevelError, so
 // the per-step slog.Info calls inside the detect* helpers land in
-// the log file only. The K8s version surfaces in the Step 0 profile
+// the log file only. The K8s version surfaces in the version profile
 // picker (the auto-detected row is starred); the KubeAid tag
 // surfaces in the configuration-summary box; the SSH agent state
-// drives whether Step 4 asks for a key path. Nothing needs to be
-// drawn to the TTY between `kubeaid-cli cluster bootstrap` and the
+// drives whether the Git step offers the agent. Nothing needs to be
+// drawn to the TTY between `clusteraid cluster bootstrap` and the
 // first interactive prompt — earlier revisions opened four empty
 // progress-bar step panels here that printed `● Detecting X` /
 // `────` headers with no bodies and clashed with the spinner.
@@ -115,6 +124,54 @@ func detectKubePrometheusVersion(k8sVersion string) string {
 	return selected
 }
 
+// kubePrometheusFor keeps current when it works with k8sVersion, else picks the newest version that does.
+func kubePrometheusFor(k8sVersion, current string) string {
+	minor, err := parseMinorVersion(k8sVersion)
+	if err != nil {
+		return current
+	}
+	compatible := constants.KubernetesKubePrometheusVersionCompatibilityMatrix[fmt.Sprintf("v1.%d", minor)]
+	if slices.Contains(compatible, current) || len(compatible) == 0 {
+		return current
+	}
+	return compatible[len(compatible)-1]
+}
+
+// builtInK3sImagesFn returns the K3s images built into clusteraid. Tests replace it.
+var builtInK3sImagesFn = parser.BuiltInK3sImages
+
+// localK8sVersion is the version Local runs for version: version itself when K3s has released it,
+// else the newest one K3s has released before it. Upstream ships a patch, or a minor version, days
+// before K3s does, and K3s skips some, like v1.34.0. The K3s versions are the images built into
+// clusteraid. Without one before version, version is left alone and bootstrap says what it runs.
+func localK8sVersion(version string) string {
+	wanted, err := semver.NewVersion(version)
+	if err != nil {
+		return version
+	}
+	images, err := builtInK3sImagesFn()
+	if err != nil {
+		return version
+	}
+
+	local, localVersion := version, (*semver.Version)(nil)
+	for _, image := range images {
+		for released := range image.Tags {
+			v, err := semver.NewVersion(released)
+			if err != nil || v.GreaterThan(wanted) {
+				continue
+			}
+			if v.Equal(wanted) {
+				return version
+			}
+			if localVersion == nil || v.GreaterThan(localVersion) {
+				local, localVersion = released, v
+			}
+		}
+	}
+	return local
+}
+
 // parseMinorVersion extracts the minor version number from a semver string like "v1.35.1".
 func parseMinorVersion(version string) (int, error) {
 	v := strings.TrimPrefix(version, "v")
@@ -140,8 +197,9 @@ func detectKubeAidVersion() string {
 
 	var releases []releaseInfo
 	if err := utils.FetchJSON(url, &releases); err != nil {
-		slog.Warn("Failed fetching KubeAid releases", slog.Any("error", err))
-		return ""
+		// Usually GitHub's rate limit on anonymous API calls, which git doesn't have.
+		slog.Warn("Failed fetching KubeAid releases, reading the tags instead", slog.Any("error", err))
+		return latestKubeAidTag()
 	}
 
 	// Return the first stable release (latest).
@@ -155,6 +213,46 @@ func detectKubeAidVersion() string {
 
 	slog.Warn("Could not find any stable KubeAid release")
 	return ""
+}
+
+// latestKubeAidTag is the newest stable release tag, read over git.
+func latestKubeAidTag() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	remote := gogit.NewRemote(memory.NewStorage(), &gitconfig.RemoteConfig{
+		Name: gogit.DefaultRemoteName,
+		URLs: []string{constants.KubeAidPublicHTTPSURL},
+	})
+	refs, err := remote.ListContext(ctx, &gogit.ListOptions{})
+	if err != nil {
+		slog.Warn("Failed listing KubeAid's tags", slog.Any("error", err))
+		return ""
+	}
+
+	tags := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if ref.Name().IsTag() {
+			tags = append(tags, ref.Name().Short())
+		}
+	}
+	return newestStableTag(tags)
+}
+
+// newestStableTag skips pre-releases (40.0.0-rc1) and tags that aren't versions (kd-32.9.1).
+func newestStableTag(tags []string) string {
+	var newest *semver.Version
+	newestTag := ""
+	for _, tag := range tags {
+		version, err := semver.NewVersion(tag)
+		if err != nil || version.Prerelease() != "" {
+			continue
+		}
+		if newest == nil || version.GreaterThan(newest) {
+			newest, newestTag = version, tag
+		}
+	}
+	return newestTag
 }
 
 // detectSSHAgent checks whether an SSH agent is available and has keys loaded.

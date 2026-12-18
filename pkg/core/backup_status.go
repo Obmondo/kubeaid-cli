@@ -30,12 +30,13 @@ import (
 	"k8s.io/client-go/transport/spdy"
 	"k8s.io/kubectl/pkg/util/podutils"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 )
 
 // Status values reported for a backup resource by backup-exporter's GET /api/v1/backups.
-// Mirrors backup-exporter's pkg/api — that module is not imported, kubeaid-cli only speaks its
+// Mirrors backup-exporter's pkg/api — that module is not imported, clusteraid only speaks its
 // wire format.
 const (
 	backupStatusHealthy        = "healthy"
@@ -69,9 +70,9 @@ const (
 	backupExporterAPIPath           = "/api/v1/backups"
 )
 
-// backupExporterDefaultNamespace is where the KubeAid chart installs backup-exporter, and so
-// where its Service is looked for first.
-const backupExporterDefaultNamespace = "monitoring"
+// backupExporterDefaultNamespace is where kubeaid-agent, which carries backup-exporter as a
+// subchart, is installed, and so where its Service is looked for first.
+const backupExporterDefaultNamespace = constants.NamespaceObmondo
 
 // portForwardReadyTimeout bounds how long fetchViaPortForward waits for the tunnel to come up
 // before giving up - a dial that never resolves (e.g. a proxy silently dropping the upgrade)
@@ -174,7 +175,7 @@ func findBackupExporterService(ctx context.Context, clientset k8sclientset.Inter
 	switch len(services) {
 	case 0:
 		return nil, fmt.Errorf(
-			"no backup-exporter service found (label %s=%s) in any namespace; is the backup-exporter chart installed?",
+			"no backup-exporter service found (label %s=%s) in any namespace; is kubeaid-agent's kubeaid-backup-exporter enabled?",
 			backupExporterComponentLabelKey, backupExporterLabelValue)
 
 	case 1:
@@ -503,7 +504,7 @@ func formatLatestAge(r backupResource, collectedAt *time.Time, now time.Time) st
 
 // formatAge renders a backup age the way an operator reads a clock: at most two units, largest
 // first, a zero trailing unit elided - "45s", "45m", "2h 57m", "13h", "3d 4h". Follows
-// formatBootstrapDuration's style rather than k8s' duration.HumanDuration, which renders
+// progress.FormatDuration's style rather than k8s' duration.HumanDuration, which renders
 // everything under three hours as raw minutes ("177m").
 func formatAge(d time.Duration) string {
 	d = d.Round(time.Second)

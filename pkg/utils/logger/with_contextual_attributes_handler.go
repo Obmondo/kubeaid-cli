@@ -29,6 +29,15 @@ func (h *ContextualSlogAttributesHandler) Handle(ctx context.Context, record slo
 	return h.Handler.Handle(ctx, record)
 }
 
+// Re-wrapped, so that a logger from slog.With still logs the contextual attributes.
+func (h *ContextualSlogAttributesHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return withContextualSlogAttributesHandler(h.Handler.WithAttrs(attrs))
+}
+
+func (h *ContextualSlogAttributesHandler) WithGroup(name string) slog.Handler {
+	return withContextualSlogAttributesHandler(h.Handler.WithGroup(name))
+}
+
 func withContextualSlogAttributesHandler(handler slog.Handler) *ContextualSlogAttributesHandler {
 	return &ContextualSlogAttributesHandler{
 		handler,

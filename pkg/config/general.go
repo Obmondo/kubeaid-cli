@@ -4,9 +4,9 @@
 package config
 
 import (
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
-	"github.com/Obmondo/kubeaid-cli/pkg/storagetypes"
-	"github.com/Obmondo/kubeaid-cli/pkg/urlprotocol"
+	"github.com/Obmondo/clusteraid/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/storagetypes"
+	"github.com/Obmondo/clusteraid/pkg/urlprotocol"
 )
 
 var (
@@ -22,8 +22,7 @@ type (
 		// Git server specific details.
 		Git GitConfig `yaml:"git"`
 
-		// KubeAid and KubeAid Config repository specific details.
-		// The KubeAid and KubeAid Config repositories must be hosted in the same Git server.
+		// The KubeAid repo clusteraid installs from, and your kubeaid-config repo.
 		Forks ForksConfig `yaml:"forkURLs" validate:"required"`
 
 		// Kubernetes specific details.
@@ -38,15 +37,15 @@ type (
 		// KubeaidStoragectl pins the kubeaid-storagectl release tag
 		// used by the bare-metal preKubeadm script when carving the
 		// ZFS pool and Ceph partition. Leave nil (block omitted) to
-		// fall back to the kubeaid-cli binary's own release version,
+		// fall back to the clusteraid binary's own release version,
 		// which is the right default for most operators — every node
-		// downloads the storagectl that ships with the kubeaid-cli
+		// downloads the storagectl that ships with the clusteraid
 		// release that bootstrapped it. Set explicitly to override:
 		//
-		//   - to pin against a tag newer/older than kubeaid-cli for
+		//   - to pin against a tag newer/older than clusteraid for
 		//     testing a fix or rolling back, or
 		//   - to point at an unreleased dev build when running a
-		//     `go run ./cmd/kubeaid-cli` development bootstrap (the
+		//     `go run ./cmd/clusteraid` development bootstrap (the
 		//     CLI's KubeaidCLIVersion is empty there and the chart
 		//     would otherwise fall through to `latest`, which 404s if
 		//     no release has been published yet).
@@ -63,12 +62,12 @@ type (
 		// rendered into the chart as `global.kubeaidStoragectl.version`
 		// and used to build the `releases/download/<version>/` URL the
 		// node's preKubeadm wget hits. Empty string is treated as "not
-		// set" and falls back to kubeaid-cli's own version, same as
+		// set" and falls back to clusteraid's own version, same as
 		// omitting the parent block.
 		Version string `yaml:"version"`
 	}
 
-	// Git specific details, used by KubeAid CLI,
+	// Git specific details, used by ClusterAid,
 	// to clone repositories from and push changes to the Git server.
 	// We enforce the user to use SSH, for authenticating to the Git server.
 	GitConfig struct {
@@ -89,29 +88,28 @@ type (
 		KnownHosts []string `yaml:"knownHosts"`
 	}
 
-	// KubeAid and KubeAid Config repository specific details.
-	// We require the KubeAid and KubeAid Config repositories to be hosted in the same Git server.
+	// The KubeAid repo clusteraid installs from, and your kubeaid-config repo.
 	ForksConfig struct {
-		// KubeAid repository specific details.
+		// The KubeAid repo: Obmondo's, or a copy of it.
 		KubeaidFork KubeAidForkConfig `yaml:"kubeaid" validate:"required"`
 
-		// KubeAid Config repository specific details.
+		// Your kubeaid-config repo, which clusteraid pushes the cluster's config to.
 		KubeaidConfigFork KubeaidConfigForkConfig `yaml:"kubeaidConfig" validate:"required"`
 	}
 
-	// KubeAid repository specific details.
+	// The KubeAid repo.
 	KubeAidForkConfig struct {
-		// KubeAid repository SSH URL.
+		// KubeAid repo URL. clusteraid only reads it, so a public HTTPS URL works.
 		URL       string `yaml:"url" validate:"required"`
 		ParsedURL *urlprotocol.Parsed
 
-		// KubeAid git ref (tag / branch / commit).
+		// KubeAid tag or branch.
 		Version string `yaml:"version"`
 	}
 
-	// KubeAid Config repository specific details.
+	// Your kubeaid-config repo.
 	KubeaidConfigForkConfig struct {
-		// KubeAid Config repository SSH URL.
+		// kubeaid-config repo SSH URL. clusteraid pushes to it, over SSH only.
 		URL       string `yaml:"url" validate:"required"`
 		ParsedURL *urlprotocol.Parsed
 
@@ -134,7 +132,8 @@ type (
 		// ClusterAPI and Cilium : which use the cluster name to generate other configurations.
 		Name string `yaml:"name" validate:"notblank"`
 
-		// Kubernetes version (>= 1.30.0).
+		// Kubernetes version, v1.35 or newer : for example v1.36.2. `cluster bootstrap` also refuses
+		// end-of-life versions. The supported range is in docs/reference/kubernetes-version-support.md.
 		K8sVersion string `yaml:"k8sVersion" validate:"notblank"`
 
 		// Whether you would like to enable Kubernetes Audit Logging out of the box.
@@ -174,7 +173,7 @@ type (
 
 		// Keycloak declares the Keycloak instance a VPN cluster hosts as
 		// NetBird's SSO IdP. Required on cluster.type=vpn (mode=managed →
-		// kubeaid-cli installs it; mode=external → operator runs it
+		// clusteraid installs it; mode=external → operator runs it
 		// elsewhere). Not supported on workload clusters — access there is
 		// via the NetBird mesh (cluster.netbird.dns), so a keycloak block
 		// on a workload cluster is rejected.
@@ -197,7 +196,7 @@ type (
 
 	// ACMEDNS01Config selects and scopes the ClusterIssuer's DNS-01
 	// solver. Only Cloudflare is wired today (the chart's solver list
-	// also knows route53; extend Provider's oneof when kubeaid-cli
+	// also knows route53; extend Provider's oneof when clusteraid
 	// grows the matching credential plumbing).
 	ACMEDNS01Config struct {
 		Provider string `yaml:"provider" default:"cloudflare" validate:"oneof=cloudflare"`
@@ -239,7 +238,7 @@ type (
 	//        source types linked below. There are some configuration options which appear in the
 	//        corresponding GoLang source type, but not in the CRD. If you set those fields, then
 	//        they get removed by the Kubeadm control-plane provider. This causes the capi-cluster
-	//        ArgoCD App to always be in an OutOfSync state, resulting to KubeAid CLI not making any
+	//        ArgoCD App to always be in an OutOfSync state, resulting to ClusterAid not making any
 	//        progress!
 	APIServerConfig struct {
 		ExtraArgs    map[string]string     `yaml:"extraArgs"    default:"{}"`
@@ -250,10 +249,10 @@ type (
 	// KeycloakConfig declares the Keycloak instance a VPN cluster hosts as
 	// NetBird's SSO IdP. The parser derives the Realm from DNS when unset
 	// and validates the combination against cluster.type. The admin
-	// password is generated by kubeaid-cli at bootstrap and never lives in
+	// password is generated by clusteraid at bootstrap and never lives in
 	// this struct or in secrets.yaml; only Mode/DNS/Realm are user-facing.
 	KeycloakConfig struct {
-		// Mode is "managed" (kubeaid-cli installs Keycloak via the
+		// Mode is "managed" (clusteraid installs Keycloak via the
 		// keycloakx Helm chart on this cluster — VPN clusters only)
 		// or "external" (Keycloak is already running elsewhere;
 		// supply DNS only). Workload clusters must use external.
@@ -266,7 +265,7 @@ type (
 		DNS string `yaml:"dns" validate:"required"`
 
 		// Realm is the Keycloak realm name. Optional — when empty,
-		// kubeaid-cli derives it from DNS via
+		// clusteraid derives it from DNS via
 		// `golang.org/x/net/publicsuffix.EffectiveTLDPlusOne` and the
 		// first dot-separated segment of the result. Examples:
 		//   keycloak.vpn.acme.com  → "acme"
@@ -295,7 +294,7 @@ type (
 		DNSZone string `yaml:"dnsZone" validate:"omitempty,fqdn|hostname_rfc1123"`
 
 		// StunDNS is the public hostname Coturn answers STUN queries
-		// on, e.g. "stun.vpn.acme.com". Optional: kubeaid-cli derives
+		// on, e.g. "stun.vpn.acme.com". Optional: clusteraid derives
 		// it as "stun.<base>" where base is DNS with the leading
 		// "netbird." stripped (so netbird.vpn.acme.com → stun.vpn.acme.com).
 		// Override only when STUN is exposed on a non-standard FQDN.
@@ -379,7 +378,7 @@ type (
 		//   3. Belongs to node.cluster.x-k8s.io domain.
 		//
 		// REFER : https://cluster-api.sigs.k8s.io/developer/architecture/controllers/metadata-propagation#machine.
-		Labels map[string]string `yaml:"labels" default:"[]"`
+		Labels map[string]string `yaml:"labels" default:"{}"`
 
 		// Taints that you want to be propagated to each node in the nodegroup.
 		Taints []*Taint `yaml:"taints" default:"[]"`
@@ -399,10 +398,13 @@ type (
 	}
 
 	CloudConfig struct {
-		AWS       *AWSConfig       `yaml:"aws"`
-		Azure     *AzureConfig     `yaml:"azure"`
-		Hetzner   *HetznerConfig   `yaml:"hetzner"`
+		AWS     *AWSConfig     `yaml:"aws"`
+		Azure   *AzureConfig   `yaml:"azure"`
+		Hetzner *HetznerConfig `yaml:"hetzner"`
+
+		// The Bare Metal (KubeOne) provider is deprecated : it stays on K8s v1.35 - v1.36.
 		BareMetal *BareMetalConfig `yaml:"bare-metal"`
+		BYOH      *BYOHConfig      `yaml:"byoh"`
 		Local     *LocalConfig     `yaml:"local"`
 
 		DisasterRecovery *DisasterRecoveryConfig `yaml:"disasterRecovery"`
@@ -415,14 +417,13 @@ type (
 
 	SSHKeyPairConfig struct {
 		// PrivateKeyFilePath is the on-disk SSH private key
-		// kubeaid-cli reads to derive PublicKey + Fingerprint and
+		// clusteraid reads to derive PublicKey + Fingerprint and
 		// (for cloud-side SSH connections like the Hetzner NAT
 		// gateway setup) to authenticate the SSH session. Required
-		// when UseSSHAgent is false; ignored when UseSSHAgent is
-		// true (the agent owns the private key — yubikey case —
-		// so there's nothing on disk to point at). Cross-field
-		// validation in pkg/config/parser/validate.go enforces
-		// "exactly one is set".
+		// when UseSSHAgent is false, and asked for on a terminal if
+		// empty; ignored when UseSSHAgent is true (the agent owns
+		// the private key — yubikey case — so there's nothing on
+		// disk to point at).
 		PrivateKeyFilePath string `yaml:"privateKeyFilePath"`
 
 		// UseSSHAgent flips the SSH key sourcing from "read a file
@@ -580,7 +581,7 @@ type (
 
 		// Details about the SSH keypair which will be used to SSH into the HCloud or / and Hetzner
 		// Bare Metal server.
-		// KubeAid CLI will create the corresponding HCloud or / and Hetzner Bare Metal SSH keypairs,
+		// ClusterAid will create the corresponding HCloud or / and Hetzner Bare Metal SSH keypairs,
 		// if it / they doesn't already exist.
 		SSHKeyPair HetznerSSHKeyPair `yaml:"sshKeyPair" validate:"required"`
 
@@ -632,14 +633,15 @@ type (
 
 		// Firewall configures the Cilium host-firewall policy (CiliumClusterwideNetworkPolicy)
 		// that locks down each bare-metal node's public NIC. Enabled controls whether
-		// kubeaid-cli renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress
-		// rule. See docs/hetzner-bare-metal-network-surface.md.
+		// clusteraid renders the policy at all; AllowSSHFrom feeds the per-CIDR SSH ingress
+		// rule. See docs/architecture/hetzner-bare-metal-network-surface.md.
 		Firewall FirewallConfig `yaml:"firewall"`
 
 		// ZFS specific configuration.
 		// Every node runs a ZFS pool, named primary. We carve out storage for container images, pod
 		// logs and pod ephemeral volumes from that ZFS pool, as required.
-		// The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.
+		// The ZFS pool is a 2-disk mirror, which means it can survive single disk failure.
+		// Its size is the default for control-plane / node-group entries that don't set their own.
 		ZFS ZFSConfig `yaml:"zfs" validate:"required"`
 
 		// Details about the VSwitch which'll be used to connect the Hetzner Bare Metal servers with
@@ -674,12 +676,12 @@ type (
 		SubnetCIDRBlock string `yaml:"subnetCIDRBlock" validate:"cidrv4"`
 	}
 
-	// FirewallConfig drives the Cilium host-firewall policy rendered by kubeaid-cli
+	// FirewallConfig drives the Cilium host-firewall policy rendered by clusteraid
 	// for Hetzner bare-metal clusters. The resulting CiliumClusterwideNetworkPolicy
 	// selects every node and locks down the public NIC via eBPF host-endpoint rules.
-	// See docs/hetzner-bare-metal-network-surface.md.
+	// See docs/architecture/hetzner-bare-metal-network-surface.md.
 	FirewallConfig struct {
-		// Enabled gates whether kubeaid-cli renders the Cilium host-firewall
+		// Enabled gates whether clusteraid renders the Cilium host-firewall
 		// CiliumClusterwideNetworkPolicy at all. Defaults to true; set false to
 		// opt out — e.g. a separate upstream L3 firewall appliance already fronts
 		// the cluster. A pointer so an explicit "enabled: false" is distinguishable
@@ -741,6 +743,7 @@ type (
 		BareMetalHosts []*HetznerBareMetalHost              `yaml:"bareMetalHosts" validate:"required,gt=0"`
 
 		// ZFS pool size on each control-plane node. See ZFSConfig.Size for sizing rules.
+		// Unset, it inherits cloud.hetzner.bareMetal.zfs.size.
 		ZFS ZFSConfig `yaml:"zfs" validate:"required"`
 
 		StoragePlan storagetypes.StoragePlan `yaml:"-"`
@@ -760,7 +763,7 @@ type (
 		// kubeconfig server URL). Optional: when omitted, the LB
 		// private IP is used as the control-plane endpoint directly
 		// (no public interface, no DNS wait). When set, the LB gets
-		// a public interface during bootstrap and kubeaid-cli waits
+		// a public interface during bootstrap and clusteraid waits
 		// for the operator's DNS A-record to land before continuing.
 		// DNS resolution is the operator's responsibility.
 		Endpoint string `yaml:"endpoint" validate:"omitempty,fqdn"`
@@ -792,10 +795,8 @@ type (
 
 		BareMetalHosts []*HetznerBareMetalHost `yaml:"bareMetalHosts" validate:"required,gt=0"`
 
-		// ZFS specific configuration.
-		// Every node runs a ZFS pool, named primary. We carve out storage for container images, pod
-		// logs and pod ephemeral volumes from that ZFS pool, as required.
-		// The ZFS pool has RAIDZ-1 enabled, which means it can survive single disk failure.
+		// ZFS pool size on each node in this node-group. See ZFSConfig.Size for sizing rules.
+		// Unset, it inherits cloud.hetzner.bareMetal.zfs.size.
 		ZFS ZFSConfig `yaml:"zfs" validate:"required"`
 
 		StoragePlan storagetypes.StoragePlan `yaml:"-"`
@@ -809,16 +810,17 @@ type (
 
 	ZFSConfig struct {
 		// ZFS pool size (in GB), on each node in the corresponding node-group.
-		// Must be >= 200 GB : reserving 100 GB for container images, 50 GB for pod logs and 50 GB for
-		// pod ephemeral volumes.
-		// On top of that, if you want x GB of node-local storage for your workloads (like Redis),
-		// the ZFS pool size will be (200 + 2x) GB, keeping in mind that RAIDZ-1 is enabled.
-		Size int `yaml:"size" validate:"required,gt=200" default:"220"`
+		// Any positive size is accepted; the storage planner checks that it fits on the disks.
+		// Recommended >= 200 GB : 100 GB for container images, 50 GB for pod logs and 50 GB for
+		// pod ephemeral volumes, plus the node-local storage your workloads (like Redis) need.
+		Size int `yaml:"size" validate:"required,gt=0" default:"220"`
 	}
 )
 
 // Bare Metal specific.
 type (
+	// BareMetalConfig configures the deprecated Bare Metal (KubeOne) provider. It stays on
+	// K8s v1.35 - v1.36.
 	BareMetalConfig struct {
 		SSH BareMetalSSHConfig `yaml:"ssh"`
 
@@ -867,7 +869,99 @@ type (
 	}
 )
 
+// BYOH (Platform9 Cluster API Provider Bring Your Own Host) specific. Experimental.
+// See docs/architecture/byoh-provisioning.md.
+type (
+	BYOHConfig struct {
+		// SSH settings for reaching the hosts as root. Each host can override them.
+		SSH BareMetalSSHConfig `yaml:"ssh"`
+
+		// How the hosts reach the management cluster's Kubernetes API. The BYOH agent on every
+		// host talks to it until clusterctl move, or for as long as the cluster exists with
+		// --skip-clusterctl-move.
+		ManagementCluster BYOHManagementClusterConfig `yaml:"managementCluster" validate:"required"`
+
+		// Ubuntu release on the hosts. Platform9 builds Kubernetes bundles per release.
+		OS BYOHOSConfig `yaml:"os"`
+
+		// Registry Platform9's Kubernetes bundles are pulled from.
+		BundleRegistry string `yaml:"bundleRegistry" validate:"notblank" default:"quay.io/platform9"`
+
+		// Install Kubernetes from those bundles. Set to false for golden images that already have
+		// containerd, kubeadm and kubelet at the cluster's Kubernetes version.
+		InstallKubernetes *bool `yaml:"installKubernetes" default:"true"`
+
+		// BYOH agent package (OCI bundle) installed on the hosts. Defaults to the version the
+		// BYOH controller is pinned to.
+		AgentBundle string `yaml:"agentBundle"`
+
+		// Kubelet tuning applied to every node, like the Bare Metal (KubeOne) provider's. Changing it
+		// replaces every node, one at a time : BYOH reinstalls a host to change its kubelet.
+		Kubelet *BareMetalKubeletConfig `yaml:"kubelet"`
+
+		ControlPlane BYOHControlPlane `yaml:"controlPlane" validate:"required"`
+		NodeGroups   []BYOHNodeGroup  `yaml:"nodeGroups"`
+	}
+
+	BYOHManagementClusterConfig struct {
+		// Address of the machine running clusteraid, as the hosts see it (an IP or a DNS name).
+		// When it's an IPv4 address of this machine, the API listens only there; otherwise (a
+		// DNS name, or an address NAT maps to this machine) it listens on every address.
+		APIServerHost string `yaml:"apiServerHost" validate:"notblank"`
+
+		// Port the K3D management cluster's Kubernetes API is published on.
+		APIServerPort uint `yaml:"apiServerPort" validate:"required" default:"6550"`
+	}
+
+	BYOHOSConfig struct {
+		Version string `yaml:"version" validate:"oneof=22.04 24.04 26.04" default:"24.04"`
+		Arch    string `yaml:"arch"    validate:"oneof=amd64"             default:"amd64"`
+	}
+
+	BYOHControlPlane struct {
+		// Virtual IP for the Kubernetes API, held by kube-vip on one control-plane host at a time.
+		// Must be a free address on the hosts' subnet, outside any DHCP range.
+		Endpoint BareMetalControlPlaneEndpoint `yaml:"endpoint" validate:"required"`
+
+		// Hosts the control plane may run on.
+		Hosts []*BYOHHost `yaml:"hosts" validate:"required"`
+
+		// Number of control-plane nodes. Defaults to one per host. Hosts beyond it are spares : with
+		// fewer than 3 control-plane nodes, an upgrade replaces a node by first adding one on a
+		// spare host, so keep one.
+		Replicas *uint `yaml:"replicas"`
+	}
+
+	BYOHNodeGroup struct {
+		NodeGroup `yaml:",inline"`
+
+		// Hosts the node group's workers may run on.
+		Hosts []*BYOHHost `yaml:"hosts" validate:"required"`
+
+		// Number of workers. Defaults to one per host. With a spare host (more hosts than
+		// replicas), rollouts add each new node before removing an old one, instead of replacing
+		// nodes in place.
+		Replicas *uint `yaml:"replicas"`
+	}
+
+	BYOHHost struct {
+		// Address clusteraid SSHes to.
+		Address string `yaml:"address" validate:"notblank"`
+
+		// The host's IP on the network the cluster's nodes talk to each other over, for hosts with
+		// more than one network (like a public and a private one). The node registers with it as
+		// its InternalIP. Defaults to the address of the host's default route.
+		PrivateAddress string `yaml:"privateAddress" validate:"omitempty,ip"`
+
+		// Overrides the top-level SSH settings for this host.
+		SSH *BareMetalSSHConfig `yaml:"ssh"`
+	}
+)
+
 // Local specific.
 type (
-	LocalConfig struct{}
+	LocalConfig struct {
+		// Address other machines on the LAN reach this one on. Empty means only this machine.
+		LANAddress string `yaml:"lanAddress" validate:"omitempty,lan_address"`
+	}
 )

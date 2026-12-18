@@ -3,11 +3,12 @@ COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
 LDFLAGS := -s -w \
-	-X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Version=$(VERSION) \
-	-X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Commit=$(COMMIT) \
-	-X github.com/Obmondo/kubeaid-cli/cmd/kubeaid-core/root/version.Date=$(BUILD_DATE)
+	-X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Version=$(VERSION) \
+	-X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Commit=$(COMMIT) \
+	-X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Date=$(BUILD_DATE)
 
 MANAGEMENT_CLUSTER_NAME := kubeaid-bootstrapper
+GO_TEST_COVERAGE_VERSION := v2.19.0
 
 default: help ## Run help by default
 
@@ -52,9 +53,18 @@ test: ## Run unit tests and write coverage.out
 coverage: test ## Open the per-file HTML coverage report in a browser
 	@go tool cover -html=coverage.out
 
+# Same pin as the "Check test coverage" step in .github/workflows/ci.yaml.
 .PHONY: check-coverage
 check-coverage: test ## Enforce testcoverage.yaml thresholds
-	@go run github.com/vladopajic/go-test-coverage/v2@latest --config=./testcoverage.yaml
+	@go run github.com/vladopajic/go-test-coverage/v2@$(GO_TEST_COVERAGE_VERSION) --config=./testcoverage.yaml
+
+.PHONY: license-report
+license-report: ## Print licenses for runtime dependencies
+	@go run ./tools/licensecheck --report
+
+.PHONY: check-licenses
+check-licenses: ## Reject runtime dependencies outside the approved license list
+	@go run ./tools/licensecheck --check
 
 .PHONY: run-generators
 run-generators: ## Generate config artifacts
@@ -62,45 +72,55 @@ run-generators: ## Generate config artifacts
 		./pkg/config/general.go ./pkg/config/secrets.go
 
 .PHONY: fetch-k8s-eol
-fetch-k8s-eol: ## Refresh embedded K8s EOL data from endoflife.date
+fetch-k8s-eol: ## Refresh embedded K8s EOL data and the built-in K3s images
 	@./tools/generators/cmd/fetch-k8s-eol.sh
 
 .PHONY: check-k8s-eol
-check-k8s-eol: ## Check that pkg/config/parser/k8s-eol.json is up to date with endoflife.date
+check-k8s-eol: ## Check that the embedded K8s EOL data and built-in K3s images are up to date
 	@./tools/generators/cmd/fetch-k8s-eol.sh
-	@if ! git diff --quiet -- pkg/config/parser/k8s-eol.json; then \
+	@stale=0; \
+	for file in pkg/config/parser/k8s-eol.json pkg/config/parser/k3s-images.json; do \
+		if ! git diff --quiet -- "$$file"; then \
+			echo ""; \
+			echo "$$file is out of date."; \
+			git --no-pager diff -- "$$file"; \
+			stale=1; \
+		fi; \
+	done; \
+	if [ "$$stale" -eq 1 ]; then \
 		echo ""; \
-		echo "pkg/config/parser/k8s-eol.json is out of date relative to endoflife.date."; \
-		echo "Run 'make fetch-k8s-eol' locally and commit the refreshed file."; \
-		echo ""; \
-		git --no-pager diff -- pkg/config/parser/k8s-eol.json; \
+		echo "Run 'make fetch-k8s-eol' locally and commit the refreshed files."; \
 		exit 1; \
 	fi
-	@echo "pkg/config/parser/k8s-eol.json is up to date with endoflife.date"
+	@echo "The K8s EOL data and built-in K3s images are up to date"
 
 .PHONY: check-generated
 check-generated: ## Check that generated config artifacts are up to date with the config structs
 	@go run ./tools/generators/cmd \
 		./pkg/config/general.go ./pkg/config/secrets.go
-	@if ! git diff --quiet -- docs/config-reference.md cmd/kubeaid-core/root/config/templates; then \
+	@if ! git diff --quiet -- docs/reference/config-reference.md cmd/kubeaid-core/root/config/templates; then \
 		echo ""; \
 		echo "Generated config artifacts are out of date relative to pkg/config."; \
 		echo "Run 'make run-generators' locally and commit the regenerated files."; \
 		echo ""; \
-		git --no-pager diff --stat -- docs/config-reference.md cmd/kubeaid-core/root/config/templates; \
+		git --no-pager diff --stat -- docs/reference/config-reference.md cmd/kubeaid-core/root/config/templates; \
 		exit 1; \
 	fi
 	@echo "Generated config artifacts are up to date with pkg/config"
 
+.PHONY: check-vulns
+check-vulns: ## Fail on known vulnerable functions in the release binaries, outside tools/govulncheck/allowlist.txt
+	@./tools/govulncheck/check.sh
+
 .PHONY: build
-build: ## Build kubeaid-cli binary
-	@CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o ./build/kubeaid-cli ./cmd/kubeaid-cli
+build: ## Build clusteraid binary
+	@CGO_ENABLED=0 go build -ldflags="$(LDFLAGS)" -o ./build/clusteraid ./cmd/clusteraid
 
 .PHONY: build-storagectl
 build-storagectl: ## Build kubeaid-storagectl binary
 	@go build -ldflags="$(LDFLAGS)" -o ./build/kubeaid-storagectl ./cmd/kubeaid-storagectl
 
-# CONFIGS_DIR matches the contributor flow in docs/DEVELOPMENT.md; outputs
+# CONFIGS_DIR matches the contributor flow in docs/development/DEVELOPMENT.md; outputs
 # land in the configs directory the run was pointed at.
 CONFIGS_DIR ?= ./outputs/configs/local
 

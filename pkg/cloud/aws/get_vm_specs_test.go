@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud"
+	"github.com/Obmondo/clusteraid/pkg/cloud"
 )
 
 type fakeEC2Client struct {

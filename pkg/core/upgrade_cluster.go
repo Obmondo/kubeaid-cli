@@ -15,14 +15,15 @@ import (
 	clusterctlClientLib "sigs.k8s.io/cluster-api/cmd/clusterctl/client"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	"github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 type (
@@ -43,7 +44,7 @@ func UpgradeCluster(ctx context.Context, args UpgradeClusterArgs) {
 	//
 	// If 'clusterctl move' wasn't executed, then we need to communicate with the management
 	// cluster instead.
-	if !kubernetes.IsClusterctlMoveExecuted(ctx) {
+	if !isClusterPivoted(ctx) {
 		mgmtKubeconfig, mgmtErr := kubernetes.GetManagementClusterKubeconfigPath(ctx)
 		assert.AssertErrNil(ctx, mgmtErr, "Failed getting management cluster kubeconfig path")
 		utils.MustSetEnv(constants.EnvNameKubeconfig, mgmtKubeconfig)
@@ -94,6 +95,9 @@ func UpgradeCluster(ctx context.Context, args UpgradeClusterArgs) {
 		for _, nodeGroup := range nodeGroups.BareMetal {
 			upgradeNodeGroup(ctx, clusterClient, clusterctlClient, nodeGroup.Name, args)
 		}
+
+	case constants.CloudProviderBYOH:
+		upgradeBYOHNodeGroups(ctx, clusterClient, clusterctlClient, args)
 
 	default:
 		panic("unreachable")
@@ -179,6 +183,12 @@ func updateCapiClusterValuesFile(ctx context.Context, args *UpgradeClusterArgs) 
 		defaultBranchName,
 	)
 
+	// A rerun finds the change already on the default branch : nothing was pushed, no PR to wait for.
+	if commitHash.IsZero() {
+		progress.FromCtx(ctx).Substep("values-capi-cluster.yaml already up to date")
+		return
+	}
+
 	if !args.SkipPRWorkflow {
 		/*
 			The user now needs to go ahead and create a PR from the new to the default branch. Then he
@@ -238,6 +248,9 @@ func upgradeControlPlane(ctx context.Context,
 	}
 
 	// Rollout the control-plane, immediately
+	if !needsRolloutRestart(args) {
+		return
+	}
 
 	rolloutErr := clusterctlClient.RolloutRestart(ctx, clusterctlClientLib.RolloutRestartOptions{
 		Namespace: kubernetes.GetCapiClusterNamespace(),
@@ -288,24 +301,22 @@ func upgradeNodeGroup(ctx context.Context,
 		       replica count.
 	*/
 	if len(args.NewKubernetesVersion) > 0 {
+		// BYOH names the KubeadmConfigTemplate after a hash of its content, so a change rolls the
+		// nodes : the name comes from the App.
+		if globals.CloudProviderName == constants.CloudProviderBYOH {
+			kubeadmConfigTemplateName, err = byohKubeadmConfigTemplateName(ctx, machineDeploymentName)
+			assert.AssertErrNil(ctx, err, "Failed finding the node group's KubeadmConfigTemplate")
+		}
 		syncErr := kubernetes.SyncArgoCDApp(ctx, constants.ArgoCDAppCapiCluster,
-			[]*argoCDV1Aplha1.SyncOperationResource{
-				{
-					Group: "bootstrap.cluster.x-k8s.io",
-					Kind:  "KubeadmConfigTemplate",
-					Name:  kubeadmConfigTemplateName,
-				},
-				{
-					Group: "cluster.x-k8s.io",
-					Kind:  "MachineDeployment",
-					Name:  machineDeploymentName,
-				},
-			},
+			nodeGroupSyncResources(kubeadmConfigTemplateName, machineDeploymentName),
 		)
 		assert.AssertErrNil(ctx, syncErr, "Failed syncing capi-cluster ArgoCD app for node-group upgrade")
 	}
 
 	// Rollout the node-group, immediately.
+	if !needsRolloutRestart(args) {
+		return
+	}
 	rolloutErr := clusterctlClient.RolloutRestart(ctx, clusterctlClientLib.RolloutRestartOptions{
 		Namespace: kubernetes.GetCapiClusterNamespace(),
 		Resources: []string{
@@ -313,4 +324,30 @@ func upgradeNodeGroup(ctx context.Context,
 		},
 	})
 	assert.AssertErrNil(ctx, rolloutErr, "Failed rolling out MachineDeployment")
+}
+
+// needsRolloutRestart reports whether the nodes must be rolled out explicitly. For BYOH a version
+// change already rolls them : Cluster API replaces every node whose version differs. A restart on
+// top would set rollout.after to a moment just after Cluster API created the first replacement
+// node, and replace that one again; on BYOH every replacement resets and reinstalls a host.
+func needsRolloutRestart(args UpgradeClusterArgs) bool {
+	return globals.CloudProviderName != constants.CloudProviderBYOH || len(args.NewKubernetesVersion) == 0
+}
+
+// nodeGroupSyncResources is what a node-group upgrade syncs in the capi-cluster ArgoCD App : the
+// node group's KubeadmConfigTemplate and MachineDeployment, and nothing of the other node groups,
+// so they're upgraded one at a time.
+func nodeGroupSyncResources(kubeadmConfigTemplateName, machineDeploymentName string) []*argoCDV1Aplha1.SyncOperationResource {
+	return []*argoCDV1Aplha1.SyncOperationResource{
+		{
+			Group: "bootstrap.cluster.x-k8s.io",
+			Kind:  "KubeadmConfigTemplate",
+			Name:  kubeadmConfigTemplateName,
+		},
+		{
+			Group: "cluster.x-k8s.io",
+			Kind:  "MachineDeployment",
+			Name:  machineDeploymentName,
+		},
+	}
 }

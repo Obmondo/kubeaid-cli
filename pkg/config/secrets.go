@@ -27,7 +27,7 @@ type (
 
 	// KeycloakCredentials carries Keycloak-related secrets — admin
 	// credentials and OIDC client secrets the operator either
-	// supplies (external mode) or kubeaid-cli auto-generates and
+	// supplies (external mode) or clusteraid auto-generates and
 	// persists into secrets.yaml (managed mode, via FillMissingSecrets).
 	//
 	// All fields are persisted in secrets.yaml so SealedSecret

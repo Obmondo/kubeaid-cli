@@ -51,6 +51,11 @@ func TestShouldRetryGitError(t *testing.T) {
 			expected: false,
 		},
 		{
+			name:     "key refused by the server",
+			err:      errors.New("ssh: handshake failed: ssh: unable to authenticate, attempted methods [none publickey]"),
+			expected: false,
+		},
+		{
 			name:     "random error",
 			err:      errors.New("invalid tag name"),
 			expected: false,

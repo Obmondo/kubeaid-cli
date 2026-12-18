@@ -5,18 +5,26 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/assert"
-	gitUtils "github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/kubernetes/k3d"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/progress"
+	"github.com/go-git/go-git/v5/plumbing/transport"
+
+	"github.com/Obmondo/clusteraid/pkg/cloud/aws"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/assert"
+	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k3d"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 type CreateDevEnvArgs struct {
@@ -26,6 +34,14 @@ type CreateDevEnvArgs struct {
 	SkipPRWorkflow,
 
 	IsPartOfDisasterRecovery bool
+
+	// GitAccessChecked is set by BootstrapCluster, which checks the keys before it creates anything.
+	GitAccessChecked bool
+
+	// ClosingPanelFollows is set by BootstrapCluster when it ends with the
+	// next-steps panel, which covers how to reach ArgoCD. Left false by
+	// 'devenv create', which has no such panel.
+	ClosingPanelFollows bool
 }
 
 func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
@@ -34,13 +50,19 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 	// Fail fast when Docker is missing : the K3D management cluster needs the daemon, and so
 	// does the containerized KubePrometheus build. Only a Bare Metal bootstrap with monitoring
 	// setup skipped goes Docker-free.
-	if (globals.CloudProviderName != constants.CloudProviderBareMetal) || !args.SkipMonitoringSetup {
+	if needsDocker(globals.CloudProviderName, args.SkipMonitoringSetup) {
 		err := utils.EnsureDockerDaemonReachable(ctx)
 		assert.AssertErrNil(ctx, err, "Docker is required for cluster bootstrap")
 	}
+	if needsK3s(globals.CloudProviderName) {
+		err := utils.EnsureDockerCanRunK3s(ctx)
+		assert.AssertErrNil(ctx, err, "Docker can't run the K3D cluster")
+	}
 
-	// Detect git authentication method.
 	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
+	if !args.GitAccessChecked {
+		checkGitAccess(ctx)
+	}
 
 	// Any cloud specific tasks.
 	switch globals.CloudProviderName {
@@ -72,11 +94,12 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 	assert.AssertErrNil(ctx, err, "Failed getting management cluster kubeconfig path")
 	utils.MustSetEnv(constants.EnvNameKubeconfig, managementClusterKubeconfigPath)
 
-	// Ensure that the K3D management cluster is created.
+	// Ensure that the K3D management cluster is created. For the Local
+	// provider, this is the user's cluster. It keeps the management name
+	// and paths, so existing clusters keep working.
 	clusterName := resolveManagementClusterName(args.ManagementClusterName)
 	err = k3d.CreateK3DCluster(ctx, clusterName)
 	assert.AssertErrNil(ctx, err, "Failed creating K3D cluster")
-	bar.Substep("Created k3d management cluster")
 
 	managementClusterClient, err := kubernetes.CreateKubernetesClient(ctx, managementClusterKubeconfigPath)
 	assert.AssertErrNil(ctx, err, "Failed constructing Kubernetes cluster client")
@@ -110,4 +133,136 @@ func resolveManagementClusterName(explicit string) string {
 		constants.ManagementClusterNamePrefix,
 		config.ParsedGeneralConfig.Cluster.Name,
 	)
+}
+
+// checkGitAccess stops the run when ArgoCD can't read kubeaid-config or clusteraid can't push to it.
+func checkGitAccess(ctx context.Context) transport.AuthMethod {
+	gitAuthMethod := gitUtils.GetGitAuthMethod(ctx)
+	checkArgoCDDeployKey(ctx)
+	checkPushAccess(ctx, gitAuthMethod)
+	return gitAuthMethod
+}
+
+// Without this check, a missing deploy key shows up only after the PR is merged, as an ArgoCD sync that never finishes.
+func checkArgoCDDeployKey(ctx context.Context) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
+	auth, err := argoCDDeployKeyReadAccess(ctx)
+	assertAccess(ctx, err, slog.String("deploy-key", deployKey.PrivateKeyFilePath))
+	bar := progress.FromCtx(ctx)
+	bar.Substep("ArgoCD's deploy key can read kubeaid-config")
+
+	// The key is sealed into the cluster, so one that can push gives the cluster write access to its own GitOps repo.
+	if gitUtils.CheckCanPush(ctx, repoURL, auth) == nil {
+		bar.Pause()
+		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ ArgoCD's deploy key can push to "+repoURL+
+			". It goes into the cluster, so turn its write access off in the repo's deploy key settings."))
+		bar.Resume()
+	}
+}
+
+// argoCDDeployKeyReadAccess returns ArgoCD's key, or an error saying what to do when it can't read kubeaid-config.
+func argoCDDeployKeyReadAccess(ctx context.Context) (transport.AuthMethod, error) {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	deployKey := &config.ParsedGeneralConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig
+	keyAdvice := "Add its public key to the repo as a deploy key, with write access off, then run this again: " +
+		strings.TrimSpace(deployKey.PublicKey)
+
+	auth, err := gitUtils.DeployKeyAuth(deployKey)
+	if err == nil {
+		err = gitUtils.CheckCanRead(ctx, repoURL, auth)
+	}
+	if err != nil {
+		return nil, &accessError{
+			message: "ArgoCD's deploy key can't read " + repoURL + ". " + explainAccessError(err, keyAdvice),
+			err:     err,
+		}
+	}
+	return auth, nil
+}
+
+// argoCDDeployKeyAccess is argoCDDeployKeyReadAccess for config check, which also
+// reports whether the key can push: it's sealed into the cluster, so one that can
+// push gives the cluster write access to its own GitOps repo.
+func argoCDDeployKeyAccess(ctx context.Context) (canPush bool, err error) {
+	auth, err := argoCDDeployKeyReadAccess(ctx)
+	if err != nil {
+		return false, err
+	}
+	return gitUtils.CheckCanPush(ctx, config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL, auth) == nil, nil
+}
+
+func argoCDKeyCanPushWarning() string {
+	return "ArgoCD's deploy key can push to " + config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL +
+		". It goes into the cluster, so turn its write access off in the repo's deploy key settings."
+}
+
+func checkPushAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) {
+	assertAccess(ctx, pushKeyAccess(ctx, gitAuthMethod))
+	progress.FromCtx(ctx).Substep("clusteraid can push to kubeaid-config")
+}
+
+// pushKeyAccess returns an error saying what to do when clusteraid can't push to kubeaid-config.
+func pushKeyAccess(ctx context.Context, gitAuthMethod transport.AuthMethod) error {
+	repoURL := config.ParsedGeneralConfig.Forks.KubeaidConfigFork.URL
+	gitConfig := config.ParsedGeneralConfig.Git
+
+	message := "clusteraid can't push to " + repoURL + " with your SSH agent's keys. "
+	keyAdvice := "Check one of them is on the repo or your account, with ssh -T, or use a push key file."
+	if gitConfig.SSHKeyPairConfig != nil && !gitConfig.UseSSHAgent {
+		message = "clusteraid can't push to " + repoURL + " with " + gitConfig.PrivateKeyFilePath + ". "
+		keyAdvice = "Add its public key to the repo as a deploy key, with write access on, then run this again: " +
+			strings.TrimSpace(gitConfig.PublicKey)
+	}
+	if err := gitUtils.CheckCanPush(ctx, repoURL, gitAuthMethod); err != nil {
+		return &accessError{message: message + explainAccessError(err, keyAdvice), err: err}
+	}
+	return nil
+}
+
+// accessError reads as the advice, and keeps git's own error for the log and errors.Is.
+type accessError struct {
+	message string
+	err     error
+}
+
+func (e *accessError) Error() string { return e.message }
+func (e *accessError) Unwrap() error { return e.err }
+
+// assertAccess stops the run on an access error, logging the advice as the message and git's error beside it.
+func assertAccess(ctx context.Context, err error, attributes ...any) {
+	var accessErr *accessError
+	if errors.As(err, &accessErr) {
+		assert.AssertErrNil(ctx, accessErr.err, accessErr.message, attributes...)
+	}
+	assert.AssertErrNil(ctx, err, "Failed checking access to kubeaid-config", attributes...)
+}
+
+// explainAccessError tells a refused key apart from a wrong URL, an unknown host key or a network problem.
+func explainAccessError(err error, keyAdvice string) string {
+	if err == nil {
+		return ""
+	}
+	message := strings.ToLower(err.Error())
+	var networkErr net.Error
+	switch {
+	case errors.Is(err, transport.ErrRepositoryNotFound):
+		return "The server says the repo doesn't exist. Check forkURLs.kubeaidConfig.url. " +
+			"GitHub says this too when the key belongs to another repo. " + keyAdvice
+	case errors.Is(err, transport.ErrAuthenticationRequired),
+		errors.Is(err, transport.ErrAuthorizationFailed),
+		strings.Contains(message, "unable to authenticate"),
+		strings.Contains(message, "read only"),
+		strings.Contains(message, "permission denied"):
+		return keyAdvice
+	case strings.Contains(message, "knownhosts"), strings.Contains(message, "host key"):
+		return "The server's host key isn't in git.knownHosts, or doesn't match it. Add it with ssh-keyscan <host>."
+	case errors.As(err, &networkErr), strings.Contains(message, "ssh: handshake failed"):
+		return "clusteraid couldn't reach the Git server. Check your network and the host in forkURLs.kubeaidConfig.url."
+	case strings.Contains(message, "unexpected eof"):
+		return "The server closed the connection, which usually means it refused the key. " + keyAdvice
+	default:
+		// The server answered no. Gitea's answer reads "invalid pkt-len found", GitLab's "unknown error: ...".
+		return "The server refused the key, or has no repo at forkURLs.kubeaidConfig.url. " + keyAdvice
+	}
 }

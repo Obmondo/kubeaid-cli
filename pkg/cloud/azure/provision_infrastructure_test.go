@@ -20,9 +20,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 func readyXRClaim(kind, name string) *unstructured.Unstructured {
@@ -38,8 +38,10 @@ func readyXRClaim(kind, name string) *unstructured.Unstructured {
 			},
 		},
 	}
+	// Spelled out rather than taken from constants : this is the group the claim templates and
+	// KubeAid's XRDs use, so the poll has to look there.
 	obj.SetGroupVersionKind(schema.GroupVersionKind{
-		Group:   "infrastructure.obmondo.com",
+		Group:   "azure.kubeaid.org",
 		Version: "v1alpha1",
 		Kind:    kind,
 	})

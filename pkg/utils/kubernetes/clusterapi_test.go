@@ -27,9 +27,9 @@ import (
 	crFake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
 )
 
 const (
@@ -485,7 +485,7 @@ func TestSummarizeCAPIStatus(t *testing.T) {
 		},
 		{
 			// Full happy path with workers — one CP Running, one worker
-			// Running, both with NodeRef. ready=true, kubeaid-cli can
+			// Running, both with NodeRef. ready=true, clusteraid can
 			// proceed to install Cilium on the workload cluster.
 			name: "ready — 1 CP + 1 worker Machine Running with NodeRef + v1beta2 Ready=True",
 			//nolint:dupl // explicit, self-contained CAPI fixture; the shape overlap with the wait happy-path case is intentional.
@@ -1451,73 +1451,6 @@ func TestSaveProvisionedClusterKubeconfig(t *testing.T) {
 				require.NoError(t, readErr)
 				assert.Equal(t, tc.wantContent, got)
 			}
-		})
-	}
-}
-
-func TestIsClusterctlMoveExecuted(t *testing.T) {
-	scheme := newClusterAPITestScheme(t)
-
-	tests := []struct {
-		name           string
-		createClientFn func(ctx context.Context, kubeconfigPath string) (client.Client, error)
-		want           bool
-	}{
-		{
-			name: "returns false when client creation fails",
-			createClientFn: func(_ context.Context, _ string) (client.Client, error) {
-				return nil, fmt.Errorf("kubeconfig not found")
-			},
-			want: false,
-		},
-		{
-			name: "returns false when cluster resource does not exist",
-			createClientFn: func(_ context.Context, _ string) (client.Client, error) {
-				return crFake.NewClientBuilder().
-					WithScheme(scheme).
-					Build(), nil
-			},
-			want: false,
-		},
-		{
-			name: "returns true when cluster resource exists",
-			createClientFn: func(_ context.Context, _ string) (client.Client, error) {
-				return crFake.NewClientBuilder().
-					WithScheme(scheme).
-					WithObjects(&clusterAPIV1Beta1.Cluster{
-						ObjectMeta: metaV1.ObjectMeta{
-							Name:      testClusterName,
-							Namespace: testCapiClusterNamespace,
-						},
-					}).
-					Build(), nil
-			},
-			want: true,
-		},
-	}
-
-	// Mutates createKubernetesClientFn, outputPathMainClusterKubeconfig,
-	// and config.ParsedGeneralConfig — sequential only.
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			origFn := createKubernetesClientFn
-			origPath := outputPathMainClusterKubeconfig
-			origName := config.ParsedGeneralConfig.Cluster.Name
-			origObmondo := config.ParsedGeneralConfig.Obmondo
-			t.Cleanup(func() {
-				createKubernetesClientFn = origFn
-				outputPathMainClusterKubeconfig = origPath
-				config.ParsedGeneralConfig.Cluster.Name = origName
-				config.ParsedGeneralConfig.Obmondo = origObmondo
-			})
-
-			createKubernetesClientFn = tc.createClientFn
-			outputPathMainClusterKubeconfig = filepath.Join(t.TempDir(), "kubeconfig.yaml")
-			config.ParsedGeneralConfig.Cluster.Name = testClusterName
-			config.ParsedGeneralConfig.Obmondo = nil
-
-			got := IsClusterctlMoveExecuted(context.Background())
-			assert.Equal(t, tc.want, got)
 		})
 	}
 }

@@ -14,9 +14,10 @@ import (
 	"github.com/charmbracelet/huh"
 	"gopkg.in/yaml.v3"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/render"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 const promptStateFileName = ".kubeaid-prompt-state.yaml"
@@ -90,9 +91,9 @@ var confirmLoadExistingConfig = promptLoadExistingConfig
 
 func promptLoadExistingConfig(configsDirectory string) (bool, error) {
 	loadExisting := true
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
-			huh.NewConfirm().
+			ui.NewConfirm().
 				Title("Existing config found. Load it and continue the prompt?").
 				Description(configsDirectory + "\nFiles are rewritten only after the final confirm.").
 				Affirmative("Load existing").
@@ -285,9 +286,20 @@ func applyCloudConfigToPromptedConfig(cloud *config.CloudConfig, cfg *PromptedCo
 			}
 			cfg.BareMetalWorkerHosts = bareMetalHostAddresses(workerHosts)
 		}
+	case cloud.BYOH != nil:
+		applyBYOHConfigToPromptedConfig(cfg, cloud.BYOH)
 	case cloud.Local != nil:
 		cfg.CloudProvider = constants.CloudProviderLocal
+		cfg.LocalLANAddress = cloud.Local.LANAddress
 	}
+}
+
+func byohHostAddresses(hosts []*config.BYOHHost) []string {
+	addresses := make([]string, 0, len(hosts))
+	for _, host := range hosts {
+		addresses = append(addresses, host.Address)
+	}
+	return addresses
 }
 
 // bareMetalHostAddresses flattens hosts back into the address list the prompt's add-loop
@@ -314,6 +326,7 @@ func applyHetznerConfigToPromptedConfig(hetzner *config.HetznerConfig, cfg *Prom
 	cfg.HetznerMode = firstNonEmpty(hetzner.Mode, cfg.HetznerMode)
 	cfg.HetznerSSHKeyName = firstNonEmpty(hetzner.SSHKeyPair.Name, cfg.HetznerSSHKeyName)
 	cfg.HetznerSSHKeyPath = firstNonEmpty(hetzner.SSHKeyPair.PrivateKeyFilePath, cfg.HetznerSSHKeyPath)
+	cfg.HetznerUseSSHAgent = hetzner.SSHKeyPair.UseSSHAgent
 
 	if hetzner.HCloud != nil {
 		cfg.HetznerHCloudZone = firstNonEmpty(hetzner.HCloud.Zone, cfg.HetznerHCloudZone)
@@ -440,19 +453,6 @@ func completedPromptStateFromValues(cfg *PromptedConfig) promptState {
 	}
 }
 
-func missingProviderRenderedConfig(cfg *PromptedConfig) bool {
-	switch cfg.CloudProvider {
-	case constants.CloudProviderAWS:
-		return missingAWSRenderedConfig(cfg)
-	default:
-		return missingProviderPromptConfig(cfg)
-	}
-}
-
-func missingAWSRenderedConfig(cfg *PromptedConfig) bool {
-	return missingAWSPromptConfig(cfg) || cfg.AWSSSHKeyName == ""
-}
-
 func firstNonEmpty(candidate string, fallback string) string {
 	if candidate != "" {
 		return candidate
@@ -503,4 +503,34 @@ func uintString(value uint) string {
 		return ""
 	}
 	return strconv.FormatUint(uint64(value), 10)
+}
+
+// applyBYOHConfigToPromptedConfig maps general.yaml's cloud.byoh back onto the prompt fields. BYOH
+// reuses the bare-metal ones for its hosts, SSH port and endpoint.
+func applyBYOHConfigToPromptedConfig(cfg *PromptedConfig, byohConfig *config.BYOHConfig) {
+	cfg.CloudProvider = constants.CloudProviderBYOH
+	cfg.BareMetalSSHPort = firstNonEmpty(uintString(byohConfig.SSH.Port), cfg.BareMetalSSHPort)
+	cfg.BareMetalEndpointHost = firstNonEmpty(byohConfig.ControlPlane.Endpoint.Host, cfg.BareMetalEndpointHost)
+	cfg.BareMetalEndpointPort = firstNonEmpty(
+		uintString(byohConfig.ControlPlane.Endpoint.Port),
+		cfg.BareMetalEndpointPort,
+	)
+	cfg.BYOHManagementAPIHost = firstNonEmpty(
+		byohConfig.ManagementCluster.APIServerHost,
+		cfg.BYOHManagementAPIHost,
+	)
+	cfg.BYOHOSVersion = firstNonEmpty(byohConfig.OS.Version, cfg.BYOHOSVersion)
+	if len(cfg.BareMetalControlPlaneHosts) == 0 {
+		cfg.BareMetalControlPlaneHosts = byohHostAddresses(byohConfig.ControlPlane.Hosts)
+	}
+	if len(byohConfig.NodeGroups) > 0 {
+		cfg.BareMetalNodeGroupName = firstNonEmpty(byohConfig.NodeGroups[0].Name, cfg.BareMetalNodeGroupName)
+	}
+	if len(cfg.BareMetalWorkerHosts) == 0 {
+		workerHosts := []*config.BYOHHost{}
+		for _, nodeGroup := range byohConfig.NodeGroups {
+			workerHosts = append(workerHosts, nodeGroup.Hosts...)
+		}
+		cfg.BareMetalWorkerHosts = byohHostAddresses(workerHosts)
+	}
 }

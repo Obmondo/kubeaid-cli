@@ -1,4 +1,4 @@
-# Contributing to KubeAid CLI
+# Contributing to ClusterAid
 
 Thanks for taking the time to contribute. This document covers the practical
 steps; for how decisions get made and who has merge rights, see
@@ -8,7 +8,7 @@ participating is expected to follow the
 
 ## Before you start
 
-Open an [issue](https://github.com/Obmondo/kubeaid-cli/issues) describing the
+Open an [issue](https://github.com/Obmondo/clusteraid/issues) describing the
 bug or feature before starting substantial work — it avoids duplicated effort
 and gives maintainers a chance to weigh in on approach before you've written
 the code.
@@ -16,10 +16,10 @@ the code.
 ## Development setup
 
 ```bash
-git clone https://github.com/Obmondo/kubeaid-cli.git
-cd kubeaid-cli
+git clone https://github.com/Obmondo/clusteraid.git
+cd clusteraid
 
-make build              # build the kubeaid-cli binary
+make build              # build the clusteraid binary
 make build-storagectl   # build the kubeaid-storagectl binary (bare-metal storage helper)
 make lint               # Go linters
 make format             # formatter checks
@@ -27,7 +27,7 @@ make test               # unit tests, writes coverage.out
 make check-coverage     # enforce testcoverage.yaml thresholds
 ```
 
-Run `make help` to list every target. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+Run `make help` to list every target. See [docs/development/DEVELOPMENT.md](docs/development/DEVELOPMENT.md)
 for a deeper walkthrough.
 
 ## Code standards
@@ -44,7 +44,7 @@ for a deeper walkthrough.
 Write [Conventional Commits](https://www.conventionalcommits.org/) —
 releases are cut with [cocogitto](https://docs.cocogitto.io/) directly from
 commit history, so a malformed type/scope either fails release tooling or
-misfiles your change in the changelog. See [docs/release.md](docs/release.md)
+misfiles your change in the changelog. See [docs/development/release.md](docs/development/release.md)
 for how versioning works end to end.
 
 ## Pull requests

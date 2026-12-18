@@ -93,7 +93,7 @@ func TestManualPDBInstructions(t *testing.T) {
 
 	assert.Contains(t, instructions, "kubectl -n kube-system delete pdb coredns")
 	assert.Contains(t, instructions, "kubectl -n monitoring delete pdb prometheus-adapter")
-	assert.Contains(t, instructions, "rerun 'kubeaid-cli cluster upgrade'")
+	assert.Contains(t, instructions, "rerun 'clusteraid cluster upgrade'")
 
 	assert.Equal(
 		t,

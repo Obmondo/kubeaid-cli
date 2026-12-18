@@ -6,8 +6,8 @@ package plan
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/storageplanner/storageplan"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/commandexecutor"
+	"github.com/Obmondo/clusteraid/pkg/storageplanner/storageplan"
+	"github.com/Obmondo/clusteraid/pkg/utils/commandexecutor"
 )
 
 var ExecuteCommand = &cobra.Command{

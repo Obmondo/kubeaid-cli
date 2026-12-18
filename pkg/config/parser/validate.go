@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -26,20 +27,40 @@ import (
 	kubeonessh "k8c.io/kubeone/pkg/ssh"
 	"k8s.io/apimachinery/pkg/util/version"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cert"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/config/validate"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/globals"
-	repourl "github.com/Obmondo/kubeaid-cli/pkg/repository/url"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/cert"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/config/validate"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/globals"
+	repourl "github.com/Obmondo/clusteraid/pkg/repository/url"
+	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
+
+// operatorOutput is where warnOperator prints.
+var operatorOutput io.Writer = os.Stderr
+
+// warnOperator logs msg at WARN and prints it too : outside debug mode, stdout only carries ERROR
+// records.
+func warnOperator(ctx context.Context, msg string) {
+	slog.WarnContext(ctx, msg)
+	_, _ = fmt.Fprintln(operatorOutput, ui.Warning("WARN :"), msg)
+}
 
 // validateConfigs validates the parsed general and secrets config.
 func validateConfigs(ctx context.Context) error {
 	generalConfig := config.ParsedGeneralConfig
 	secretsConfig := config.ParsedSecretsConfig
 	cloudProviderName := globals.CloudProviderName
+
+	// Before any check that can fail, so the notice is always shown.
+	if cloudProviderName == constants.CloudProviderBareMetal {
+		warnOperator(ctx, fmt.Sprintf(
+			"The Bare Metal (KubeOne) provider is deprecated : it won't support K8s versions newer than %s",
+			constants.MaxKubeOneSupportedK8sVersion,
+		))
+	}
 
 	if err := validateConfigFields(
 		ctx,
@@ -74,6 +95,8 @@ func validateConfigs(ctx context.Context) error {
 		return validateHetznerConfig(ctx)
 	case constants.CloudProviderBareMetal:
 		return validateBareMetalConfig()
+	case constants.CloudProviderBYOH:
+		return validateBYOHConfig(ctx)
 	case constants.CloudProviderLocal:
 		return nil
 	}
@@ -93,6 +116,7 @@ func validateConfigFields(
 		func() error { return validateClusterName(generalConfig.Cluster.Name) },
 		func() error { return validateClusterType(generalConfig.Cluster.Type, cloudProviderName) },
 		validateHCloudControlPlaneLoadBalancerEndpointNotIP,
+		func() error { return validateLANAddress(generalConfig.Cloud.Local) },
 		func() error { return validateConfigStructTags(generalConfig, secretsConfig) },
 		func() error {
 			if err := validateKeycloakConfig(); err != nil {
@@ -102,6 +126,10 @@ func validateConfigFields(
 		},
 		func() error {
 			return validateKubeAidForkVersion(ctx, generalConfig.Forks.KubeaidFork, cloudProviderName)
+		},
+		func() error { return validateKubeaidConfigRepoURL(generalConfig.Forks.KubeaidConfigFork.URL) },
+		func() error {
+			return validateSeparateGitKeys(ctx, generalConfig.Git, generalConfig.Cluster.ArgoCD.DeployKeys.KubeaidConfig)
 		},
 		func() error { return validateAdditionalUsers(generalConfig.Cluster.AdditionalUsers) },
 		func() error { return validateKnownHostsEntries(ctx, generalConfig.Git.KnownHosts) },
@@ -115,6 +143,35 @@ func validateConfigFields(
 		}
 	}
 
+	return nil
+}
+
+func validateKubeaidConfigRepoURL(repoURL string) error {
+	if repourl.UsingHTTPBasedProtocol(repoURL) {
+		return fmt.Errorf("forkURLs.kubeaidConfig.url is %s: use the repo's SSH URL, like git@github.com:you/kubeaid-config.git. "+
+			"clusteraid pushes to it over SSH only", repoURL)
+	}
+	return nil
+}
+
+// RejectSharedGitKey makes a push key that is also ArgoCD's key fail validation. Only `cluster bootstrap`
+// sets it : the other commands warn, so a cluster made with one key can still be upgraded, recovered or deleted.
+var RejectSharedGitKey bool
+
+// ArgoCD's key goes into the cluster and must stay read-only, so it can't also be the push key.
+func validateSeparateGitKeys(ctx context.Context, gitConfig config.GitConfig, argoCDKey config.SSHKeyPairConfig) error {
+	if gitConfig.SSHKeyPairConfig == nil || gitConfig.UseSSHAgent || gitConfig.PrivateKeyFilePath == "" {
+		return nil
+	}
+	if !utils.SamePath(gitConfig.PrivateKeyFilePath, argoCDKey.PrivateKeyFilePath) {
+		return nil
+	}
+	shared := fmt.Sprintf("git.privateKeyFilePath and cluster.argoCD.deployKeys.kubeaidConfig.privateKeyFilePath "+
+		"are both %s. ArgoCD's key goes into the cluster and must be read-only", gitConfig.PrivateKeyFilePath)
+	if RejectSharedGitKey {
+		return errors.New(shared + ", so push with a separate key")
+	}
+	warnOperator(ctx, shared+". Proceeding, but push with a separate key : `cluster bootstrap` refuses this")
 	return nil
 }
 
@@ -200,7 +257,7 @@ var commitHashPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}$|^[a-fA-F0-9]{64}$`
 //
 //   - Required for non-local providers.
 //   - Cannot be the literal "latest" — operators who want the latest
-//     tag should run `kubeaid-cli setup` (which auto-detects the latest
+//     tag should run `clusteraid setup` (which auto-detects the latest
 //     stable release via the GitHub releases API and writes a concrete
 //     tag to general.yaml). A floating "latest" pin in committed config
 //     means the same general.yaml produces a different cluster on
@@ -208,7 +265,7 @@ var commitHashPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}$|^[a-fA-F0-9]{64}$`
 //   - Cannot be a commit hash — see commitHashPattern docstring above.
 //   - For HTTPS-form fork URLs, must resolve to an existing tag or
 //     branch on the remote. We probe via remote.ListContext at validate
-//     time so a typo'd version fails fast — before kubeaid-cli has done
+//     time so a typo'd version fails fast — before clusteraid has done
 //     any irreversible work like provisioning Hetzner infra. SSH-form
 //     URLs skip the probe (would need auth setup + a YubiKey touch at
 //     validation time, both unwelcome before the bootstrap proper).
@@ -217,19 +274,19 @@ var commitHashPattern = regexp.MustCompile(`^[a-fA-F0-9]{40}$|^[a-fA-F0-9]{64}$`
 func validateKubeAidForkVersion(ctx context.Context, kubeAidFork config.KubeAidForkConfig, cloudProviderName string) error {
 	version := kubeAidFork.Version
 	if cloudProviderName != constants.CloudProviderLocal && version == "" {
-		return errors.New("KubeAid fork version is required for non-local providers")
+		return errors.New("forkURLs.kubeaid.version is required for non-local providers")
 	}
 	if version == "" {
 		return nil
 	}
 	if strings.EqualFold(version, "latest") {
 		return errors.New(
-			`KubeAid fork version "latest" is not accepted; use a concrete tag (run "kubeaid-cli setup" to autofill the latest stable release tag) or a branch name`,
+			`KubeAid fork version "latest" is not accepted; use a concrete tag (run "clusteraid setup" to autofill the latest stable release tag) or a branch name`,
 		)
 	}
 	if commitHashPattern.MatchString(version) {
 		return fmt.Errorf(
-			"KubeAid fork version %q looks like a commit hash; pinning to a commit is no longer supported. Use a tag (e.g. v0.21.5) or a branch name (e.g. main); if you need a specific commit, tag it upstream first",
+			"KubeAid version %q looks like a commit hash; pinning to a commit is no longer supported. Use a tag (e.g. v0.21.5) or a branch name (e.g. main); if you need a specific commit, tag it upstream first",
 			version,
 		)
 	}
@@ -257,7 +314,7 @@ func probeKubeAidForkVersionExists(ctx context.Context, url, version string) err
 	refs, err := remote.ListContext(probeCtx, &gogit.ListOptions{})
 	if err != nil {
 		return fmt.Errorf(
-			"probing %s for KubeAid fork version %q: %w (network issue, or version refers to a private repo on an HTTPS URL)",
+			"probing %s for KubeAid version %q: %w (network issue, or version refers to a private repo on an HTTPS URL)",
 			url, version, err,
 		)
 	}
@@ -270,7 +327,7 @@ func probeKubeAidForkVersionExists(ctx context.Context, url, version string) err
 		}
 	}
 	return fmt.Errorf(
-		"KubeAid fork version %q not found as a tag or branch on %s — check for typos, or push the tag upstream first",
+		"KubeAid version %q not found as a tag or branch on %s — check for typos, or push the tag upstream first",
 		version, url,
 	)
 }
@@ -364,6 +421,14 @@ func validateK8sVersion(ctx context.Context, k8sVersion string) error {
 		return fmt.Errorf("parsing K8s major.minor version %q: %w", k8sVersion, err)
 	}
 
+	minSupported, err := version.ParseMajorMinor(constants.MinSupportedK8sVersion)
+	if err != nil {
+		return fmt.Errorf("parsing min supported K8s version: %w", err)
+	}
+	if parsedK8sVersion.LessThan(minSupported) {
+		return fmt.Errorf("K8s version must be %s or newer, not %s", constants.MinSupportedK8sVersion, k8sVersion)
+	}
+
 	if err := checkK8sNotReleased(k8sVersion); err != nil {
 		return fmt.Errorf("K8s version is not released: %w", err)
 	}
@@ -425,7 +490,7 @@ func validateAWSConfig() error {
 // AMI to pick), worker AMIs are resolved by CAPA via
 // ami.eksLookupType: AmazonLinux2023, and workers stay keyless (use SSM
 // Session Manager for debugging). AL2023 node bootstrapping (NodeadmConfig)
-// requires Kubernetes >= v1.33 — AL2 / EKSConfig is EOL upstream.
+// needs Kubernetes >= v1.33, which MinSupportedK8sVersion already ensures.
 func validateAWSEKSConfig(awsConfig *config.AWSConfig) error {
 	if awsConfig.ControlPlane != nil {
 		return errors.New(
@@ -457,20 +522,6 @@ func validateAWSEKSConfig(awsConfig *config.AWSConfig) error {
 		)
 	}
 
-	parsedK8sVersion, err := version.ParseSemantic(config.ParsedGeneralConfig.Cluster.K8sVersion)
-	if err != nil {
-		return fmt.Errorf("parsing K8s semantic version: %w", err)
-	}
-	parsedMin, err := version.ParseMajorMinor(constants.MinEKSSupportedK8sVersion)
-	if err != nil {
-		return fmt.Errorf("parsing min EKS supported K8s version: %w", err)
-	}
-	if !parsedK8sVersion.AtLeast(parsedMin) {
-		return fmt.Errorf(
-			"K8s version must be >= %s for EKS clusters — node bootstrapping uses NodeadmConfig on AL2023 AMIs, and AL2 (K8s <= v1.32) is EOL",
-			constants.MinEKSSupportedK8sVersion,
-		)
-	}
 	return nil
 }
 
@@ -621,7 +672,7 @@ func validateHetznerConfig(ctx context.Context) error {
 	// rejects an empty/missing hcloud key in every controller's
 	// Reconcile() (including HetznerBareMetalMachine — even though
 	// the bare-metal reconcile path only touches Robot API), AND
-	// kubeaid-cli's vSwitch-to-HCloud-Network bridging at bootstrap
+	// clusteraid's vSwitch-to-HCloud-Network bridging at bootstrap
 	// uses the same token. Earlier revisions allowed an empty value
 	// here for bare-metal under the assumption that bare-metal never
 	// touched HCloud — that assumption is wrong.
@@ -701,6 +752,17 @@ func validateHCloudControlPlaneLoadBalancerEndpointNotIP() error {
 	endpoint := hetznerConfig.ControlPlane.HCloud.LoadBalancer.Endpoint
 	if endpoint != "" && net.ParseIP(endpoint) != nil {
 		return errors.New("control-plane HCloud load-balancer Endpoint must be a DNS name, not an IP address")
+	}
+	return nil
+}
+
+// Runs before the struct tags, which only say the lan_address tag failed, not why.
+func validateLANAddress(local *config.LocalConfig) error {
+	if local == nil || local.LANAddress == "" {
+		return nil
+	}
+	if err := validate.LANAddress(local.LANAddress); err != nil {
+		return fmt.Errorf("validating cloud.local.lanAddress: %w", err)
 	}
 	return nil
 }

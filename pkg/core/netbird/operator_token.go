@@ -20,9 +20,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/ui"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/ui"
 )
 
 // netBirdOperatorSecretName + namespace match the chart's
@@ -130,7 +130,7 @@ func AwaitOperatorToken(
 type netBirdTokenChoice int
 
 const (
-	// netBirdTokenPasteNow: paste the PAT now; kubeaid-cli creates the Secret.
+	// netBirdTokenPasteNow: paste the PAT now; clusteraid creates the Secret.
 	netBirdTokenPasteNow netBirdTokenChoice = iota
 	// netBirdTokenWait: create it out-of-band; poll until the Secret appears.
 	netBirdTokenWait
@@ -150,13 +150,13 @@ var (
 // API-key requirement.
 func runNetBirdTokenChoiceForm() (netBirdTokenChoice, error) {
 	choice := netBirdTokenPasteNow
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewSelect[netBirdTokenChoice]().
 				Title("NetBird operator API key required").
 				Description("The netbird-operator can't start without it — how do you want to proceed?").
 				Options(
-					huh.NewOption("Paste the token now — kubeaid-cli creates the Secret and continues", netBirdTokenPasteNow),
+					huh.NewOption("Paste the token now — clusteraid creates the Secret and continues", netBirdTokenPasteNow),
 					huh.NewOption("Wait here while I create it (secrets.yaml or kubectl)", netBirdTokenWait),
 					huh.NewOption("Skip — set up NetBird later (cluster stays reachable, no lockdown)", netBirdTokenDefer),
 				).
@@ -170,7 +170,7 @@ func runNetBirdTokenChoiceForm() (netBirdTokenChoice, error) {
 // masked and trimmed.
 func runNetBirdTokenInputForm() (string, error) {
 	var token string
-	err := huh.NewForm(
+	err := ui.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Paste the NetBird service-user token (PAT)").
@@ -225,7 +225,7 @@ func sealedSecretCommandLines(indent string) []string {
 }
 
 // printNetBirdSecretPersistenceNote reminds the operator that the Secret
-// kubeaid-cli just created is one-off (dropped on cluster re-creation) and shows
+// clusteraid just created is one-off (dropped on cluster re-creation) and shows
 // the two durable ways to persist the token: secrets.yaml, or a SealedSecret.
 func printNetBirdSecretPersistenceNote() {
 	lines := []string{
@@ -233,7 +233,7 @@ func printNetBirdSecretPersistenceNote() {
 		"  Created Secret " + netBirdOperatorSecretNamespace + "/" + netBirdOperatorSecretName + " from the pasted token.",
 		"  It won't survive cluster re-creation. For a durable setup, either:",
 		"",
-		"  1. Add it to secrets.yaml and re-run kubeaid-cli:",
+		"  1. Add it to secrets.yaml and re-run clusteraid:",
 		"",
 		"       netbird:",
 		"         apiKey: <paste-token-here>",
@@ -252,7 +252,7 @@ func printNetBirdSecretPersistenceNote() {
 func printNetBirdSetupDeferred() {
 	ui.PrintNextStepsBox("NetBird setup deferred — cluster left reachable", []string{
 		"",
-		"  No NetBird API key yet, so kubeaid-cli did NOT lock down the cluster:",
+		"  No NetBird API key yet, so clusteraid did NOT lock down the cluster:",
 		"    - host firewall not applied",
 		"    - control-plane LB public interface left up",
 		"",
@@ -261,7 +261,7 @@ func printNetBirdSetupDeferred() {
 		"  mesh yet).",
 		"",
 		"  When ready: create the " + netBirdOperatorSecretName + " Secret (secrets.yaml",
-		"  netbird.apiKey, or kubectl create), then re-run kubeaid-cli to lock down.",
+		"  netbird.apiKey, or kubectl create), then re-run clusteraid to lock down.",
 		"",
 	})
 }
@@ -326,7 +326,7 @@ func netBirdOperatorSecretExists(
 }
 
 // waitForNetBirdOperatorSecret polls every 10s (bounded at 30m) for the Secret
-// to appear with a non-empty NB_API_KEY; re-running kubeaid-cli resumes here.
+// to appear with a non-empty NB_API_KEY; re-running clusteraid resumes here.
 func waitForNetBirdOperatorSecret(
 	ctx context.Context,
 	c client.Client,
@@ -357,7 +357,7 @@ func waitForNetBirdOperatorSecret(
 		case <-ctx.Done():
 			return errors.Join(ctx.Err(), errors.New(
 				"bootstrap aborted before NetBird operator Secret was created; "+
-					"re-run kubeaid-cli once you've created the Secret to continue"))
+					"re-run clusteraid once you've created the Secret to continue"))
 		case <-time.After(interval):
 		}
 	}
@@ -396,12 +396,12 @@ func printNetBirdOperatorInstructions(netbirdDNS string) {
 		"          Copy the token (shown only once).",
 	}
 
-	// Only shown when a mesh DNS zone is set — that's when kubeaid-cli renders
+	// Only shown when a mesh DNS zone is set — that's when clusteraid renders
 	// the network router + traefik-internal networkResource that reference it.
 	//
 	// TODO : create the mesh DNS zone via the Mgmt API once the PAT is in hand
 	// (the operator only references the zone, it never creates it) — see
-	// docs/TODO.md "Create the mesh DNS zone via the Mgmt API".
+	// docs/development/TODO.md "Create the mesh DNS zone via the Mgmt API".
 	if meshDNSZone != "" {
 		lines = append(lines,
 			"    4. Sidebar  →  Networks  →  DNS zones  →  + create a DNS zone:",
@@ -417,7 +417,7 @@ func printNetBirdOperatorInstructions(netbirdDNS string) {
 		"  1. secrets.yaml (preferred — kubeaid seals + commits it, survives re-creation):",
 		"       netbird:",
 		"         apiKey: <paste-token-here>",
-		"     then re-run kubeaid-cli.",
+		"     then re-run clusteraid.",
 		"",
 		"  2. Sealed Secret (git-safe; commit the output for durability):",
 		"",
@@ -427,7 +427,7 @@ func printNetBirdOperatorInstructions(netbirdDNS string) {
 		"",
 		"  Bootstrap will resume automatically once the Secret exists (polls",
 		"  every 10s, gives up after 30 minutes). Ctrl+C to abort if you'd",
-		"  rather handle this later — re-running kubeaid-cli picks up here.",
+		"  rather handle this later — re-running clusteraid picks up here.",
 		"",
 		"  Rotation: NetBird user PATs cap at 180 days. Service-user PATs",
 		"  may allow longer; pick the maximum the UI offers. Plan a calendar",

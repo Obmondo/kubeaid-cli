@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/templates"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/utils/templates"
 )
 
 // renderTemplateToMap renders a template via the production pipeline and
@@ -81,6 +81,11 @@ func TestTraefikInternalApp(t *testing.T) {
 		ic := subMap(t, traefik, "ingressClass")
 		assert.Equal(t, "traefik-internal", ic["name"])
 		assert.Equal(t, false, ic["isDefaultClass"])
+
+		for _, p := range []string{appTmpl, valuesTmpl} {
+			assertNoBlankEdgeLines(t, string(templates.ParseAndExecuteTemplate(
+				context.Background(), &KubeaidConfigFileTemplates, p, tv)))
+		}
 	})
 
 	t.Run("apiKey empty: both render empty", func(t *testing.T) {

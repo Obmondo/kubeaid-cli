@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
-	"github.com/Obmondo/kubeaid-cli/pkg/constants"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/git"
-	"github.com/Obmondo/kubeaid-cli/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/constants"
+	"github.com/Obmondo/clusteraid/pkg/utils/git"
+	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 )
 
 // InitTempDir creates the temp dir where KubeAid Bootstrap Script will clone
@@ -143,4 +143,14 @@ func MoveFile(src, dst string) (err error) {
 	}
 
 	return nil
+}
+
+// SamePath reports whether two paths, ~ allowed, name the same file.
+func SamePath(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	absoluteA, errA := ToAbsolutePath(a)
+	absoluteB, errB := ToAbsolutePath(b)
+	return errA == nil && errB == nil && absoluteA == absoluteB
 }

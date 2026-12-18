@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/Obmondo/kubeaid-cli/pkg/cloud/aws/services/fake"
-	"github.com/Obmondo/kubeaid-cli/pkg/config"
+	"github.com/Obmondo/clusteraid/pkg/cloud/aws/services/fake"
+	"github.com/Obmondo/clusteraid/pkg/config"
 )
 
 // Mutates getAccountIDFunc, syncArgoCDApp, config.ParsedGeneralConfig — sequential only.
