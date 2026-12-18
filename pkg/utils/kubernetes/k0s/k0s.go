@@ -168,14 +168,14 @@ func released(ctx context.Context, k0sVersion string) (bool, error) {
 }
 
 // WriteConfig writes the k0sctl config that installs k0s k0sVersion on this machine, then reads
-// it back the way k0sctl does.
-func WriteConfig(ctx context.Context, k0sVersion string) (*v1beta1.Cluster, error) {
+// it back the way k0sctl does. installed says k0s is on this machine already.
+func WriteConfig(ctx context.Context, k0sVersion string, installed bool) (*v1beta1.Cluster, error) {
 	values := k0sctlConfigValues{
 		Name:       config.ParsedGeneralConfig.Cluster.Name,
 		Version:    k0sVersion,
 		LANAddress: config.ParsedGeneralConfig.Cloud.Local.LANAddress,
 	}
-	if err := pickCIDRs(&values); err != nil {
+	if err := pickCIDRs(&values, installed); err != nil {
 		return nil, err
 	}
 	content := templateUtils.ParseAndExecuteTemplate(ctx, &templates, templateNameK0sctlConfig, values)
@@ -191,16 +191,20 @@ func WriteConfig(ctx context.Context, k0sVersion string) (*v1beta1.Cluster, erro
 }
 
 // pickCIDRs sets the CIDRs of a new install. An installed cluster can't change them, and its own
-// pod network is on this machine by then : it keeps the ones its k0sctl config has.
-func pickCIDRs(values *k0sctlConfigValues) error {
-	installed, err := ReadConfig()
-	if err != nil {
-		return err
-	}
-	if installed != nil {
-		values.ServiceCIDR, _ = installed.Spec.K0s.Config.Dig("spec", "network", "serviceCIDR").(string)
-		values.PodCIDR, _ = installed.Spec.K0s.Config.Dig("spec", "network", "podCIDR").(string)
-		return nil
+// pod network is on this machine by then : it keeps the ones its k0sctl config has. A k0sctl
+// config left from a cluster that's gone, or an install that failed before k0s was on the machine,
+// doesn't count : the machine may have joined a network inside its CIDRs since.
+func pickCIDRs(values *k0sctlConfigValues, installed bool) error {
+	if installed {
+		previous, err := ReadConfig()
+		if err != nil {
+			return err
+		}
+		if previous != nil {
+			values.ServiceCIDR, _ = previous.Spec.K0s.Config.Dig("spec", "network", "serviceCIDR").(string)
+			values.PodCIDR, _ = previous.Spec.K0s.Config.Dig("spec", "network", "podCIDR").(string)
+			return nil
+		}
 	}
 
 	networks, err := hostNetworksFn()
@@ -294,42 +298,42 @@ var (
 	SysctlConfPath = "/etc/sysctl.d/99-clusteraid-k0s.conf"
 )
 
-// lowInotifyLimits returns key=value for each inotify limit below what containerd needs.
-func lowInotifyLimits() ([]string, error) {
-	var low []string
+// inotifySettings returns key=value for every inotify limit, at the higher of its current value
+// and what containerd needs, and whether any was below that. All of them, every time : the file
+// it goes into is rewritten whole, and a limit raised on an earlier run must stay in it.
+func inotifySettings() (settings []string, low bool, err error) {
 	for _, limit := range inotifyLimits {
 		path := filepath.Join(procSysDir, strings.ReplaceAll(limit.key, ".", "/"))
 		content, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("reading %s: %w", limit.key, err)
+			return nil, false, fmt.Errorf("reading %s: %w", limit.key, err)
 		}
 		current, err := strconv.Atoi(strings.TrimSpace(string(content)))
 		if err != nil {
-			return nil, fmt.Errorf("parsing %s: %w", limit.key, err)
+			return nil, false, fmt.Errorf("parsing %s: %w", limit.key, err)
 		}
-		if current < limit.min {
-			low = append(low, fmt.Sprintf("%s=%d", limit.key, limit.min))
-		}
+		low = low || current < limit.min
+		settings = append(settings, fmt.Sprintf("%s=%d", limit.key, max(current, limit.min)))
 	}
-	return low, nil
+	return settings, low, nil
 }
 
-// EnsureInotifyLimits raises the inotify limits containerd needs, now and at boot, and returns
-// the ones it raised.
-func EnsureInotifyLimits(ctx context.Context) ([]string, error) {
-	low, err := lowInotifyLimits()
-	if err != nil || len(low) == 0 {
-		return nil, err
+// EnsureInotifyLimits raises the inotify limits containerd needs, now and at boot, and says
+// whether it raised any.
+func EnsureInotifyLimits(ctx context.Context) (bool, error) {
+	settings, low, err := inotifySettings()
+	if err != nil || !low {
+		return false, err
 	}
-	if err := asRoot(ctx, "", append([]string{"sysctl", "-q", "-w"}, low...)...); err != nil {
-		return nil, fmt.Errorf("raising the inotify limits containerd needs: %w", err)
+	if err := asRoot(ctx, "", append([]string{"sysctl", "-q", "-w"}, settings...)...); err != nil {
+		return false, fmt.Errorf("raising the inotify limits containerd needs: %w", err)
 	}
 	conf := "# k0s's containerd runs out of inotify instances below these. Written by clusteraid.\n" +
-		strings.Join(low, "\n") + "\n"
+		strings.Join(settings, "\n") + "\n"
 	if err := asRoot(ctx, conf, "tee", SysctlConfPath); err != nil {
-		return nil, fmt.Errorf("writing %s: %w", SysctlConfPath, err)
+		return false, fmt.Errorf("writing %s: %w", SysctlConfPath, err)
 	}
-	return low, nil
+	return true, nil
 }
 
 // asRoot runs a command as root, with stdin as its input : directly as root, else with sudo,

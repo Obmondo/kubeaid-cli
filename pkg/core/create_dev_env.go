@@ -25,6 +25,7 @@ import (
 	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
 	"github.com/Obmondo/clusteraid/pkg/utils/githubapp"
 	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k0s"
 	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k3d"
 	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 	"github.com/Obmondo/clusteraid/pkg/utils/ui"
@@ -106,7 +107,9 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 	// k0s on this machine instead, its kubeconfig on the same path.
 	if config.LocalK0sEnabled() {
 		warnAboutK3DCluster(ctx, resolveManagementClusterName(args.ManagementClusterName))
-		err = applyLocalK0sFn(ctx)
+		k0sVersion, err := k0s.Release(ctx)
+		assert.AssertErrNil(ctx, err, "No k0s release for cluster.k8sVersion")
+		err = applyLocalK0sFn(ctx, k0sVersion)
 		assert.AssertErrNil(ctx, err, "Failed installing k0s on this machine")
 	} else {
 		if globals.CloudProviderName == constants.CloudProviderLocal && k0sInstalledFn() {

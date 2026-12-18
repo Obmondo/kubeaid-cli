@@ -47,9 +47,9 @@ func installedK0sBinary() string {
 	return ""
 }
 
-// applyLocalK0s installs k0s on this machine with k0sctl, or upgrades it to cluster.k8sVersion,
-// then writes the kubeconfigs. Rerunning it converges the install.
-func applyLocalK0s(ctx context.Context) error {
+// applyLocalK0s installs k0s k0sVersion, the k0s release of cluster.k8sVersion, on this machine
+// with k0sctl, or upgrades it to that, then writes the kubeconfigs. Rerunning it converges the install.
+func applyLocalK0s(ctx context.Context, k0sVersion string) error {
 	if err := checkK0sIsOurs(); err != nil {
 		return err
 	}
@@ -66,13 +66,8 @@ func applyLocalK0s(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(raised) > 0 {
+	if raised {
 		progress.FromCtx(ctx).Substep("Raised the inotify limits containerd needs, in " + k0s.SysctlConfPath)
-	}
-
-	k0sVersion, err := k0s.Release(ctx)
-	if err != nil {
-		return err
 	}
 	// A rerun of bootstrap with a newer cluster.k8sVersion upgrades k0s too : one minor version at a
 	// time, like 'cluster upgrade'. When the cluster doesn't answer, k0sctl's own check still refuses
@@ -83,7 +78,7 @@ func applyLocalK0s(ctx context.Context) error {
 		}
 	}
 
-	cluster, err := k0s.WriteConfig(ctx, k0sVersion)
+	cluster, err := k0s.WriteConfig(ctx, k0sVersion, k0sInstalledFn())
 	if err != nil {
 		return err
 	}
@@ -315,7 +310,7 @@ func UpgradeLocalK0sCluster(ctx context.Context) {
 		}
 	}
 
-	assert.AssertErrNil(ctx, applyLocalK0sFn(ctx), "Failed upgrading k0s on this machine")
+	assert.AssertErrNil(ctx, applyLocalK0sFn(ctx, k0sVersion), "Failed upgrading k0s on this machine")
 	bar.Substep("Upgraded " + clusterName() + " to k0s " + k0sVersion)
 }
 

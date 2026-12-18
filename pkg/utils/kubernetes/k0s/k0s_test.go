@@ -55,7 +55,7 @@ func useTestCluster(t *testing.T, k8sVersion, lanAddress string) {
 func TestWriteConfig(t *testing.T) {
 	useTestCluster(t, "v1.36.2", "192.168.1.20")
 
-	cluster, err := WriteConfig(context.Background(), "v1.36.8+k0s.0")
+	cluster, err := WriteConfig(context.Background(), "v1.36.8+k0s.0", false)
 	require.NoError(t, err)
 
 	assert.Equal(t, "home", cluster.Metadata.Name)
@@ -90,7 +90,7 @@ func TestWriteConfigMovesOverlappingCIDRs(t *testing.T) {
 		return []*net.IPNet{mustCIDR(t, "10.97.0.137/24"), mustCIDR(t, "172.17.0.1/16")}, nil
 	}
 
-	cluster, err := WriteConfig(context.Background(), "v1.36.8+k0s.0")
+	cluster, err := WriteConfig(context.Background(), "v1.36.8+k0s.0", false)
 	require.NoError(t, err)
 	assert.Equal(t, "172.31.0.0/16", cluster.Spec.K0s.Config.Dig("spec", "network", "serviceCIDR"))
 	assert.Nil(t, cluster.Spec.K0s.Config.Dig("spec", "network", "podCIDR"), "the default pod CIDR is free")
@@ -99,10 +99,17 @@ func TestWriteConfigMovesOverlappingCIDRs(t *testing.T) {
 	hostNetworksFn = func() ([]*net.IPNet, error) {
 		return []*net.IPNet{mustCIDR(t, "10.97.0.137/24"), mustCIDR(t, "10.244.0.1/24")}, nil
 	}
-	cluster, err = WriteConfig(context.Background(), "v1.36.8+k0s.0")
+	cluster, err = WriteConfig(context.Background(), "v1.36.8+k0s.0", true)
 	require.NoError(t, err)
 	assert.Equal(t, "172.31.0.0/16", cluster.Spec.K0s.Config.Dig("spec", "network", "serviceCIDR"))
 	assert.Nil(t, cluster.Spec.K0s.Config.Dig("spec", "network", "podCIDR"), "kept the default")
+
+	// Not installed, the k0sctl config is left from a cluster that's gone: the CIDRs are picked
+	// again, for the networks this machine is on now.
+	hostNetworksFn = func() ([]*net.IPNet, error) { return []*net.IPNet{mustCIDR(t, "172.31.4.2/24")}, nil }
+	cluster, err = WriteConfig(context.Background(), "v1.36.8+k0s.0", false)
+	require.NoError(t, err)
+	assert.Nil(t, cluster.Spec.K0s.Config.Dig("spec", "network", "serviceCIDR"), "the default is free again")
 
 	// A wide network overlaps a candidate from outside it.
 	_, err = freeCIDR(serviceCIDRs, []*net.IPNet{mustCIDR(t, "10.0.0.1/8"), mustCIDR(t, "172.16.0.1/12"), mustCIDR(t, "192.168.0.1/16")})
@@ -112,7 +119,7 @@ func TestWriteConfigMovesOverlappingCIDRs(t *testing.T) {
 func TestWriteConfigWithoutLANAddress(t *testing.T) {
 	useTestCluster(t, "v1.36.2", "")
 
-	cluster, err := WriteConfig(context.Background(), "v1.36.8+k0s.0")
+	cluster, err := WriteConfig(context.Background(), "v1.36.8+k0s.0", false)
 	require.NoError(t, err)
 	assert.Empty(t, cluster.Spec.K0s.Config, "k0sctl generates the default k0s config")
 }
@@ -205,9 +212,8 @@ func TestRelease(t *testing.T) {
 	assert.Equal(t, "v1.36.9", NewestReleasedPatch(context.Background(), "v1.36.9"))
 }
 
-// containerd needs more inotify instances than a desktop's default leaves: only the low ones
-// get raised.
-func TestLowInotifyLimits(t *testing.T) {
+// containerd needs more inotify instances than a desktop's default leaves.
+func TestInotifySettings(t *testing.T) {
 	dir := t.TempDir()
 	orig := procSysDir
 	t.Cleanup(func() { procSysDir = orig })
@@ -221,12 +227,15 @@ func TestLowInotifyLimits(t *testing.T) {
 	write("fs.inotify.max_user_instances", "128")
 	write("fs.inotify.max_user_watches", "1048576")
 
-	low, err := lowInotifyLimits()
+	// Every key, each at the higher of its value and the minimum : a later run that finds only
+	// one low doesn't drop the other from the file.
+	settings, low, err := inotifySettings()
 	require.NoError(t, err)
-	assert.Equal(t, []string{"fs.inotify.max_user_instances=8192"}, low)
+	assert.True(t, low)
+	assert.Equal(t, []string{"fs.inotify.max_user_instances=8192", "fs.inotify.max_user_watches=1048576"}, settings)
 
 	write("fs.inotify.max_user_instances", "8192")
-	low, err = lowInotifyLimits()
+	_, low, err = inotifySettings()
 	require.NoError(t, err)
-	assert.Empty(t, low)
+	assert.False(t, low)
 }
