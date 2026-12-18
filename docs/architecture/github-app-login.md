@@ -119,17 +119,15 @@ The token comes from the first of these that works:
 
 1. The token saved by an earlier run, in
    `~/.config/clusteraid/github-token.json` (mode 0600; on macOS under
-   `~/Library/Application Support`). It expires after 8 hours, and
-   clusteraid refreshes it with the refresh token, which lasts 6 months.
-2. A browser login: the authorization code flow with PKCE. clusteraid
-   listens on `127.0.0.1` on a random port, opens the browser, and takes the
-   code from the redirect. It checks the `state` parameter and ignores any
-   request without it.
-3. A device code, when the session runs over SSH (`SSH_CONNECTION` or
-   `SSH_TTY` is set), Linux has no desktop (`DISPLAY` and `WAYLAND_DISPLAY`
-   unset, where xdg-open would start a text browser in the same terminal), the
-   browser doesn't open, or the build has no client secret. The operator opens
-   `github.com/login/device` on any machine and types the code.
+   `~/Library/Application Support`). It doesn't expire, since the app has user
+   token expiry off.
+2. A device code. clusteraid shows a short code, and the operator types it at
+   `github.com/login/device` on any machine. On a desktop clusteraid opens that
+   page too; over SSH (`SSH_CONNECTION` or `SSH_TTY` set) or on Linux without a
+   desktop (`DISPLAY` and `WAYLAND_DISPLAY` unset) it only shows the link.
+
+The device code is the only login. It needs no client secret and no listener
+on this machine, so it works the same on a laptop, over SSH and in a container.
 
 A run asks for a login at most once. If it fails or the operator presses
 Ctrl+C, the rest of the run uses the manual steps. In bootstrap and the other
@@ -151,7 +149,7 @@ owner to approve it.
 | Access | Only the repositories it's installed on, with the permissions below | `repo` scope: every repository the user can reach |
 | Deploy key when the user revokes the token | Stays | GitHub deletes it, and Argo CD stops syncing |
 | Organizations with OAuth app restrictions | Installed by an owner, once | Blocked until an owner approves it |
-| Token | Expires after 8 hours, refreshed | Doesn't expire |
+| Token | Revoked by the user, or by uninstalling the app | Revoked by the user |
 
 The deploy key row decided it. A cluster must not lose access to its own
 repository because someone cleaned up their authorized apps.
@@ -178,7 +176,11 @@ repository because someone cleaned up their authorized apps.
   new repository page instead.
 
 The API calls use `google/go-github`, which was already in `go.sum`. The login
-uses `golang.org/x/oauth2`, which has PKCE and the device flow.
+uses `golang.org/x/oauth2`, which has the device flow.
+
+A browser login with a callback on `127.0.0.1` was in an earlier version. GitHub
+needs the client secret for its code exchange, so every release would have
+carried one. The device code needs none.
 
 ## Setting up the app
 
@@ -187,29 +189,21 @@ Obmondo registers the app once, under the Obmondo organization:
 | Setting | Value |
 |---|---|
 | Name | `clusteraid` (the install link uses it; change `githubapp.AppSlug` if it differs) |
-| Callback URL | `http://127.0.0.1/callback` (GitHub allows any port on a loopback address) |
-| Expire user authorization tokens | On |
+| Callback URL | None |
+| Expire user authorization tokens | Off (refreshing a token needs the client secret) |
 | Enable Device Flow | On |
 | Webhook | Off |
 | Repository permissions | Administration: write (deploy keys), Contents: write, Pull requests: write |
 | Where can it be installed | Any account |
 
-The release workflow passes the client ID and secret to GoReleaser, which sets
-`githubapp.ClientID` and `githubapp.ClientSecret` with `-ldflags -X`:
-
-| Name | Kind | In GitHub Actions |
-|---|---|---|
-| `KUBEAID_GITHUB_APP_CLIENT_ID` | Repository variable | `vars` |
-| `KUBEAID_GITHUB_APP_CLIENT_SECRET` | Repository secret | `secrets` |
+The release workflow passes the client ID to GoReleaser, which sets
+`githubapp.ClientID` with `-ldflags -X`. The client ID isn't a secret, so it's
+a repository variable, `KUBEAID_GITHUB_APP_CLIENT_ID` (`vars` in GitHub
+Actions). The app has no client secret to store.
 
 A build without the client ID, such as `go build` or a fork's release, never
 logs in. It asks for the SSH URL and prints the keys and the compare link, as
 before.
-
-The client secret ships inside the binary, as `gh`'s does. GitHub requires it
-for the code exchange. It can't log anyone in by itself: that still needs the
-user to approve in the browser, and PKCE stops a code caught on the way from
-being exchanged by someone else.
 
 ## Tests
 

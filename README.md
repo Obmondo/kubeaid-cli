@@ -128,7 +128,7 @@ on GitHub. It can be empty. clusteraid and Argo CD reach it with two deploy keys
 | Push key | The CLI, to clone and push the repository | Read and write |
 | Argo CD deploy key | Argo CD inside the cluster, to read the repository | Read only |
 
-`config generate` creates both keys. On GitHub it logs in once in the browser, lets you pick the repository from a
+`config generate` creates both keys. On GitHub it logs in once with a code you enter at github.com/login/device, lets you pick the repository from a
 list and adds the keys to it. Elsewhere you add them as deploy keys. Either way bootstrap checks they work before
 it creates anything. See [Git and SSH keys](docs/setup/git-ssh-keys.md).
 

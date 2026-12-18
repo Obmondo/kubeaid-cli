@@ -7,20 +7,16 @@ package githubapp
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sync"
-	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/pkg/browser"
@@ -31,11 +27,10 @@ import (
 )
 
 // Release builds set these with -ldflags -X. A build without ClientID never logs in, and every
-// caller falls back to the manual steps.
+// caller falls back to the manual steps. There's no client secret: the device code doesn't need one.
 var (
-	ClientID     string
-	ClientSecret string
-	AppSlug      = "clusteraid"
+	ClientID string
+	AppSlug  = "clusteraid"
 )
 
 var (
@@ -51,8 +46,6 @@ var (
 func init() {
 	browser.Stdout, browser.Stderr = io.Discard, io.Discard
 }
-
-const loginTimeout = 5 * time.Minute
 
 // webURL is GitHub's web address. The e2e tests point it, and apiBaseURL, at a fake GitHub with
 // -ldflags -X; the unit tests swap the rest.
@@ -73,10 +66,8 @@ var (
 // binary before -X sets webURL.
 func oauthConfig() *oauth2.Config {
 	return &oauth2.Config{
-		ClientID:     ClientID,
-		ClientSecret: ClientSecret,
+		ClientID: ClientID,
 		Endpoint: oauth2.Endpoint{
-			AuthURL:       webURL + "/login/oauth/authorize",
 			TokenURL:      webURL + "/login/oauth/access_token",
 			DeviceAuthURL: webURL + "/login/device/code",
 			AuthStyle:     oauth2.AuthStyleInParams,
@@ -84,7 +75,8 @@ func oauthConfig() *oauth2.Config {
 	}
 }
 
-// Token returns the saved token, refreshed when it has expired, or logs in when there's none.
+// Token returns the saved token, or logs in when there's none or GitHub no longer takes it. The app
+// has user token expiry off, since refreshing a token needs the client secret.
 func Token(ctx context.Context) (string, error) {
 	if ClientID == "" {
 		return "", ErrNotConfigured
@@ -114,7 +106,7 @@ func Token(ctx context.Context) (string, error) {
 	// like bootstrap, goes on with the manual steps instead of ending.
 	loginCtx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
-	fresh, err := login(loginCtx)
+	fresh, err := deviceLogin(loginCtx)
 	if err != nil {
 		noLogin = true
 		if loginCtx.Err() != nil && ctx.Err() == nil {
@@ -137,22 +129,9 @@ func forgetToken() {
 	}
 }
 
-func login(ctx context.Context) (*oauth2.Token, error) {
-	// GitHub's code exchange needs the client secret. The device code needs neither it nor a listener.
-	if ClientSecret == "" || !browserHere() {
-		return deviceLogin(ctx)
-	}
-	token, err := browserLogin(ctx)
-	if errors.Is(err, errNoBrowser) {
-		slog.InfoContext(ctx, "Using the device code instead", slog.Any("error", err))
-		return deviceLogin(ctx)
-	}
-	return token, err
-}
-
-// browserHere is true when a browser opened here can reach our 127.0.0.1 listener: not over SSH, and
-// on Linux, with a desktop to open it in. Without one, xdg-open falls back to a text browser in this
-// very terminal.
+// browserHere is true when a browser opened here is one the user can see: not over SSH, and on Linux,
+// with a desktop to open it in. Without one, xdg-open falls back to a text browser in this very
+// terminal.
 func browserHere() bool {
 	if os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {
 		return false
@@ -163,84 +142,8 @@ func browserHere() bool {
 	return true
 }
 
-type callbackResult struct {
-	code string
-	err  error
-}
-
-var errNoBrowser = errors.New("couldn't open a browser")
-
-func browserLogin(ctx context.Context) (*oauth2.Token, error) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, fmt.Errorf("listening for GitHub's answer: %w", err)
-	}
-
-	cfg := oauthConfig()
-	cfg.RedirectURL = "http://" + listener.Addr().String() + "/callback"
-	state := rand.Text()
-	verifier := oauth2.GenerateVerifier()
-	authURL := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
-
-	results := make(chan callbackResult, 1)
-	server := &http.Server{
-		ReadHeaderTimeout: 10 * time.Second,
-		Handler:           callbackHandler(state, results),
-	}
-	go func() { _ = server.Serve(listener) }()
-	defer func() { _ = server.Close() }()
-
-	if err := openBrowser(authURL); err != nil {
-		return nil, fmt.Errorf("%w: %w", errNoBrowser, err)
-	}
-
-	var token *oauth2.Token
-	err = withBox(ctx, ActionBox("Log in to GitHub", authURL,
-		"Approve clusteraid in your browser, so it can add deploy keys and open pull requests.",
-		"",
-		hintStyle.Render("No browser window? Open the link below.  •  Ctrl+C to stop"),
-	), "Logged in to GitHub", func(ctx context.Context) error {
-		ctx, cancel := context.WithTimeout(ctx, loginTimeout)
-		defer cancel()
-		select {
-		case result := <-results:
-			if result.err != nil {
-				return result.err
-			}
-			var err error
-			token, err = cfg.Exchange(ctx, result.code, oauth2.VerifierOption(verifier))
-			return err
-		case <-ctx.Done():
-			return fmt.Errorf("nobody logged in to GitHub within %s: %w", loginTimeout, ctx.Err())
-		}
-	})
-	return token, err
-}
-
-// callbackHandler takes the first answer whose state matches, and ignores the rest.
-func callbackHandler(state string, results chan<- callbackResult) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		query := r.URL.Query()
-		if r.URL.Path != "/callback" || query.Get("state") != state {
-			http.NotFound(w, r)
-			return
-		}
-
-		result := callbackResult{code: query.Get("code")}
-		message := "clusteraid is logged in to GitHub. You can close this tab."
-		if refusal := query.Get("error"); refusal != "" || result.code == "" {
-			result.err = fmt.Errorf("GitHub didn't log in clusteraid: %s %s", refusal, query.Get("error_description"))
-			message = "GitHub didn't log in clusteraid. Go back to the terminal."
-		}
-		_, _ = io.WriteString(w, message+"\n")
-
-		select {
-		case results <- result:
-		default:
-		}
-	})
-}
-
+// deviceLogin is the only login: the user enters a short code on GitHub. It needs no client secret
+// and no listener here, so it works the same on a laptop, over SSH and in a container.
 func deviceLogin(ctx context.Context) (*oauth2.Token, error) {
 	cfg := oauthConfig()
 	device, err := cfg.DeviceAuth(ctx)

@@ -24,7 +24,6 @@ builds:
       - -X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Commit={{ .ShortCommit }}
       - -X github.com/Obmondo/clusteraid/cmd/kubeaid-core/root/version.Date={{ .Date }}
       - -X github.com/Obmondo/clusteraid/pkg/utils/githubapp.ClientID={{ envOrDefault "KUBEAID_GITHUB_APP_CLIENT_ID" "" }}
-      - -X github.com/Obmondo/clusteraid/pkg/utils/githubapp.ClientSecret={{ envOrDefault "KUBEAID_GITHUB_APP_CLIENT_SECRET" "" }}
   - id: kubeaid-storagectl
     main: ./cmd/kubeaid-storagectl
     binary: kubeaid-storagectl

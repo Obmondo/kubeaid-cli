@@ -64,7 +64,7 @@ The prompt asks these questions, in this order:
 | Cloud provider | `local-k3d (K3s in Docker, on this machine)` |
 | Cluster name | Any name, for example `kubeaid-demo` |
 | Who should reach the cluster's API? | **Only this machine**. See [Reach the cluster from your LAN](#reach-the-cluster-from-your-lan) |
-| Git host for kubeaid-config: | **GitHub**. The first time, log in to GitHub in the browser that opens |
+| Git host for kubeaid-config: | **GitHub**. The first time, enter the code it shows at github.com/login/device |
 | kubeaid-config repo: | Your `kubeaid-config` repository, or **Create a new private repo…** |
 | Deploy keys | **Create new keys and add them for me** |
 | Looks good? | Yes |

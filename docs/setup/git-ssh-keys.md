@@ -13,9 +13,10 @@ whatever your account lets it.
 
 ## On GitHub
 
-`config generate` asks where the repository is. Pick **On GitHub**. The first
-time on a machine, it opens GitHub in your browser to log in. Over SSH, it
-shows a code to enter at `github.com/login/device` on any machine instead.
+`config generate` asks for the Git host. Pick **GitHub**, for an existing
+repository or a new one. The first time on a machine, it shows a short code:
+enter it at `github.com/login/device` on any machine. On a desktop it opens
+that page for you.
 
 Then pick the repository from the list. `/` filters it, and with many
 repositories, **Search all N repos…** finds one by part of its name. **Create a new private

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -24,71 +23,71 @@ import (
 // useTestApp points the package at a temp token file and resets the token, and undoes it after the test.
 func useTestApp(t *testing.T) {
 	t.Helper()
-	oldID, oldSecret, oldWebURL, oldOpen, oldFile := ClientID, ClientSecret, webURL, openBrowser, tokenFile
+	oldID, oldWebURL, oldOpen, oldFile := ClientID, webURL, openBrowser, tokenFile
 	oldBase, oldPoll := apiBaseURL, pollInterval
 	t.Cleanup(func() {
-		ClientID, ClientSecret, webURL, openBrowser, tokenFile = oldID, oldSecret, oldWebURL, oldOpen, oldFile
+		ClientID, webURL, openBrowser, tokenFile = oldID, oldWebURL, oldOpen, oldFile
 		apiBaseURL, pollInterval = oldBase, oldPoll
 		current, noLogin = nil, false
 	})
 
-	ClientID, ClientSecret = "test-client", "test-secret"
+	ClientID = "test-client"
+	openBrowser = func(string) error { return nil }
 	path := filepath.Join(t.TempDir(), "github-token.json")
 	tokenFile = func() (string, error) { return path, nil }
 	pollInterval = time.Millisecond
 	current, noLogin = nil, false
-	// A desktop session, not SSH: the browser login applies.
+	// A desktop session, not SSH: links open in the browser.
 	t.Setenv("SSH_CONNECTION", "")
 	t.Setenv("SSH_TTY", "")
 	t.Setenv("DISPLAY", ":0")
 }
 
-func TestBrowserLogin(t *testing.T) {
-	useTestApp(t)
-
-	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// fakeDeviceLogin serves GitHub's device code login and answers the token request with answer. It
+// counts the login codes asked for.
+func fakeDeviceLogin(t *testing.T, answer string) *atomic.Int32 {
+	t.Helper()
+	var codes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
-		require.NoError(t, r.ParseForm())
-		assert.Equal(t, "good-code", r.Form.Get("code"))
-		assert.NotEmpty(t, r.Form.Get("code_verifier"), "PKCE verifier must reach the token exchange")
+		assert.NoError(t, r.ParseForm())
+		assert.Equal(t, "test-client", r.Form.Get("client_id"))
+		assert.Empty(t, r.Form.Get("client_secret"), "the device code needs no client secret")
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"user-token","token_type":"bearer"}`))
+		switch r.URL.Path {
+		case "/login/device/code":
+			codes.Add(1)
+			_, _ = w.Write([]byte(`{"device_code":"dev","user_code":"WDJB-MJHT",` +
+				`"verification_uri":"https://github.com/login/device","expires_in":900,"interval":1}`))
+		case "/login/oauth/access_token":
+			assert.Equal(t, "urn:ietf:params:oauth:grant-type:device_code", r.Form.Get("grant_type"))
+			_, _ = w.Write([]byte(answer))
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
 	}))
-	defer tokenServer.Close()
-	webURL = tokenServer.URL
+	t.Cleanup(server.Close)
+	webURL = server.URL
+	return &codes
+}
 
-	// Stands in for GitHub redirecting the browser back to the listener.
-	openBrowser = func(authURL string) error {
-		parsed, err := url.Parse(authURL)
-		require.NoError(t, err)
-		query := parsed.Query()
-		assert.Equal(t, "S256", query.Get("code_challenge_method"))
-		callback := query.Get("redirect_uri")
-
-		wrongState, err := http.Get(callback + "?state=forged&code=bad-code")
-		require.NoError(t, err)
-		_ = wrongState.Body.Close()
-		assert.Equal(t, http.StatusNotFound, wrongState.StatusCode)
-
-		go func() {
-			response, err := http.Get(callback + "?state=" + url.QueryEscape(query.Get("state")) + "&code=good-code")
-			if err == nil {
-				_ = response.Body.Close()
-			}
-		}()
-		return nil
-	}
+func TestDeviceLogin(t *testing.T) {
+	useTestApp(t)
+	codes := fakeDeviceLogin(t, `{"access_token":"user-token","token_type":"bearer"}`)
+	var opened string
+	openBrowser = func(link string) error { opened = link; return nil }
 
 	token, err := Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "user-token", token)
+	assert.Equal(t, "https://github.com/login/device", opened, "the code page opens in a browser here")
 
 	// The next run reads the saved token instead of logging in.
 	current = nil
-	openBrowser = func(string) error { t.Fatal("logged in again instead of using the saved token"); return nil }
 	token, err = Token(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "user-token", token)
+	assert.Equal(t, int32(1), codes.Load(), "the saved token is used, no second login")
 }
 
 func TestTokenWithoutApp(t *testing.T) {
@@ -426,13 +425,7 @@ func TestWaitForNewRepoSeesASwap(t *testing.T) {
 func TestCallLogsInAgainAfter401(t *testing.T) {
 	useTestApp(t)
 	current = &oauth2.Token{AccessToken: "revoked"}
-	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"fresh","token_type":"bearer"}`))
-	}))
-	defer tokenServer.Close()
-	webURL = tokenServer.URL
-	openBrowser = loginAs(t, "code")
+	fakeDeviceLogin(t, `{"access_token":"fresh","token_type":"bearer"}`)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Header.Get("Authorization") != "Bearer fresh" {
@@ -456,43 +449,16 @@ func TestCallLogsInAgainAfter401(t *testing.T) {
 	assert.Equal(t, "fresh", current.AccessToken)
 }
 
-// loginAs stands in for the browser: it answers the login with code, the way GitHub redirects.
-func loginAs(t *testing.T, code string) func(string) error {
-	t.Helper()
-	return func(authURL string) error {
-		parsed, err := url.Parse(authURL)
-		require.NoError(t, err)
-		query := parsed.Query()
-		target := query.Get("redirect_uri") + "?state=" + url.QueryEscape(query.Get("state"))
-		if code != "" {
-			target += "&code=" + code
-		} else {
-			target += "&error=access_denied&error_description=The+user+said+no"
-		}
-		go func() {
-			if response, err := http.Get(target); err == nil {
-				_ = response.Body.Close()
-			}
-		}()
-		return nil
-	}
-}
-
 // A login the user refuses fails once, and the run doesn't ask again.
 func TestRefusedLoginAsksOnce(t *testing.T) {
 	useTestApp(t)
-	opened := 0
-	refuse := loginAs(t, "")
-	openBrowser = func(authURL string) error {
-		opened++
-		return refuse(authURL)
-	}
+	codes := fakeDeviceLogin(t, `{"error":"access_denied","error_description":"The user said no"}`)
 
 	_, err := Token(context.Background())
-	require.ErrorContains(t, err, "GitHub didn't log in clusteraid: access_denied The user said no")
+	require.ErrorContains(t, err, "access_denied")
 	_, err = Token(context.Background())
 	require.ErrorIs(t, err, ErrNoLogin)
-	assert.Equal(t, 1, opened, "one login box per run")
+	assert.Equal(t, int32(1), codes.Load(), "one login box per run")
 }
 
 // An open pull request for the branch, from an earlier run, is used instead of failing.
