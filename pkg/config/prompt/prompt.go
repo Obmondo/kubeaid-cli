@@ -1527,12 +1527,16 @@ func promptSteps(cfg *PromptedConfig) []string {
 }
 
 // stepHeader is "● [3/7] Hetzner settings" and a rule under it, like bootstrap's steps. The first two
-// steps have no count until the provider is picked, and neither does a step outside the plan, like
-// NetBird on Local when a mesh is already set.
+// steps come first for every provider, so before the provider is picked they're "[1]" and "[2]",
+// the total still unknown. A step outside the plan, like NetBird on Local K3D when a mesh is already
+// set, has no number rather than a wrong one.
 func stepHeader(cfg *PromptedConfig, step string) string {
 	steps := promptSteps(cfg)
-	if cfg.CloudProvider == "" || !slices.Contains(steps, step) {
+	if !slices.Contains(steps, step) {
 		return progress.StepHeader(0, 0, step)
+	}
+	if cfg.CloudProvider == "" {
+		return progress.StepHeader(slices.Index(steps, step)+1, 0, step)
 	}
 	return progress.StepHeader(slices.Index(steps, step)+1, len(steps), step)
 }

@@ -39,9 +39,9 @@ func TestPromptSteps(t *testing.T) {
 }
 
 func TestStepHeader(t *testing.T) {
-	// The provider isn't picked yet, so there's no total.
-	assert.Contains(t, stepHeader(&PromptedConfig{}, stepK8sVersion), "● Kubernetes version")
-	assert.NotContains(t, stepHeader(&PromptedConfig{}, stepBasics), "[")
+	// The provider isn't picked yet, so there's no total, but the first two steps are first for all.
+	assert.Contains(t, stepHeader(&PromptedConfig{}, stepK8sVersion), "● [1] Kubernetes version")
+	assert.Contains(t, stepHeader(&PromptedConfig{}, stepBasics), "● [2] Cluster basics")
 
 	local := &PromptedConfig{CloudProvider: constants.CloudProviderLocal}
 	assert.Contains(t, stepHeader(local, stepGit), "● [4/4] Git repo and keys")

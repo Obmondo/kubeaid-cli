@@ -89,11 +89,15 @@ func renderStepHeader(header, description string) string {
 }
 
 // StepHeader is a major step's header and the rule under it, as bootstrap prints them:
-// "● [2/5] <title>", or "● <title>" when total is 0. config generate uses it too, so both look alike.
+// "● [2/5] <title>", "● [2] <title>" when the total isn't known yet, or "● <title>" when step is 0
+// too. config generate uses it too, so both look alike.
 func StepHeader(step, total int, title string) string {
 	header := majorStepGlyph + title
-	if total > 0 {
+	switch {
+	case total > 0:
 		header = fmt.Sprintf("%s[%d/%d] %s", majorStepGlyph, step, total, title)
+	case step > 0:
+		header = fmt.Sprintf("%s[%d] %s", majorStepGlyph, step, title)
 	}
 	return renderStepHeader(header, title)
 }

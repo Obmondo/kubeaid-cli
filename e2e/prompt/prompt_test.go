@@ -144,7 +144,7 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c, cmd := newConsole(t, binary, outputDir)
 
 	// First the Kubernetes version, the same profiles for every provider.
-	c.expectString("● Kubernetes version")
+	c.expectString("● [1] Kubernetes version")
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
