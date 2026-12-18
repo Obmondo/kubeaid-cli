@@ -282,12 +282,15 @@ var BareMetalSpecificNonSecretTemplateNames = []string{
 	"argocd-apps/values-localpv-provisioner.yaml.tmpl",
 }
 
-// BYOH specific template names. The hosts have local disks only, like KubeOne bare metal.
-var BYOHSpecificNonSecretTemplateNames = []string{
-	// For OpenEBS dynamic LocalPV provisioner.
+// LocalPVProvisionerTemplateNames are the OpenEBS dynamic LocalPV provisioner App + values
+// templates, for clusters whose nodes have local disks only.
+var LocalPVProvisionerTemplateNames = []string{
 	"argocd-apps/templates/localpv-provisioner.yaml.tmpl",
 	"argocd-apps/values-localpv-provisioner.yaml.tmpl",
 }
+
+// BYOH specific template names. The hosts have local disks only, like KubeOne bare metal.
+var BYOHSpecificNonSecretTemplateNames = LocalPVProvisionerTemplateNames
 
 // Traefik. The ingress controller in front of NetBird Mgmt (and
 // Keycloak when managed); cert-manager's http01 solver also targets
