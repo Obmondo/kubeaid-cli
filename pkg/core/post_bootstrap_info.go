@@ -158,9 +158,12 @@ func boxField(label, value string) string {
 }
 
 // upgradeStep says how this cluster moves to a new Kubernetes version, which depends on who runs the
-// control plane: 'cluster upgrade' refuses Local, and leaves EKS and AKS control planes to AWS and Azure.
+// control plane: 'cluster upgrade' refuses a Local K3D cluster, and leaves EKS and AKS control planes to AWS and Azure.
 func upgradeStep(command func(string) string, repoDirectory string) ui.Step {
 	switch {
+	case config.LocalK0sEnabled():
+		// k0s upgrades in place, like the providers below.
+
 	case globals.CloudProviderName == constants.CloudProviderLocal:
 		// An existing K3D cluster keeps the image it was created with.
 		return ui.Step{
@@ -262,7 +265,11 @@ func generalNextSteps(ctx context.Context, kubeconfigPath string, clusterReachab
 		title += " in " + progress.FormatDuration(elapsed)
 	}
 	repoName, folder := repoLinks(repo, general.Forks.KubeaidConfigFork.Directory)
-	boxLines := []string{boxField("Cluster", general.Cluster.Name+" ("+globals.CloudProviderName+")")}
+	provider := globals.CloudProviderName
+	if config.LocalK0sEnabled() {
+		provider = constants.CloudProviderLocalK0sLabel
+	}
+	boxLines := []string{boxField("Cluster", general.Cluster.Name+" ("+provider+")")}
 	if general.Cluster.K8sVersion != "" {
 		boxLines = append(boxLines, boxField("Kubernetes", general.Cluster.K8sVersion))
 	}
