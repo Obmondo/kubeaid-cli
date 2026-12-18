@@ -17,6 +17,7 @@ import (
 	admissionregistrationV1 "k8s.io/api/admissionregistration/v1"
 	appsV1 "k8s.io/api/apps/v1"
 	batchV1 "k8s.io/api/batch/v1"
+	coordinationV1 "k8s.io/api/coordination/v1"
 	coreV1 "k8s.io/api/core/v1"
 	discoveryV1 "k8s.io/api/discovery/v1"
 	policyV1 "k8s.io/api/policy/v1"
@@ -39,6 +40,7 @@ import (
 	"github.com/Obmondo/clusteraid/pkg/constants"
 	"github.com/Obmondo/clusteraid/pkg/globals"
 	"github.com/Obmondo/clusteraid/pkg/utils/logger"
+	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 )
 
 var (
@@ -78,6 +80,7 @@ func CreateKubernetesClient(ctx context.Context, kubeconfigPath string) (client.
 		{"Policy v1", policyV1.AddToScheme},
 		{"Admission Registration v1", admissionregistrationV1.AddToScheme},
 		{"Discovery v1", discoveryV1.AddToScheme},
+		{"Coordination v1", coordinationV1.AddToScheme},
 		{"API Extensions v1", apiextensionsv1.AddToScheme},
 		{"ClusterAPI v1beta1", clusterAPIV1Beta1.AddToScheme},
 		{"KCP (Kubeadm Control plane Provider) v1beta1", kcpV1Beta1.AddToScheme},
@@ -365,4 +368,97 @@ func removeNoScheduleTaintsFromMasterNodes(ctx context.Context, clusterClient cl
 		}
 	}
 	return nil
+}
+
+// UseVanillaControlPlaneLabel relabels control-plane nodes from "control-plane=true" (K3s, k0s)
+// to "control-plane=" (vanilla Kubernetes) : some ArgoCD Apps select on the empty value.
+func UseVanillaControlPlaneLabel(ctx context.Context, clusterClient client.Client) error {
+	var nodeList coreV1.NodeList
+	if err := clusterClient.List(ctx, &nodeList, client.MatchingLabels{
+		"node-role.kubernetes.io/control-plane": "true",
+	}); err != nil {
+		return fmt.Errorf("listing control-plane nodes: %w", err)
+	}
+
+	for i := range nodeList.Items {
+		node := &nodeList.Items[i]
+		node.Labels["node-role.kubernetes.io/control-plane"] = ""
+		if err := clusterClient.Update(ctx, node); err != nil {
+			return fmt.Errorf("updating node %q labels: %w", node.Name, err)
+		}
+	}
+	return nil
+}
+
+// NodeWaitHints say what to look at when the nodes take longer than they should.
+type NodeWaitHints struct {
+	// NotRegistered shows when no node has registered after a couple of minutes.
+	NotRegistered string
+	// NotReady shows when nodes registered, but aren't Ready after a few minutes.
+	NotReady string
+}
+
+// WaitForNodesReady waits, up to timeout, until the API at kubeconfigPath answers and the cluster
+// has nodes, every one Ready, whose kubelet renewed its Lease after since. A restarted kubelet's
+// node stays Ready for a while after it stopped : the Lease says it's back. When it takes longer
+// than it should, a hint shows on the spinner. It returns a client for the cluster.
+func WaitForNodesReady(ctx context.Context, kubeconfigPath string, since time.Time, timeout time.Duration, hints NodeWaitHints) (client.Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	bar := progress.FromCtx(ctx)
+
+	started, registered := time.Now(), false
+	for {
+		clusterClient, err := CreateKubernetesClient(ctx, kubeconfigPath)
+		if err == nil {
+			nodes := &coreV1.NodeList{}
+			registered = registered || (clusterClient.List(ctx, nodes) == nil && len(nodes.Items) > 0)
+			if nodesReadySince(ctx, clusterClient, since) {
+				return clusterClient, nil
+			}
+		}
+		switch waited := time.Since(started); {
+		case !registered && waited > nodeRegisterHintAfter:
+			bar.Caption(hints.NotRegistered)
+		case registered && waited > nodeReadyHintAfter:
+			bar.Caption(hints.NotReady)
+		}
+
+		select {
+		case <-ctx.Done():
+			if !registered {
+				return nil, fmt.Errorf("no node registered within %s: %s", progress.FormatDuration(timeout), hints.NotRegistered)
+			}
+			return nil, fmt.Errorf("nodes not Ready within %s: %s", progress.FormatDuration(timeout), hints.NotReady)
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+// How long nodes normally take to register, and to be Ready.
+const (
+	nodeRegisterHintAfter = 2 * time.Minute
+	nodeReadyHintAfter    = 4 * time.Minute
+)
+
+// nodesReadySince reports whether the cluster has nodes, every one Ready, whose kubelet renewed
+// its Lease after since.
+func nodesReadySince(ctx context.Context, clusterClient client.Client, since time.Time) bool {
+	nodes := &coreV1.NodeList{}
+	if err := clusterClient.List(ctx, nodes); err != nil || len(nodes.Items) == 0 {
+		return false
+	}
+	for i := range nodes.Items {
+		node := &nodes.Items[i]
+		if nodeReadyStatus(node) != statusReady {
+			return false
+		}
+		lease := &coordinationV1.Lease{}
+		key := client.ObjectKey{Namespace: coreV1.NamespaceNodeLease, Name: node.Name}
+		if err := clusterClient.Get(ctx, key, lease); err != nil ||
+			lease.Spec.RenewTime == nil || !lease.Spec.RenewTime.After(since) {
+			return false
+		}
+	}
+	return true
 }

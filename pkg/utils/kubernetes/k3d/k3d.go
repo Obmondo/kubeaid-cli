@@ -34,6 +34,7 @@ import (
 	"github.com/Obmondo/clusteraid/pkg/constants"
 	"github.com/Obmondo/clusteraid/pkg/globals"
 	"github.com/Obmondo/clusteraid/pkg/utils"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 	"github.com/Obmondo/clusteraid/pkg/utils/logger"
 	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 	templateUtils "github.com/Obmondo/clusteraid/pkg/utils/templates"
@@ -310,21 +311,7 @@ func fixControlPlaneNodeLabels(ctx context.Context, kubeconfigPath string) error
 		return fmt.Errorf("creating client: %w", err)
 	}
 
-	var nodeList coreV1.NodeList
-	if err := clusterClient.List(ctx, &nodeList, client.MatchingLabels{
-		"node-role.kubernetes.io/control-plane": "true",
-	}); err != nil {
-		return fmt.Errorf("listing control-plane nodes: %w", err)
-	}
-
-	for i := range nodeList.Items {
-		node := &nodeList.Items[i]
-		node.Labels["node-role.kubernetes.io/control-plane"] = ""
-		if err := clusterClient.Update(ctx, node); err != nil {
-			return fmt.Errorf("updating node %q labels: %w", node.Name, err)
-		}
-	}
-	return nil
+	return kubernetes.UseVanillaControlPlaneLabel(ctx, clusterClient)
 }
 
 // generateK3DClusterConfigFile writes the config of a K3D cluster running rancher/k3s:<k3sVersion>
