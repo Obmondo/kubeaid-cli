@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/Obmondo/clusteraid/pkg/config"
 	"github.com/Obmondo/clusteraid/pkg/utils/assert"
 	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
 )
@@ -76,8 +77,12 @@ func ClusterStatus(ctx context.Context, kubeconfigPath, outputFormat string) {
 	_, err := os.Stat(kubeconfigPath)
 	assert.AssertErrNil(ctx, err, missingMessage)
 
+	unreachable := "Couldn't reach the cluster with " + kubeconfigPath
+	if config.LocalK0sEnabled() {
+		unreachable += ". Is k0s running? 'sudo systemctl status k0scontroller' says"
+	}
 	clusterClient, err := kubernetes.CreateKubernetesClient(ctx, kubeconfigPath)
-	assert.AssertErrNil(ctx, err, "Couldn't reach the cluster with "+kubeconfigPath)
+	assert.AssertErrNil(ctx, err, unreachable)
 
 	report, err := collectClusterStatus(ctx, clusterClient, kubeconfigPath)
 	assert.AssertErrNil(ctx, err, "Failed reading the cluster's status")

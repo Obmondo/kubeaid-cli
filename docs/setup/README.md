@@ -59,6 +59,7 @@ detail is in the log file.
 | Target | Guide |
 |---|---|
 | Local K3D | [local-k3d.md](local-k3d.md) |
+| Local k0s, on a Linux machine you keep | [local-k0s.md](local-k0s.md) |
 | AWS, Azure, Hetzner, bare metal | No step-by-step guide yet. `config generate` covers the required values; see the [configuration reference](../reference/config-reference.md) for every key |
 
 After a cluster is up:

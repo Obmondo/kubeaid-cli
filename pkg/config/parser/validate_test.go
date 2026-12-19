@@ -1690,3 +1690,14 @@ func resetRejectSharedGitKey(t *testing.T) {
 	prev := RejectSharedGitKey
 	t.Cleanup(func() { RejectSharedGitKey = prev })
 }
+
+// k0s installs on the machine clusteraid runs on, so a macOS machine can only run K3D.
+func TestValidateLocalConfig(t *testing.T) {
+	t.Parallel()
+
+	k0s := &config.LocalConfig{Distribution: constants.LocalDistributionK0s}
+	require.NoError(t, validateLocalConfig(k0s, "v1.36.8", "linux"))
+	require.ErrorContains(t, validateLocalConfig(k0s, "v1.36.8", "darwin"), "this machine runs darwin: set cloud.local.distribution to k3d")
+	require.ErrorContains(t, validateLocalConfig(k0s, "v1.37.0", "linux"), "set cluster.k8sVersion to v1.37.1 or later")
+	require.NoError(t, validateLocalConfig(&config.LocalConfig{Distribution: constants.LocalDistributionK3d}, "v1.37.0", "darwin"))
+}

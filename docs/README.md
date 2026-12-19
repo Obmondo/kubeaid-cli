@@ -15,6 +15,7 @@ The documentation is grouped by what you are trying to do.
 - [Setup overview](setup/README.md): the path from install to a running cluster
 - [Git and SSH keys](setup/git-ssh-keys.md): the two SSH identities a bootstrap needs, with or without a YubiKey
 - [Local K3D cluster](setup/local-k3d.md): try KubeAid on your own machine
+- [Local k0s cluster](setup/local-k0s.md): KubeAid on a Linux machine you keep, like a home server
 - [Post-bootstrap guide](setup/post-bootstrap.md): what to do right after a VPN cluster comes up
 - [Troubleshooting](setup/troubleshooting.md): recovery paths for recurring bootstrap failures
 

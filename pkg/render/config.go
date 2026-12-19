@@ -279,7 +279,8 @@ type PromptedConfig struct {
 	BYOHOSVersion         string
 
 	// Local.
-	LocalLANAddress string
+	LocalDistribution string
+	LocalLANAddress   string
 
 	Obmondo *ObmondoConfig
 }

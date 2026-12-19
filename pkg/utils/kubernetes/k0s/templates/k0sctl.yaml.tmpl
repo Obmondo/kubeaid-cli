@@ -1,0 +1,39 @@
+{{/* You can view all the available configuration options here :
+     https://github.com/k0sproject/k0sctl#configuration-file */}}
+
+apiVersion: k0sctl.k0sproject.io/v1beta1
+kind: Cluster
+metadata:
+  name: {{ .Name }}
+spec:
+  hosts:
+    # This machine, without SSH : k0sctl runs the commands here, with sudo. It runs the control
+    # plane, on etcd, and workloads, untainted. Unlike the single role, it can take more hosts later.
+    - localhost: true
+      role: controller+worker
+      noTaints: true
+      # k0sctl downloads k0s itself, with timeouts, into ~/.cache/k0sctl : a stalled download fails
+      # instead of hanging, and a reinstall or an upgrade back reuses the binary.
+      uploadBinary: true
+  k0s:
+    version: {{ .Version }}
+    {{- if or .LANAddress .ServiceCIDR .PodCIDR }}
+    config:
+      spec:
+        {{- if .LANAddress }}
+        api:
+          # Other machines on the LAN reach the API on this address.
+          sans:
+            - {{ .LANAddress }}
+        {{- end }}
+        {{- if or .ServiceCIDR .PodCIDR }}
+        # This machine's addresses are inside k0s's default CIDRs.
+        network:
+          {{- with .ServiceCIDR }}
+          serviceCIDR: {{ . }}
+          {{- end }}
+          {{- with .PodCIDR }}
+          podCIDR: {{ . }}
+          {{- end }}
+        {{- end }}
+    {{- end }}

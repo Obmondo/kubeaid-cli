@@ -1,1 +1,7 @@
 ---
+{{- if .LocalK0s }}
+localpv-provisioner:
+  hostpathClass:
+    # k0s has no StorageClass of its own, so volumes that name none land here.
+    isDefaultClass: true
+{{- end }}

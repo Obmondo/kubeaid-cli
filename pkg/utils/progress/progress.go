@@ -89,11 +89,15 @@ func renderStepHeader(header, description string) string {
 }
 
 // StepHeader is a major step's header and the rule under it, as bootstrap prints them:
-// "● [2/5] <title>", or "● <title>" when total is 0. config generate uses it too, so both look alike.
+// "● [2/5] <title>", "● [2] <title>" when the total isn't known yet, or "● <title>" when step is 0
+// too. config generate uses it too, so both look alike.
 func StepHeader(step, total int, title string) string {
 	header := majorStepGlyph + title
-	if total > 0 {
+	switch {
+	case total > 0:
 		header = fmt.Sprintf("%s[%d/%d] %s", majorStepGlyph, step, total, title)
+	case step > 0:
+		header = fmt.Sprintf("%s[%d] %s", majorStepGlyph, step, title)
 	}
 	return renderStepHeader(header, title)
 }
@@ -182,7 +186,7 @@ func (b *Bar) Pause() {
 	// the clear-line + CR escape directly to the un-muted underlying
 	// stderr so the spinner row is visibly cleared before the prompt
 	// prints into it.
-	fmt.Fprint(os.Stderr, "\033[2K\r")
+	_, _ = fmt.Fprint(b.writer.inner, "\033[2K\r")
 }
 
 // PauseForInput is Pause for a wait on the operator: a prompt, or a change
@@ -287,15 +291,16 @@ func (b *Bar) Describe(description string) {
 	}
 
 	b.clearAndRestartTimer()
+	header := renderStepHeader(b.nextStepHeader(description), description)
 	if b.currentDesc != "" {
 		// Blank line between sections; the underline is the section's
 		// own opener so we don't need a closing rule on the previous.
-		fmt.Fprintln(os.Stderr)
+		header = "\n" + header
 	}
 	b.currentDesc = description
 	b.lastSubstep = ""
 
-	fmt.Fprintln(os.Stderr, renderStepHeader(b.nextStepHeader(description), description))
+	b.println(header)
 
 	b.refreshCaption()
 	b.lastProgressAt = time.Now()
@@ -332,6 +337,52 @@ func (b *Bar) clearAndRestartTimer() {
 	if !b.finished {
 		b.bar.Reset()
 	}
+}
+
+// Println prints line above the spinner, which keeps running. One write clears the spinner's
+// row and prints the line, so a render can't land in between. Without a bar, it prints to
+// fallback.
+func (b *Bar) Println(fallback io.Writer, line string) {
+	if b == nil || b.writer == nil {
+		_, _ = fmt.Fprintln(fallback, line)
+		return
+	}
+	b.println(line)
+}
+
+// println clears the spinner's row and prints line, in one write to the terminal : the spinner's
+// renders, also one write each, can't land in between and glue it to the line. It writes to the
+// terminal the bar was made with, even while a tool's output is piped away from os.Stderr.
+func (b *Bar) println(line string) {
+	_, _ = fmt.Fprint(b.writer.inner, "\033[2K\r"+line+"\n")
+}
+
+// Caption shows text on the spinner's row, before its timer, like the step a tool is on. Empty
+// clears it. Cut to the terminal's width, so the row never wraps.
+func (b *Bar) Caption(text string) {
+	if b == nil || b.bar == nil {
+		return
+	}
+	b.bar.Describe(fitCaption(text, ui.TerminalWidth()))
+}
+
+// fitCaption cuts text to leave room on a width-wide row for the spinner and its timer.
+func fitCaption(text string, width int) string {
+	room := width - 16
+	runes := []rune(text)
+	if room < 10 || len(runes) <= room {
+		return text
+	}
+	return string(runes[:room-1]) + "…"
+}
+
+// RestartTimer starts the spinner's timer over, so it times the work that starts now, like the
+// phase a tool just began. Substep durations still measure from the last substep.
+func (b *Bar) RestartTimer() {
+	if b == nil || b.bar == nil || b.finished {
+		return
+	}
+	b.bar.Reset()
 }
 
 // withDuration adds how long a substep took when that's long enough to
@@ -382,9 +433,7 @@ func (b *Bar) Substep(text string) {
 	b.lastProgressAt = time.Now()
 
 	b.clearAndRestartTimer()
-	fmt.Fprintln(os.Stderr,
-		substepIndent+substepTickStyle.Render(substepGlyph)+completedSubstepStyle.Render(line),
-	)
+	b.println(substepIndent + substepTickStyle.Render(substepGlyph) + completedSubstepStyle.Render(line))
 	b.lastSubstep = text
 }
 
@@ -411,12 +460,13 @@ func (b *Bar) InProgress(text string) (release func()) {
 	// The spinner below now times this wait. The substep printed after it
 	// still measures from the previous line, so it includes the wait.
 	b.clearAndRestartTimer()
-	fmt.Fprintln(os.Stderr, substepIndent+inProgressGlyph+text)
+	b.println(substepIndent + inProgressGlyph + text)
 	b.lastSubstep = inProgressGlyph + text
 
 	return func() {
-		_ = b.bar.Clear()
-		fmt.Fprint(os.Stderr, "\033[F\033[2K\r")
+		// Clear the spinner's row, go up to the ↻ line and clear it, in one write.
+		_, _ = fmt.Fprint(b.writer.inner, "\033[2K\r\033[F\033[2K\r")
+		b.Caption("")
 		b.lastSubstep = prevSubstep
 	}
 }
@@ -452,21 +502,17 @@ func (b *Bar) RequestYubiKeyTouch(reason string) (release func()) {
 	}
 	prevSubstep := b.lastSubstep
 
-	_ = b.bar.Clear()
 	// Print the touch row directly (NOT through Substep) so it doesn't
 	// get the completed-✓ glyph + faint styling. This is an active
 	// prompt, not finished work — it should look distinct.
-	fmt.Fprintln(os.Stderr, substepIndent+yubikeyTouchActivePrefix+reason)
+	b.println(substepIndent + yubikeyTouchActivePrefix + reason)
 	b.lastSubstep = yubikeyTouchActivePrefix + reason
 
 	return func() {
-		_ = b.bar.Clear()
-		// Cursor is at col 0 of the cleared spinner line. Move up
-		// to the "Tap..." row, blank it; the next bar render lands
-		// the spinner at the now-empty position so the touch leaves
-		// no permanent trace. Restore the pre-touch lastSubstep so
-		// any state machinery that consults it sees the right value.
-		fmt.Fprint(os.Stderr, "\033[F\033[2K\r")
+		// Clear the spinner's row, go up to the "Tap..." row and blank it, in one write : the next
+		// render lands the spinner there, so the touch leaves no trace. Restore the pre-touch
+		// lastSubstep so any state machinery that consults it sees the right value.
+		_, _ = fmt.Fprint(b.writer.inner, "\033[2K\r\033[F\033[2K\r")
 		b.lastSubstep = prevSubstep
 	}
 }

@@ -23,40 +23,50 @@ import (
 // file only.
 var kubeoneLogLine = regexp.MustCompile(`^(INFO|WARN|ERRO)\[[^\]]*\]\s+(.*)$`)
 
-// runKubeOne runs the embedded KubeOne root command, taming its output : every byte lands in
-// this run's log file (the one root.go opened under outputs/logs/), while the terminal gets
-// one de-duplicated line per KubeOne task (plus WARN / ERRO lines). On failure the last
-// captured lines are replayed, with a pointer to the log. --debug bypasses the capture
-// entirely and adds KubeOne's own --verbose flag.
+// runKubeOne runs the embedded KubeOne root command, its output tamed by streamToolOutput.
+// --debug bypasses the capture entirely and adds KubeOne's own --verbose flag.
 func runKubeOne(ctx context.Context, logLabel string, kubeoneArgs ...string) error {
 	if globals.IsDebugModeEnabled {
 		return executeKubeOne(ctx, append(kubeoneArgs, "--verbose"))
 	}
+	return streamToolOutput(ctx, "KubeOne", "kubeone "+logLabel, parseKubeOneLogLine, func() error {
+		return executeKubeOne(ctx, kubeoneArgs)
+	})
+}
 
+// streamToolOutput runs an embedded tool (KubeOne, k0sctl), taming its output : every byte lands
+// in this run's log file (the one root.go opened under outputs/logs/), while the spinner shows the
+// step parse picks from each line, and WARN / ERRO lines stay on screen. On failure the last
+// captured lines are replayed, with a pointer to the log.
+func streamToolOutput(
+	ctx context.Context,
+	tool, logLabel string,
+	parse func(line string) (level, message string, ok bool),
+	run func() error,
+) error {
 	logFile := io.Writer(io.Discard)
 	if globals.LogFile != nil {
 		logFile = globals.LogFile
 	}
-	_, _ = fmt.Fprintf(logFile, "----- kubeone %s : output start -----\n", logLabel)
-	defer func() { _, _ = fmt.Fprintf(logFile, "----- kubeone %s : output end -----\n", logLabel) }()
+	_, _ = fmt.Fprintf(logFile, "----- %s : output start -----\n", logLabel)
+	defer func() { _, _ = fmt.Fprintf(logFile, "----- %s : output end -----\n", logLabel) }()
 
 	bar := progress.FromCtx(ctx)
-	bar.Substep("Streaming KubeOne output to " + globals.LogFilePath)
+	defer bar.Caption("")
 
-	// KubeOne's logrus logger and its plan block bind os.Stderr / os.Stdout when they run -
-	// swapping both routes everything into the pipe. Our own writers are immune : the progress
-	// bar and the slog logger captured the real handles at construction. The spinner is paused
-	// anyway so the streamed task lines don't fight it for the terminal line.
+	// The tools' loggers bind os.Stderr / os.Stdout when they run - swapping both routes
+	// everything into the pipe. Our own writers are immune : the progress bar and the slog logger
+	// captured the real handles at construction. The spinner keeps running under the streamed
+	// lines, its timer restarted at each one : it times the step the tool is on.
 	realStdout, realStderr := os.Stdout, os.Stderr
 	pipeReader, pipeWriter, err := os.Pipe()
 	if err != nil {
-		return fmt.Errorf("creating pipe for KubeOne output: %w", err)
+		return fmt.Errorf("creating pipe for %s output: %w", tool, err)
 	}
 
-	bar.Pause()
 	os.Stdout, os.Stderr = pipeWriter, pipeWriter
 
-	tail := make([]string, 0, kubeoneErrorTailLines)
+	tail := make([]string, 0, toolErrorTailLines)
 	scannerDone := make(chan struct{})
 	go func() {
 		defer close(scannerDone)
@@ -68,45 +78,49 @@ func runKubeOne(ctx context.Context, logLabel string, kubeoneArgs ...string) err
 			line := scanner.Text()
 			_, _ = fmt.Fprintln(logFile, line)
 
-			if len(tail) == kubeoneErrorTailLines {
+			if len(tail) == toolErrorTailLines {
 				tail = append(tail[1:], line)
 			} else {
 				tail = append(tail, line)
 			}
 
-			level, message, ok := parseKubeOneLogLine(line)
+			level, message, ok := parse(line)
 			if !ok || (message == lastShown) {
 				continue
 			}
 			lastShown = message
 
-			prefix := "    · "
-			if level != "INFO" {
-				prefix = "    ! "
+			// The step the tool is on goes on the spinner, timed from when it started. Warnings
+			// and errors stay on screen.
+			if level == "INFO" {
+				bar.Caption(message)
+				bar.RestartTimer()
+				continue
 			}
-			_, _ = fmt.Fprintln(realStderr, prefix+message)
+			bar.Println(realStderr, checkWarnStyle.Render("    ! ")+message)
 		}
 	}()
 
-	executionErr := executeKubeOne(ctx, kubeoneArgs)
+	executionErr := run()
 
 	os.Stdout, os.Stderr = realStdout, realStderr
 	pipeWriter.Close()
 	<-scannerDone
 	pipeReader.Close()
-	bar.Resume()
 
 	if executionErr != nil {
-		_, _ = fmt.Fprintf(realStderr, "\nLast %d lines of KubeOne output :\n\n", len(tail))
+		bar.Pause()
+		_, _ = fmt.Fprintf(realStderr, "\nLast %d lines of %s output :\n\n", len(tail), tool)
 		for _, line := range tail {
 			_, _ = fmt.Fprintln(realStderr, "  "+line)
 		}
-		_, _ = fmt.Fprintf(realStderr, "\nFull KubeOne log : %s\n\n", globals.LogFilePath)
+		_, _ = fmt.Fprintf(realStderr, "\nFull %s log : %s\n\n", tool, globals.LogFilePath)
+		bar.Resume()
 	}
 	return executionErr
 }
 
-const kubeoneErrorTailLines = 30
+const toolErrorTailLines = 30
 
 func executeKubeOne(ctx context.Context, kubeoneArgs []string) error {
 	kubeoneRootCmd := kubeoneCmd.NewRoot()

@@ -229,7 +229,11 @@ func getLowestNodeKubeletVersion(ctx context.Context) (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	return lowestNodeKubeletVersion(ctx, clusterClient)
+}
 
+// lowestNodeKubeletVersion returns the lowest kubelet version across the cluster's nodes.
+func lowestNodeKubeletVersion(ctx context.Context, clusterClient client.Client) (string, bool) {
 	nodes := &coreV1.NodeList{}
 	if err := clusterClient.List(ctx, nodes); err != nil || len(nodes.Items) == 0 {
 		slog.WarnContext(ctx, "Failed listing nodes of the main cluster")

@@ -47,7 +47,7 @@ up to date. You don't have to follow every upstream chart change yourself.
 
 ## Architecture
 
-ClusterAid is a single binary, with Helm, K3D, clusterctl and KubeOne built in. It needs Docker to run a local
+ClusterAid is a single binary, with Helm, K3D, clusterctl, KubeOne and k0sctl built in. It needs Docker to run a local
 [K3D](https://k3d.io/) cluster; see [Prerequisites](#prerequisites).
 
 How it creates a cluster depends on where the cluster runs:
@@ -58,7 +58,8 @@ How it creates a cluster depends on where the cluster runs:
   `cluster delete management` removes the K3D cluster.
 - On generic bare metal (deprecated), KubeOne installs Kubernetes on your hosts, with no K3D or Cluster API. It
   supports Kubernetes `v1.35` and `v1.36`.
-- With the local provider, the K3D cluster is the cluster.
+- With the local provider, the K3D cluster is the cluster. With `distribution: k0s` on Linux, k0sctl
+  installs k0s on the machine itself instead, with no Docker; see [Local k0s cluster](docs/setup/local-k0s.md).
 
 From there it is GitOps. The CLI renders your `general.yaml` into manifests and commits them to your
 `kubeaid-config` repository. They hold only what differs from the chart repository's defaults.
@@ -240,6 +241,7 @@ clusteraid [command] [flags]
 | Hetzner Hybrid | Yes | WIP | WIP | Yes |
 | Bare Metal (deprecated) | Yes | Yes | No | No |
 | Local (K3D) | Yes | No | No | Yes³ |
+| Local (k0s) | Yes | Yes | No | Yes |
 
 WIP: in progress, not ready for general use yet.
 

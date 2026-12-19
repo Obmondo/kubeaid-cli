@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -98,7 +99,26 @@ func validateConfigs(ctx context.Context) error {
 	case constants.CloudProviderBYOH:
 		return validateBYOHConfig(ctx)
 	case constants.CloudProviderLocal:
+		return validateLocalConfig(generalConfig.Cloud.Local, generalConfig.Cluster.K8sVersion, hostOS)
+	}
+	return nil
+}
+
+// hostOS is the OS clusteraid runs on. Tests replace it.
+var hostOS = runtime.GOOS
+
+// k0s installs on the machine clusteraid runs on, and k0s runs on Linux only. It releases each
+// minor version from .1.
+func validateLocalConfig(local *config.LocalConfig, k8sVersion, goos string) error {
+	if local.Distribution != constants.LocalDistributionK0s {
 		return nil
+	}
+	if goos != "linux" {
+		return fmt.Errorf("k0s runs on Linux only, and this machine runs %s: set cloud.local.distribution to k3d", goos)
+	}
+	if parsed, err := version.ParseSemantic(k8sVersion); err == nil && parsed.Patch() == 0 {
+		return fmt.Errorf("k0s releases each minor version from .1, so there's no k0s for %s: "+
+			"set cluster.k8sVersion to v%d.%d.1 or later", k8sVersion, parsed.Major(), parsed.Minor())
 	}
 	return nil
 }

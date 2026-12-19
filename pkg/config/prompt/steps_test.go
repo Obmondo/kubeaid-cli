@@ -4,6 +4,7 @@
 package prompt
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,6 +19,14 @@ func TestPromptSteps(t *testing.T) {
 	local := &PromptedConfig{CloudProvider: constants.CloudProviderLocal, ClusterType: constants.ClusterTypeWorkload}
 	assert.Equal(t, []string{stepK8sVersion, stepBasics, "Local cluster access", stepGit}, promptSteps(local))
 
+	// k0s is a cluster someone keeps: it's asked about NetBird, security and Obmondo support.
+	k0s := &PromptedConfig{CloudProvider: constants.CloudProviderLocal, LocalDistribution: constants.LocalDistributionK0s}
+	assert.Equal(t, []string{
+		stepK8sVersion, stepBasics, stepNetBird, "Local cluster access", stepSecurity, stepGit, stepObmondo,
+	}, promptSteps(k0s))
+	scans, _ := securityDefaults(k0s)
+	assert.True(t, scans, "risk scans start on, as on the cloud providers")
+
 	aws := &PromptedConfig{CloudProvider: constants.CloudProviderAWS, ClusterType: constants.ClusterTypeWorkload}
 	assert.Equal(t, []string{
 		stepK8sVersion, stepBasics, stepNetBird, "AWS settings", stepSecurity, stepGit, stepObmondo,
@@ -30,9 +39,9 @@ func TestPromptSteps(t *testing.T) {
 }
 
 func TestStepHeader(t *testing.T) {
-	// The provider isn't picked yet, so there's no total.
-	assert.Contains(t, stepHeader(&PromptedConfig{}, stepK8sVersion), "● Kubernetes version")
-	assert.NotContains(t, stepHeader(&PromptedConfig{}, stepBasics), "[")
+	// The provider isn't picked yet, so there's no total, but the first two steps are first for all.
+	assert.Contains(t, stepHeader(&PromptedConfig{}, stepK8sVersion), "● [1] Kubernetes version")
+	assert.Contains(t, stepHeader(&PromptedConfig{}, stepBasics), "● [2] Cluster basics")
 
 	local := &PromptedConfig{CloudProvider: constants.CloudProviderLocal}
 	assert.Contains(t, stepHeader(local, stepGit), "● [4/4] Git repo and keys")
@@ -217,4 +226,25 @@ func TestAdjustLocalK8sVersion(t *testing.T) {
 	aws := &promptSession{cfg: &PromptedConfig{CloudProvider: constants.CloudProviderAWS, K8sVersion: "v1.36.8"}}
 	aws.adjustLocalK8sVersion()
 	assert.Equal(t, "v1.36.8", aws.cfg.K8sVersion)
+
+	// k0s doesn't use the K3s images, releases each minor version from .1, and each patch a few
+	// days after upstream.
+	orig := k0sNewestReleasedPatchFn
+	t.Cleanup(func() { k0sNewestReleasedPatchFn = orig })
+	k0sNewestReleasedPatchFn = func(_ context.Context, version string) string {
+		if version == "v1.36.9" {
+			return "v1.36.8"
+		}
+		return version
+	}
+	k0s := func(version string) string {
+		s := &promptSession{cfg: &PromptedConfig{
+			CloudProvider: constants.CloudProviderLocal, LocalDistribution: constants.LocalDistributionK0s, K8sVersion: version,
+		}}
+		s.adjustLocalK8sVersion()
+		return s.cfg.K8sVersion
+	}
+	assert.Equal(t, "v1.37.1", k0s("v1.37.0"), "Bleeding Edge's .0 moves to .1")
+	assert.Equal(t, "v1.36.8", k0s("v1.36.8"), "a later patch is kept, K3s image or not")
+	assert.Equal(t, "v1.36.8", k0s("v1.36.9"), "not released by k0s yet: the newest it has")
 }

@@ -29,9 +29,9 @@ func TestBareMetal_PromptFlow(t *testing.T) {
 	c.acceptDefault()
 
 	// Cluster basics group: provider + name (same group).
-	// Bare-metal is the last option (index 5) in the provider select.
+	// Bare-metal is the last option in the provider select.
 	c.expectString("Cloud provider:")
-	c.selectOption(5)
+	c.selectOption(bareMetalOption())
 
 	// Still in the same group — next field is Cluster name.
 	c.expectString("Cluster name:")
@@ -144,7 +144,7 @@ func TestLocal_PromptFlow(t *testing.T) {
 	c, cmd := newConsole(t, binary, outputDir)
 
 	// First the Kubernetes version, the same profiles for every provider.
-	c.expectString("● Kubernetes version")
+	c.expectString("● [1] Kubernetes version")
 	c.expectString("K8s version profile:")
 	c.acceptDefault()
 
@@ -212,6 +212,72 @@ func TestLocal_PromptFlow(t *testing.T) {
 	cluster, ok := generalMap["cluster"].(map[string]any)
 	require.True(t, ok)
 	assert.NotEmpty(t, cluster["k8sVersion"], "k8sVersion should be auto-detected")
+}
+
+// TestLocalK0s_PromptFlow picks Bleeding Edge, then local-k0s: k0s releases each minor version from
+// .1, so the .0 moves to the .1, and general.yaml gets distribution k0s.
+func TestLocalK0s_PromptFlow(t *testing.T) {
+	if !localK0sOffered() {
+		t.Skip("local-k0s is offered on Linux only")
+	}
+	binary := buildTestBinary(t)
+	outputDir := t.TempDir()
+	c, cmd := newConsole(t, binary, outputDir)
+
+	// The same version profiles as the other providers. Bleeding Edge is the last one.
+	c.expectString("K8s version profile:")
+	c.selectOption(3)
+
+	// local-k0s comes right after local.
+	c.expectString("Cloud provider:")
+	c.selectOption(5)
+	c.expectString("Cluster name:")
+	c.sendLine("e2e-k0s")
+
+	c.expectString("k0s releases each Kubernetes version from .1")
+
+	// A cluster someone keeps, so it's asked what the cloud providers are: NetBird, security and
+	// Obmondo support. Default answers: no mesh, risk scans on, no Tetragon, no support.
+	c.expectString("[3/7]")
+	c.expectString("joining a NetBird mesh")
+	c.acceptDefault()
+
+	c.expectString("[4/7]")
+	c.expectString("Who gets a kubeconfig for the cluster?")
+	c.acceptDefault()
+
+	c.expectString("[5/7]")
+	c.expectString("Enable risk exposure monitoring?")
+	c.acceptDefault()
+	c.expectString("Enable runtime detection (Tetragon)?")
+	c.acceptDefault()
+
+	c.expectString("[6/7]")
+	c.expectString("Your kubeaid-config repo")
+	c.sendLine("git@github.com:e2e/kubeaid-config.git")
+	c.expectString("ArgoCD deploy key:")
+	c.acceptDefault()
+	c.expectString("Push key:")
+	c.acceptDefault()
+	c.expectString("Save the new ArgoCD deploy key as:")
+	c.acceptDefault()
+	c.expectString("Save the new push key as:")
+	c.acceptDefault()
+
+	c.expectString("local-k0s (k0s on this Linux machine)")
+	c.expectString("Looks good?")
+	c.acceptDefault()
+
+	c.expectString("[7/7]")
+	c.expectString("Do you want Obmondo support?")
+	c.acceptDefault()
+
+	require.NoError(t, cmd.Wait(), "binary must exit cleanly")
+
+	general := readGeneratedFile(t, outputDir, "general.yaml")
+	assert.Contains(t, general, "local:\n    distribution: k0s\n")
+	assert.Contains(t, general, "vulnerabilityScanning: true")
+	assert.Regexp(t, `k8sVersion: v1\.\d+\.1\n`, general, "the .0 moved to .1")
 }
 
 // TestLocal_PromptFlow_ExistingKeys uses key files the operator already has.

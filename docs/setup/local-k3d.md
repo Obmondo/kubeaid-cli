@@ -74,7 +74,7 @@ A build of your own has no GitHub App, so it asks for the SSH URL
 instead: pick **Create a new key** for both and keep the default paths,
 `~/.ssh/kubeaid-demo-argocd` and `~/.ssh/kubeaid-demo-push`.
 
-The `local` provider doesn't ask about a NetBird mesh, the security apps or
+K3D doesn't ask about a NetBird mesh, the security apps or
 Obmondo support, and leaves them out. To join a mesh, set `cluster.netbird` in
 `general.yaml` before you bootstrap. To run the security apps, set
 `cluster.security.vulnerabilityScanning` or `cluster.security.runtimeDetection`

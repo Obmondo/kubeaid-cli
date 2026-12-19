@@ -12,9 +12,11 @@ import (
 	"io"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/charmbracelet/huh"
 
 	configpkg "github.com/Obmondo/clusteraid/pkg/config"
@@ -352,17 +354,26 @@ func (s *promptSession) pickK8sProfileIfNeeded() error {
 	return nil
 }
 
-// adjustLocalK8sVersion moves Local to the newest version K3s has released up to the one picked, and
-// says so, so general.yaml says what the cluster runs. Other providers keep the version picked.
+// adjustLocalK8sVersion moves Local to the newest version K3s has released up to the one picked, or
+// local-k0s from a .0 to the .1, and says so, so general.yaml says what the cluster runs. Other
+// providers keep the version picked.
 func (s *promptSession) adjustLocalK8sVersion() {
 	if !isLocal(s.cfg) {
 		return
 	}
-	version := localK8sVersion(s.cfg.K8sVersion)
+	label, version := "Local", localK8sVersion(s.cfg.K8sVersion)
+	why := "K3s has no image for " + s.cfg.K8sVersion + " yet"
+	if isLocalK0s(s.cfg) {
+		label, version = constants.CloudProviderLocalK0sLabel, k0sK8sVersion(s.cfg.K8sVersion)
+		why = "k0s hasn't released " + s.cfg.K8sVersion + " yet"
+		if v, err := semver.NewVersion(s.cfg.K8sVersion); err == nil && v.Patch() == 0 {
+			why = "k0s releases each Kubernetes version from .1, not " + s.cfg.K8sVersion
+		}
+	}
 	if version == s.cfg.K8sVersion {
 		return
 	}
-	fmt.Printf("  Local runs Kubernetes %s: K3s has no image for %s yet.\n", version, s.cfg.K8sVersion)
+	fmt.Printf("  %s runs Kubernetes %s: %s.\n", label, version, why)
 	s.cfg.K8sVersion = version
 	s.cfg.KubePrometheusVersion = kubePrometheusFor(version, s.cfg.KubePrometheusVersion)
 }
@@ -401,8 +412,11 @@ func (s *promptSession) runPromptSteps() error {
 	if err := s.collectBasicsIfNeeded(); err != nil {
 		return err
 	}
-	if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
-		return err
+	// Local k0s creates no K3D cluster, like bare metal : Docker only builds KubePrometheus.
+	if !isLocalK0s(s.cfg) {
+		if err := requireDocker(s.cfg.CloudProvider, s.dockerErr); err != nil {
+			return err
+		}
 	}
 	s.adjustLocalK8sVersion()
 	if err := s.collectClusterAuthIfNeeded(); err != nil {
@@ -447,13 +461,14 @@ func (s *promptSession) collectBasicsIfNeeded() error {
 	}
 
 	s.beginStep(stepBasics)
-	provider := s.cfg.CloudProvider
+	provider, wasLocalK3d := s.cfg.CloudProvider, isLocalK3d(s.cfg)
 	if err := runBasicsFormFn(s.cfg, s.askClusterName); err != nil {
 		return fmt.Errorf("collecting cluster basics: %w", err)
 	}
-	// The security answers' defaults depend on the provider, and Local isn't asked: a new provider
-	// starts from its own defaults, so Local doesn't silently keep what another provider turned on.
-	if provider != "" && s.cfg.CloudProvider != provider {
+	// The security answers' defaults depend on the provider, and Local K3D isn't asked: a new
+	// provider, or k3d and k0s swapped, starts from its own defaults, so K3D doesn't silently keep
+	// what another provider turned on.
+	if provider != "" && (s.cfg.CloudProvider != provider || isLocalK3d(s.cfg) != wasLocalK3d) {
 		s.cfg.VulnerabilityScanning = nil
 		s.cfg.RuntimeDetection = nil
 	}
@@ -513,11 +528,11 @@ func (s *promptSession) collectWorkloadNetBirdIfNeeded() error {
 		return nil
 	}
 
-	// A local cluster rarely joins a mesh, so it isn't asked about one it doesn't have. A mesh it does
-	// have, from general.yaml or an earlier answer, gets the join form pre-filled: a half-filled block
-	// is finished or cleared there, not kept.
+	// A Local K3D cluster rarely joins a mesh, so it isn't asked about one it doesn't have. A mesh it
+	// does have, from general.yaml or an earlier answer, gets the join form pre-filled: a half-filled
+	// block is finished or cleared there, not kept.
 	joined := false
-	if !isLocal(s.cfg) || s.cfg.NetBirdDNS != "" {
+	if !isLocalK3d(s.cfg) || s.cfg.NetBirdDNS != "" {
 		s.beginStep(stepNetBird)
 		var err error
 		if joined, err = runNetBirdJoinForm(s.cfg); err != nil {
@@ -638,8 +653,8 @@ func (s *promptSession) collectObmondoSupportIfNeeded() error {
 	if s.state.ObmondoSupport && !missingObmondoSupportConfig(s.cfg) {
 		return nil
 	}
-	// Not asked for Local, unless general.yaml turns support on without the cert and key it needs.
-	if isLocal(s.cfg) && !missingObmondoSupportConfig(s.cfg) {
+	// Not asked for Local K3D, unless general.yaml turns support on without the cert and key it needs.
+	if isLocalK3d(s.cfg) && !missingObmondoSupportConfig(s.cfg) {
 		s.state.ObmondoSupport = true
 		return nil
 	}
@@ -659,8 +674,8 @@ func (s *promptSession) collectSecurityIfNeeded() error {
 	if s.state.Security {
 		return nil
 	}
-	// Local doesn't ask: on a laptop both stay off, and general.yaml turns them on.
-	if isLocal(s.cfg) {
+	// Local K3D doesn't ask: on a laptop both stay off, and general.yaml turns them on.
+	if isLocalK3d(s.cfg) {
 		vulnerabilityScanning, runtimeDetection := securityDefaults(s.cfg)
 		s.cfg.VulnerabilityScanning = &vulnerabilityScanning
 		s.cfg.RuntimeDetection = &runtimeDetection
@@ -690,10 +705,10 @@ var runObmondoSupportFormFn = runObmondoSupportForm
 // without TracingPolicy resources, produces an event stream rather than
 // alerts.
 // securityDefaults is where the security questions start: the config's answers when it has them,
-// else on for risk scans and off for Tetragon. Local isn't asked and keeps both off: on a laptop,
+// else on for risk scans and off for Tetragon. Local K3D isn't asked and keeps both off: on a laptop,
 // trivy-operator scanning every image and Tetragon watching every process cost more than most people want.
 func securityDefaults(cfg *PromptedConfig) (vulnerabilityScanning, runtimeDetection bool) {
-	vulnerabilityScanning = !isLocal(cfg)
+	vulnerabilityScanning = !isLocalK3d(cfg)
 	if cfg.VulnerabilityScanning != nil {
 		vulnerabilityScanning = *cfg.VulnerabilityScanning
 	}
@@ -794,6 +809,11 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 		clusterKindChoice = optVPN
 	}
 
+	providerChoice := cfg.CloudProvider
+	if isLocalK0s(cfg) {
+		providerChoice = localK0sChoice
+	}
+
 	clusterKindGroup := huh.NewGroup(
 		huh.NewSelect[string]().
 			Title("What are you setting up?").
@@ -804,23 +824,31 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 			Value(&clusterKindChoice),
 	).Description(docsLink("architecture/netbird-vpn-architecture.md")).WithHideFunc(func() bool {
 		// VPN clusters are only supported on Hetzner today.
-		return cfg.CloudProvider != constants.CloudProviderHetzner
+		return providerChoice != constants.CloudProviderHetzner
 	})
+
+	providerOptions := []huh.Option[string]{
+		huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
+		huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
+		huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
+		// BYOH: Bring Your Own Host. clusteraid installs Kubernetes on the operator's own machines.
+		huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
+		huh.NewOption(constants.CloudProviderLocalLabel+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
+	}
+	// k0s runs on Linux only.
+	if hostOS == "linux" {
+		providerOptions = append(providerOptions,
+			huh.NewOption(constants.CloudProviderLocalK0sLabel+" ("+constants.CloudProviderLocalK0sDescription+")", localK0sChoice))
+	}
+	// Last: nobody should pick it for a new cluster.
+	providerOptions = append(providerOptions,
+		huh.NewOption(constants.CloudProviderBareMetal+" (KubeOne, deprecated)", constants.CloudProviderBareMetal))
 
 	basics := []huh.Field{
 		huh.NewSelect[string]().
 			Title("Cloud provider:").
-			Options(
-				huh.NewOption(constants.CloudProviderAWS, constants.CloudProviderAWS),
-				huh.NewOption(constants.CloudProviderAzure, constants.CloudProviderAzure),
-				huh.NewOption(constants.CloudProviderHetzner, constants.CloudProviderHetzner),
-				// BYOH: Bring Your Own Host. clusteraid installs Kubernetes on the operator's own machines.
-				huh.NewOption(constants.CloudProviderBYOH+" (Ubuntu servers you already have, experimental)", constants.CloudProviderBYOH),
-				huh.NewOption(constants.CloudProviderLocalLabel+" ("+constants.CloudProviderLocalDescription+")", constants.CloudProviderLocal),
-				// Last: nobody should pick it for a new cluster.
-				huh.NewOption(constants.CloudProviderBareMetal+" (KubeOne, deprecated)", constants.CloudProviderBareMetal),
-			).
-			Value(&cfg.CloudProvider),
+			Options(providerOptions...).
+			Value(&providerChoice),
 	}
 	if askName {
 		basics = append(basics, huh.NewInput().
@@ -836,6 +864,11 @@ func runBasicsForm(cfg *PromptedConfig, askName bool) error {
 	).Run()
 	if err != nil {
 		return err
+	}
+
+	cfg.CloudProvider, cfg.LocalDistribution = providerChoice, ""
+	if providerChoice == localK0sChoice {
+		cfg.CloudProvider, cfg.LocalDistribution = constants.CloudProviderLocal, constants.LocalDistributionK0s
 	}
 
 	switch {
@@ -1396,6 +1429,22 @@ func isLocal(cfg *PromptedConfig) bool {
 	return cfg.CloudProvider == constants.CloudProviderLocal
 }
 
+// localK0sChoice is Local k0s in the provider question : cloud.local with distribution k0s.
+const localK0sChoice = constants.CloudProviderLocalK0sLabel
+
+// hostOS is the OS clusteraid runs on. Tests replace it.
+var hostOS = runtime.GOOS
+
+func isLocalK0s(cfg *PromptedConfig) bool {
+	return isLocal(cfg) && cfg.LocalDistribution == constants.LocalDistributionK0s
+}
+
+// isLocalK3d is Local in Docker, a throwaway cluster on a laptop : it skips the NetBird, security
+// and Obmondo support questions. Local k0s, a cluster someone keeps, is asked them.
+func isLocalK3d(cfg *PromptedConfig) bool {
+	return isLocal(cfg) && !isLocalK0s(cfg)
+}
+
 const docsBaseURL = "https://github.com/Obmondo/clusteraid/blob/main/docs/"
 
 // docsPages names each docs page the questions link to, so the link reads as a title, not a URL.
@@ -1413,6 +1462,7 @@ var docsPages = map[string]string{
 	"architecture/keycloak-bootstrap.md":                 "Keycloak setup",
 	"architecture/hetzner-hcloud-vpn-cluster.md":         "VPN cluster on Hetzner",
 	"architecture/netbird-vpn-architecture.md":           "NetBird and VPN clusters",
+	"setup/local-k0s.md#reach-the-cluster-from-your-lan": "Reach the cluster from your LAN",
 }
 
 // docsLink goes in a question group's description: the page's title, as a link terminals open on
@@ -1460,29 +1510,33 @@ func promptSteps(cfg *PromptedConfig) []string {
 	switch {
 	case cfg.ClusterType == constants.ClusterTypeVPN:
 		steps = append(steps, stepVPN)
-	case !isLocal(cfg):
+	case !isLocalK3d(cfg):
 		steps = append(steps, stepNetBird)
 	}
 	if title := providerStepTitle(cfg.CloudProvider); title != "" {
 		steps = append(steps, title)
 	}
-	if !isLocal(cfg) {
+	if !isLocalK3d(cfg) {
 		steps = append(steps, stepSecurity)
 	}
 	steps = append(steps, stepGit)
-	if !isLocal(cfg) {
+	if !isLocalK3d(cfg) {
 		steps = append(steps, stepObmondo)
 	}
 	return steps
 }
 
 // stepHeader is "● [3/7] Hetzner settings" and a rule under it, like bootstrap's steps. The first two
-// steps have no count until the provider is picked, and neither does a step outside the plan, like
-// NetBird on Local when a mesh is already set.
+// steps come first for every provider, so before the provider is picked they're "[1]" and "[2]",
+// the total still unknown. A step outside the plan, like NetBird on Local K3D when a mesh is already
+// set, has no number rather than a wrong one.
 func stepHeader(cfg *PromptedConfig, step string) string {
 	steps := promptSteps(cfg)
-	if cfg.CloudProvider == "" || !slices.Contains(steps, step) {
+	if !slices.Contains(steps, step) {
 		return progress.StepHeader(0, 0, step)
+	}
+	if cfg.CloudProvider == "" {
+		return progress.StepHeader(slices.Index(steps, step)+1, 0, step)
 	}
 	return progress.StepHeader(slices.Index(steps, step)+1, len(steps), step)
 }

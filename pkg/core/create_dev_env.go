@@ -25,6 +25,7 @@ import (
 	gitUtils "github.com/Obmondo/clusteraid/pkg/utils/git"
 	"github.com/Obmondo/clusteraid/pkg/utils/githubapp"
 	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes"
+	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k0s"
 	"github.com/Obmondo/clusteraid/pkg/utils/kubernetes/k3d"
 	"github.com/Obmondo/clusteraid/pkg/utils/progress"
 	"github.com/Obmondo/clusteraid/pkg/utils/ui"
@@ -51,11 +52,14 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 	bar := progress.FromCtx(ctx)
 
 	// Fail fast when Docker is missing : the K3D management cluster needs the daemon, and so
-	// does the containerized KubePrometheus build. Only a Bare Metal bootstrap with monitoring
-	// setup skipped goes Docker-free.
+	// does the containerized KubePrometheus build. Only Bare Metal and Local k0s, with monitoring
+	// setup skipped, go Docker-free.
 	if needsDocker(globals.CloudProviderName, args.SkipMonitoringSetup) {
-		err := utils.EnsureDockerDaemonReachable(ctx)
-		assert.AssertErrNil(ctx, err, "Docker is required for cluster bootstrap")
+		message := "Docker is required for cluster bootstrap"
+		if config.LocalK0sEnabled() {
+			message = "Docker builds kube-prometheus: install Docker, or bootstrap with --" + constants.FlagNameSkipMonitoringSetup
+		}
+		assert.AssertErrNil(ctx, utils.EnsureDockerDaemonReachable(ctx), message)
 	}
 	if needsK3s(globals.CloudProviderName) {
 		err := utils.EnsureDockerCanRunK3s(ctx)
@@ -99,10 +103,23 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 
 	// Ensure that the K3D management cluster is created. For the Local
 	// provider, this is the user's cluster. It keeps the management name
-	// and paths, so existing clusters keep working.
-	clusterName := resolveManagementClusterName(args.ManagementClusterName)
-	err = k3d.CreateK3DCluster(ctx, clusterName)
-	assert.AssertErrNil(ctx, err, "Failed creating K3D cluster")
+	// and paths, so existing clusters keep working. Local k0s installs
+	// k0s on this machine instead, its kubeconfig on the same path.
+	if config.LocalK0sEnabled() {
+		warnAboutK3DCluster(ctx, resolveManagementClusterName(args.ManagementClusterName))
+		k0sVersion, err := k0s.Release(ctx)
+		assert.AssertErrNil(ctx, err, "No k0s release for cluster.k8sVersion")
+		err = applyLocalK0sFn(ctx, k0sVersion)
+		assert.AssertErrNil(ctx, err, "Failed installing k0s on this machine")
+	} else {
+		if globals.CloudProviderName == constants.CloudProviderLocal && k0sInstalledFn() {
+			printWarning(ctx, "k0s still runs on this machine, unused by this K3D cluster",
+				"Delete it if you don't need it: "+ui.Command("sudo k0s reset")+", then reboot")
+		}
+		clusterName := resolveManagementClusterName(args.ManagementClusterName)
+		err = k3d.CreateK3DCluster(ctx, clusterName)
+		assert.AssertErrNil(ctx, err, "Failed creating K3D cluster")
+	}
 
 	managementClusterClient, err := kubernetes.CreateKubernetesClient(ctx, managementClusterKubeconfigPath)
 	assert.AssertErrNil(ctx, err, "Failed constructing Kubernetes cluster client")
@@ -119,6 +136,27 @@ func CreateDevEnv(ctx context.Context, args *CreateDevEnvArgs) {
 		ClusterClient:    managementClusterClient,
 		GitAuthMethod:    gitAuthMethod,
 	})
+}
+
+// warnAboutK3DCluster says when the K3D cluster K3D would use for this config runs : with k0s, the
+// kubeconfig path it had is k0s's, and 'cluster delete' removes k0s only.
+func warnAboutK3DCluster(ctx context.Context, name string) {
+	// Without Docker, there's no K3D cluster.
+	if exists, err := k3dClusterExistsFn(ctx, name); err != nil || !exists {
+		return
+	}
+	printWarning(ctx, "K3D cluster "+name+" still runs, unused by this k0s cluster",
+		"Delete it if you don't need it: "+ui.Command("k3d cluster delete "+name))
+}
+
+// printWarning prints a warning under the current step, as config check does : only the glyph in
+// the warning colour, then a detail line, if any, indented.
+func printWarning(ctx context.Context, headline, detail string) {
+	bar := progress.FromCtx(ctx)
+	bar.Println(os.Stderr, checkWarnStyle.Render("  ⚠ ")+headline)
+	if detail != "" {
+		bar.Println(os.Stderr, "    "+detail)
+	}
 }
 
 // resolveManagementClusterName returns the name to use for the local k3d bootstrap cluster.
@@ -165,18 +203,13 @@ func checkArgoCDDeployKey(ctx context.Context) {
 	if gitUtils.CheckCanPush(ctx, repoURL, auth) != nil {
 		return
 	}
-	warning := ""
 	switch {
 	case argoCDKeyIsPushKey(deployKey):
-		warning = "ArgoCD's deploy key is also clusteraid's push key, so it stays writable, and the cluster can write to " +
-			repoURL + ". Use a separate push key."
+		printWarning(ctx, "ArgoCD's deploy key is also clusteraid's push key, so it stays writable",
+			"The cluster stores this key and can write to kubeaid-config: use a separate push key.")
 	case !makeReadOnlyOnGitHub(ctx, repoURL, deployKey):
-		warning = argoCDKeyCanPushWarning()
-	}
-	if warning != "" {
-		bar.Pause()
-		fmt.Fprintln(os.Stderr, ui.Warning("  ⚠ "+warning))
-		bar.Resume()
+		printWarning(ctx, "ArgoCD's deploy key can push to kubeaid-config",
+			"The cluster stores this key: make it read-only in the repo's deploy key settings.")
 	}
 }
 

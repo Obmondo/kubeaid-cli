@@ -26,7 +26,10 @@ import (
 // printSummary renders the configuration summary box, in sections, before "Looks good?".
 func printSummary(cfg *PromptedConfig, state *promptState) {
 	provider := cfg.CloudProvider
-	if isLocal(cfg) {
+	switch {
+	case isLocalK0s(cfg):
+		provider = constants.CloudProviderLocalK0sLabel + " (" + constants.CloudProviderLocalK0sDescription + ")"
+	case isLocal(cfg):
 		provider = constants.CloudProviderLocalLabel + " (" + constants.CloudProviderLocalDescription + ")"
 	}
 	name := cfg.ClusterName
@@ -86,7 +89,7 @@ func printSummary(cfg *PromptedConfig, state *promptState) {
 	)
 
 	// A mesh set in general.yaml shows under Network, so the hint is only for a cluster without one.
-	if isLocal(cfg) && !cfg.NetBirdBlockEnabled() {
+	if isLocalK3d(cfg) && !cfg.NetBirdBlockEnabled() {
 		lines = append(lines, "", "  Local doesn't ask about NetBird: set cluster.netbird in general.yaml to join a mesh.")
 	}
 

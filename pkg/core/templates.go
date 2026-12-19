@@ -8,6 +8,7 @@ import (
 	"embed"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 
 	"github.com/Obmondo/clusteraid/pkg/cert"
@@ -60,6 +61,10 @@ type TemplateValues struct {
 	HetznerBareMetalHostPublicIPs map[string]string
 
 	BareMetalConfig *config.BareMetalConfig
+
+	// LocalK0s mirrors config.LocalK0sEnabled : the cluster is k0s on this machine, whose volumes
+	// default to the LocalPV provisioner's StorageClass.
+	LocalK0s bool
 
 	// BYOHConfig and BYOHVersion (the BYOH controller version KubeAid's capi-cluster chart
 	// installs, which must match the agent clusteraid puts on the hosts).
@@ -300,6 +305,7 @@ func getTemplateValues(ctx context.Context) *TemplateValues {
 		HCloudSingleNodePublic: config.HCloudSingleNodePublic(),
 
 		BareMetalConfig: config.ParsedGeneralConfig.Cloud.BareMetal,
+		LocalK0s:        config.LocalK0sEnabled(),
 
 		BYOHConfig:  config.ParsedGeneralConfig.Cloud.BYOH,
 		BYOHVersion: constants.BYOHVersion,
@@ -691,7 +697,15 @@ func appendCloudProviderNonSecretTemplateNames(templateNames []string) []string 
 		// The common cloud-specific templates (Cilium, Cluster API) are already in the list.
 		return append(templateNames, constants.BYOHSpecificNonSecretTemplateNames...)
 	case constants.CloudProviderLocal:
-		return constants.CommonNonSecretTemplateNames
+		// No Cilium or Cluster API on Local. The rest stays : the security Apps, the Git CA bundle.
+		templateNames = slices.DeleteFunc(slices.Clone(templateNames), func(name string) bool {
+			return slices.Contains(constants.CommonCloudSpecificNonSecretTemplateNames, name)
+		})
+		// K3s brings its own StorageClass, k0s doesn't.
+		if config.LocalK0sEnabled() {
+			return slices.Concat(templateNames, constants.LocalPVProvisionerTemplateNames)
+		}
+		return templateNames
 	default:
 		return templateNames
 	}

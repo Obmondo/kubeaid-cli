@@ -107,9 +107,16 @@ var UpgradeCmd = &cobra.Command{
 			// a time.
 			core.UpgradeBYOHCluster(cmd.Context(), skipPRWorkflow)
 
+		case constants.CloudProviderLocal:
+			// k0s upgrades in place. A K3D cluster keeps the image it was created with.
+			assert.Assert(cmd.Context(), config.LocalK0sEnabled(),
+				"Cluster upgrade isn't supported for a Local K3D cluster. Delete it and bootstrap again instead",
+			)
+			core.UpgradeLocalK0sCluster(cmd.Context())
+
 		default:
 			assert.Assert(cmd.Context(), false,
-				"Cluster upgrade isn't supported for the local provider. Recreate the dev environment instead",
+				"Cluster upgrade isn't supported for the "+globals.CloudProviderName+" provider",
 			)
 		}
 	},

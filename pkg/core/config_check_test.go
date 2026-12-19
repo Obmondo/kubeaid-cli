@@ -218,6 +218,13 @@ func TestNeedsDocker(t *testing.T) {
 	assert.False(t, needsDocker(constants.CloudProviderBareMetal, true))
 	assert.True(t, needsK3s(constants.CloudProviderAzure))
 	assert.False(t, needsK3s(constants.CloudProviderBareMetal))
+
+	// Local k0s runs on this machine, not in Docker.
+	defer func(local *config.LocalConfig) { config.ParsedGeneralConfig.Cloud.Local = local }(config.ParsedGeneralConfig.Cloud.Local)
+	config.ParsedGeneralConfig.Cloud.Local = &config.LocalConfig{Distribution: constants.LocalDistributionK0s}
+	assert.False(t, needsK3s(constants.CloudProviderLocal))
+	assert.False(t, needsDocker(constants.CloudProviderLocal, true))
+	assert.True(t, needsDocker(constants.CloudProviderLocal, false))
 }
 
 // BYOH bootstraps check every host before creating anything, so config check does too.
